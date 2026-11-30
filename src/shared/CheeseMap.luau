@@ -41,10 +41,17 @@ CheeseMap.PILE = 4
 -- the edible area is a broad miss. RIM: a bare band this wide just inside the edible edge is
 -- left out of the variant's measures, as on a real pizza where sauce shows between the cheese
 -- and the crust (the grade still counts it).
-CheeseMap.CLOSE = 0.08
+CheeseMap.CLOSE = 0.2 -- 0.08 before 2026-11-30 (petal gaps and a pinhole stayed open)
 CheeseMap.SMOOTH = 0.05
 CheeseMap.BROAD_MISS = 0.03
 CheeseMap.RIM = 0.08
+-- MELT (2026-11-30, Lawson and Astra's QA of the finished-base art): after the closing, the base
+-- spreads this far past the cheese (a dilation), as melting cheese runs, so a normal pass reaches
+-- the rim as one melt; a broad miss shrinks by MELT at its edge and stays bare. BASE_EDGE: the base stops here, inside the crust band, so a rim of crust shows
+-- (0.89 of the dough's 0.95 edge: about 4 px of rim on a 120 px pizza). Proposals; the map,
+-- its coverage and every score are unchanged (look() only draws).
+CheeseMap.MELT = 0.08
+CheeseMap.BASE_EDGE = 0.89
 -- Variant bands (proposals): "heavy" when at least HEAVY_SHARE of the deposited cheese is piled
 -- above PILE - 1 layers, or the deposit is over HEAVY_AMOUNT even layers; otherwise "even" when
 -- the base covers at least GOOD_COVERAGE of the edible area inside the rim with no broad miss;
@@ -289,24 +296,36 @@ local function largestBare(field: { number }, within: { boolean }): number
 	return largest / edibleCount
 end
 
--- Node offsets within CLOSE (a disc of nodes).
-local DISC: { { number } } = {}
-do
-	local k = math.floor(CheeseMap.CLOSE / H + 1e-9)
-	for dx = -k, k do
-		for dy = -k, k do
-			if (dx * H) ^ 2 + (dy * H) ^ 2 <= CheeseMap.CLOSE ^ 2 + 1e-9 then
-				table.insert(DISC, { dx, dy })
+-- Node offsets within radius r (a disc of nodes), built once per radius.
+local discs: { [number]: { { number } } } = {}
+local function discOf(r: number): { { number } }
+	local d = discs[r]
+	if not d then
+		d = {}
+		local k = math.floor(r / H + 1e-9)
+		for dx = -k, k do
+			for dy = -k, k do
+				if (dx * H) ^ 2 + (dy * H) ^ 2 <= r * r + 1e-9 then
+					table.insert(d, { dx, dy })
+				end
 			end
 		end
+		discs[r] = d
 	end
+	return d
 end
 
--- Morphological closing of a 0/1 node field by the DISC: dilate, then erode. A node past the
--- dough counts as covered while eroding only where cheese on the dough comes within CLOSE of
--- it, so cheese that reaches the dough's edge keeps reaching it, and cheese that stops short of
--- the edge keeps its own outline there (the base is clipped to the dough afterwards).
+-- Morphological closing of a 0/1 node field by a disc of radius CLOSE: dilate, then erode. A
+-- node past the base's edge (BASE_EDGE) counts as covered while eroding only where cheese
+-- inside it comes within CLOSE of it, so gaps that open onto the rim (the petals between the
+-- outer pinches) close like gaps inside, and cheese that stops well short of the edge keeps its
+-- own outline there (the base is clipped to BASE_EDGE afterwards).
 local function close(field: { number }): { number }
+	local DISC = discOf(CheeseMap.CLOSE)
+	local edgeR = CheeseMap.BASE_EDGE + 1e-9
+	local function onDough(j: number): boolean
+		return radius[j] <= edgeR
+	end
 	local grown = table.create(NODES, 0)
 	for gx = -G, G do
 		for gy = -G, G do
@@ -332,7 +351,7 @@ local function close(field: { number }): { number }
 				local a, b = x + d[1], y + d[2]
 				if a >= -G and a <= G and b >= -G and b <= G then
 					local j = idx(a, b)
-					if onDough[j] and field[j] >= 1 then
+					if onDough(j) and field[j] >= 1 then
 						v = true
 						break
 					end
@@ -352,16 +371,39 @@ local function close(field: { number }): { number }
 					local x, y = gx + d[1], gy + d[2]
 					if x >= -G and x <= G and y >= -G and y <= G then
 						local j = idx(x, y)
-						if onDough[j] and grown[j] < 1 then
+						if onDough(j) and grown[j] < 1 then
 							keep = 0
 							break
-						elseif not onDough[j] and not nearCheese(x, y) then
+						elseif not onDough(j) and not nearCheese(x, y) then
 							keep = 0
 							break
 						end
 					end
 				end
 				out[i] = keep
+			end
+		end
+	end
+	return out
+end
+
+-- Dilation of a 0/1 node field by a disc of radius r: every node within r of a covered node
+-- (the melt spreading the cheese). r = 0 leaves the field as it is.
+local function dilate(field: { number }, r: number): { number }
+	if r <= 0 then
+		return field
+	end
+	local d = discOf(r)
+	local out = table.create(NODES, 0)
+	for gx = -G, G do
+		for gy = -G, G do
+			if field[idx(gx, gy)] >= 1 then
+				for _, o in d do
+					local x, y = gx + o[1], gy + o[2]
+					if x >= -G and x <= G and y >= -G and y <= G then
+						out[idx(x, y)] = 1
+					end
+				end
 			end
 		end
 	end
@@ -404,14 +446,14 @@ function CheeseMap.look(map: Map): Look
 			pileMass += c - (CheeseMap.PILE - 1)
 		end
 	end
-	local soft = blur(close(covered), CheeseMap.SMOOTH)
+	local soft = blur(dilate(close(covered), CheeseMap.MELT), CheeseMap.SMOOTH)
 	local softHeavy = blur(heavy, CheeseMap.SMOOTH)
 	local base = table.create(NODES, FAR)
 	local piles = table.create(NODES, FAR)
 	local strictPiles = table.create(NODES, FAR)
 	local baseN, strictN, doughN, edibleBase = 0, 0, 0, 0
 	for i = 1, NODES do
-		local inside = CheeseMap.DOUGH - radius[i]
+		local inside = CheeseMap.BASE_EDGE - radius[i]
 		-- Level 0 at half the blur; scaled to dough-local distance near the outline (the blur's
 		-- slope at its half point is about 0.4 / sigma per unit), clipped by the dough's edge.
 		base[i] = math.min((soft[i] - 0.5) * CheeseMap.SMOOTH * 2.5, inside)
