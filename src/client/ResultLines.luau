@@ -1,7 +1,8 @@
 --!strict
 -- What a served order's result card says, from the server's result alone: the grade, its
 -- parts as short rows, pay apart from the grade, and up to three notes with the food problem
--- first. Kept apart from the card's layout (Main's showResult) so the wording can be checked
+-- first, each defect said once (Astra 2026-11-30: the card explained one cheese deduction
+-- three times; one actionable line instead, the grade itself shows the hold). Kept apart from the card's layout (Main's showResult) so the wording can be checked
 -- without a client. Nothing here grades: every number is the server's.
 
 local ResultLines = {}
@@ -17,7 +18,7 @@ export type Part = { name: string, score: number }
 export type Model = {
 	title: string, -- "Bo · 100%"
 	name: string, -- "Bo": the part a narrow card may shorten
-	gradeText: string, -- "· 100%": always shown whole
+	gradeText: string, -- "100%": always shown whole, no separator dot (it has its own label)
 	grade: number,
 	parts: { Part }, -- the grade's components, in order
 	pay: string, -- coins, and Service when it moves the coins only (split join)
@@ -37,6 +38,41 @@ end
 
 local function has(list: { string }, text: string): boolean
 	return table.find(list, text) ~= nil
+end
+
+-- Notes that name the same defect, said once. A group with `say` shows that actionable line
+-- in place of its notes; one without keeps the first of its notes. Wording is a proposal
+-- (looks only: the grade and its notes on the server are unchanged).
+ResultLines.GROUPS = {
+	{ notes = { "Cheese bunched or missing", "Cheese patchy, with bare parts" }, say = "Spread cheese over the bare spots" },
+	{ notes = { "Most of the pizza has no sauce", "Bare spots in the sauce" }, say = "Spread sauce over the bare spots" },
+	{ notes = { "Not enough cheese on the dough", "Not enough cheese" } },
+	{ notes = { "Not enough sauce poured", "Not enough sauce" } },
+	{ notes = { "Dough covers too little of the pan", "Dough too small" } },
+}
+local groupOf: { [string]: any } = {}
+for _, g in ResultLines.GROUPS do
+	for _, n in g.notes do
+		groupOf[n] = g
+	end
+end
+
+-- One line per defect, in order: a grouped note is replaced by its group's line (or the
+-- group's first note met), and later notes of the same group are dropped.
+function ResultLines.condense(notes: { string }): { string }
+	local out, used = {}, {}
+	for _, n in notes do
+		local g = groupOf[n]
+		if g then
+			if not used[g] then
+				used[g] = true
+				table.insert(out, g.say or n)
+			end
+		elseif not has(out, n) then
+			table.insert(out, n)
+		end
+	end
+	return out
 end
 
 function ResultLines.model(result: any, label: string): Model
@@ -71,8 +107,9 @@ function ResultLines.model(result: any, label: string): Model
 		round += 1
 	end
 	-- Priority while there are more notes than room (Astra r14 4.3; audit D-1, D-2):
-	-- 1. the hold that set the grade, as its food problem and then the hold, or else the first
-	--    note in turn;
+	-- 1. the hold that set the grade, as its food problem (the grade shown is the held one, so
+	--    the hold itself is not spelled out again; Astra 2026-11-30), or else the first note in
+	--    turn;
 	-- 2. the food's state ("Burnt", "Still raw"...), which is never pushed off by a later note;
 	-- 3. "Sauce on the crust" whenever the sauce step recorded it: at result size a crust spill
 	--    cannot be seen on the thumbnail (Astra r14 QA 4);
@@ -88,7 +125,6 @@ function ResultLines.model(result: any, label: string): Model
 		if hold then
 			table.remove(raw, i)
 			add(problem)
-			add(hold)
 			break
 		end
 	end
@@ -108,13 +144,14 @@ function ResultLines.model(result: any, label: string): Model
 	for _, n in raw do
 		add(n)
 	end
+	notes = ResultLines.condense(notes)
 	while #notes > ResultLines.MAX_NOTES do
 		table.remove(notes)
 	end
 	return {
 		title = string.format("%s · %d%%", label, r.overall),
 		name = label,
-		gradeText = string.format("· %d%%", r.overall),
+		gradeText = string.format("%d%%", r.overall),
 		grade = r.overall,
 		parts = parts,
 		pay = if split then string.format("%s · Service %d", coins, r.wait.score) else coins,

@@ -139,14 +139,15 @@ check("average: four parts", #m.parts, 4)
 check("average: pay coins only", m.pay, "+12 coins")
 check("average: one pay line", #m.payLines, 1)
 
--- A held grade: the food problem first, the hold after it, whatever part held it.
+-- A held grade: the food problem first, whatever part held it; the hold is the grade shown,
+-- not spelled out again (Astra 2026-11-30).
 m = ResultLines.model(result({
 	overall = 35,
 	make = part(89, { "Cheese piled in one spot: grade held to 35", "Cheese was bunched" }),
 }), "Di")
 check("held: problem first", m.notes[1], "Cheese piled in one spot")
-check("held: hold second", m.notes[2], "That held the grade to 35")
-check("held: other notes after", m.notes[3], "Cheese was bunched")
+check("held: hold not spelled out", m.notes[2], "Cheese was bunched")
+check("held: two notes", #m.notes, 2)
 
 m = ResultLines.model(result({
 	overall = 35,
@@ -154,8 +155,7 @@ m = ResultLines.model(result({
 	bake = part(0, { "Burnt: grade held to 35" }),
 }), "Ed")
 check("held in bake: problem first", m.notes[1], "Burnt")
-check("held in bake: hold second", m.notes[2], "That held the grade to 35")
-check("held in bake: make note after", m.notes[3], "Dough too small")
+check("held in bake: make note after", m.notes[2], "Dough too small")
 
 local p, h = ResultLines.splitHeld("Too little sauce: Make held to 60")
 check("split make hold: problem", p, "Too little sauce")
@@ -175,7 +175,7 @@ m = ResultLines.model(result({
 	overall = 35,
 	make = part(60, { "Too little cheese: grade held to 35" }, sauceDetail),
 }), "Gu")
-check("crust after hold pair", m.notes[3], "Sauce on the crust")
+check("crust after the hold's problem", m.notes[2], "Sauce on the crust")
 
 -- D-1: the crust note stays when the sauce is the weakest step and its own notes fill the card.
 local sauceNotes = { "Not enough sauce", "Bare spots", "Sauce on the crust" }
@@ -193,7 +193,7 @@ m = ResultLines.model(result({
 	make = part(50, { "No cheese: grade held to 35", "Not enough sauce", "Bare spots", "Sauce on the crust" }, weakSauce),
 	bake = part(90, { "Baked 3s past regular" }),
 }), "Jo")
-check("D-1 hold + weakest sauce: crust third", m.notes[3], "Sauce on the crust")
+check("D-1 hold + weakest sauce: crust kept", m.notes[2], "Sauce on the crust")
 
 -- D-2: the food's state is never pushed off by the crust note (a make hold tied with the food
 -- cap leaves "Burnt" as an ordinary bake note).
@@ -204,7 +204,7 @@ m = ResultLines.model(result({
 	cut = part(80, { "1 cut missed the centre" }),
 }), "Ko")
 check("D-2: hold first", m.notes[1], "No cheese")
-check("D-2: Burnt kept", m.notes[3], "Burnt")
+check("D-2: Burnt kept, right after the hold", m.notes[2], "Burnt")
 m = ResultLines.model(result({
 	make = part(85, { "Dough too small" }, sauceDetail),
 	bake = part(40, { "Still raw" }),
@@ -223,8 +223,23 @@ end
 -- D-3: the grade has its own text, so the card can shorten a long name and never the grade.
 m = ResultLines.model(result({ overall = 80 }), "AVeryLongFriendName1")
 check("D-3 name", m.name, "AVeryLongFriendName1")
-check("D-3 grade text", m.gradeText, "· 80%")
+check("D-3 grade text: no stray dot", m.gradeText, "80%")
 check("D-3 title unchanged", m.title, "AVeryLongFriendName1 · 80%")
+
+-- The audit's card (still 25): one cheese deduction said three times becomes one line.
+m = ResultLines.model(result({
+	overall = 93,
+	make = part(96, { "Cheese bunched or missing: grade held to 93", "Cheese patchy, with bare parts" }),
+}), "Bo")
+check("one cheese line: count", #m.notes, 1)
+check("one cheese line: actionable", m.notes[1], "Spread cheese over the bare spots")
+check("one cheese line: grade", m.gradeText, "93%")
+m = ResultLines.model(result({
+	make = part(70, { "Most of the pizza has no sauce", "Not enough sauce poured", "Bare spots in the sauce", "Not enough sauce" }),
+	bake = part(90, { "Baked 3s past regular" }),
+}), "Mo")
+check("sauce groups: one line each", table.concat(m.notes, "|"), "Spread sauce over the bare spots|Baked 3s past regular|Not enough sauce poured")
+check("condense keeps other notes", table.concat(ResultLines.condense({ "a", "Dough too small", "Dough covers too little of the pan", "a" }), "|"), "a|Dough too small")
 
 -- Never more than three notes.
 m = ResultLines.model(result({

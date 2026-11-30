@@ -148,6 +148,8 @@ local ctx: any = {
 	summaryShow = nil :: any,
 	summaryShape = nil :: string?,
 	summarySnap = nil :: any,
+	-- The result card that has the rail's ticket area to itself while it shows (showResult).
+	resultCover = nil :: Instance?,
 }
 
 function ctx.send(action: string, args: any, done: any)
@@ -591,7 +593,7 @@ local function buildLayout()
 	-- 56 px on phones keeps the drawn button (its art, without the shadow margin) at 48 px or more.
 	local actionH = if compact then 56 else math.clamp(math.round(railH * 0.121), 56, 110)
 	-- Phone tabs are two lines (face and number, then the toppings), still two to a row.
-	local tabH = if compact then 60 else math.clamp(math.round(railH * 0.085), 44, 72)
+	local tabH = if compact then 60 else math.clamp(math.round(railH * 0.085), 48, 72)
 	local tabsN = Config.Shift.maxActiveTickets - 1
 	local tabRows = if compact then math.ceil(tabsN / 2) else tabsN
 	-- Astra's mounting rail grips the active ticket's top edge. The ticket hangs a little
@@ -959,14 +961,17 @@ local function refreshRail(snap: any)
 	end
 	shown = shown or open[1]
 	ui.ticket:set(shown)
-	ui.ticket.frame.Visible = shown ~= nil
+	-- While a result card hangs here it has the ticket area to itself (Astra 2026-11-30: the
+	-- next ticket's rows peeked out under it).
+	local covered = ctx.resultCover ~= nil and ctx.resultCover.Parent ~= nil
+	ui.ticket.frame.Visible = shown ~= nil and not covered
 	-- The clip rail holds the ticket, or the empty-state note in its place.
 	ui.clipRail.Visible = true
 	-- The empty rail's note: on Order, who is ready to order (or why nobody is); elsewhere,
 	-- what comes first. Exactly one instruction shows, so the hint strip stays empty
 	-- meanwhile. Wording is a proposal (open "empty-state wording" item).
 	ctx.railEmpty = shown == nil
-	ui.railNote.frame.Visible = ctx.railEmpty
+	ui.railNote.frame.Visible = ctx.railEmpty and not covered
 	if ctx.railEmpty then
 		local waiting = {}
 		for _, customer in snap.customers do
@@ -1147,6 +1152,9 @@ function ctx.showResult(ticketId: number)
 	-- Wording from ResultLines (offline-checked); the layout below draws it. Pay (coins, and
 	-- Service where it moves the coins only) is its own row apart from the grade's parts.
 	local model = ResultLines.model(customer.result, customer.label)
+	-- A card replacing one that already covers the ticket area covers it at once (no flash
+	-- of the ticket between two cards).
+	local wasCovered = ctx.resultCover ~= nil and ctx.resultCover.Parent ~= nil
 	Ui.clear(ui.toastHolder)
 	local compact = ctx.compact
 	local width = ui.toastHolder.Size.X.Offset
@@ -1325,6 +1333,26 @@ function ctx.showResult(ticketId: number)
 	-- movement.
 	local T = Motion.T
 	local fader = Motion.fader(toast)
+	-- The card takes the ticket area once it has faded in (so the rail never shows bare
+	-- behind a half-faded card) and gives it back as its exit fade starts, so the ticket shows
+	-- through the fading card instead of popping in after it.
+	local function cover(on: boolean)
+		if on then
+			ctx.resultCover = toast
+		elseif ctx.resultCover == toast then
+			ctx.resultCover = nil
+		end
+		ctx.refresh()
+	end
+	if Motion.reduced() or wasCovered then
+		cover(true)
+	else
+		Motion.after(Motion.keyOf(toast, "cover"), T.cardEnter * 0.6, function()
+			if toast.Parent then
+				cover(true)
+			end
+		end)
+	end
 	if not Motion.reduced() then
 		local cardScale = Motion.scale(toast)
 		Motion.pop(cardScale, T.cardFrom, T.cardPeak, T.cardEnter)
@@ -1345,6 +1373,7 @@ function ctx.showResult(ticketId: number)
 		if not toast.Parent then
 			return
 		end
+		cover(false)
 		if Motion.reduced() then
 			toast:Destroy()
 			return

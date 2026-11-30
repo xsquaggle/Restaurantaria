@@ -36,22 +36,33 @@ end
 
 ShiftService.changed = push
 
-actionRemote.OnServerInvoke = function(player: Player, seq: any, action: any, args: any)
+-- seen: the newest snapshot version the client has applied (SnapshotSync); anything that is
+-- not a whole number gets a full reply.
+actionRemote.OnServerInvoke = function(player: Player, seq: any, action: any, args: any, seen: any)
 	local ok, reason = ShiftService.handle(player, seq, action, args)
-	return ok, reason, ShiftService.snapshot(player)
+	local known = if type(seen) == "number" and seen >= 0 and seen % 1 == 0 then seen else nil
+	return ok, reason, ShiftService.snapshot(player, known)
 end
 
 CustomerLooks.start()
 
 local function onPlayerAdded(player: Player)
 	task.spawn(CustomerLooks.loadFriends, player)
-	SaveService.load(player)
+	local profile = SaveService.load(player)
 	if player.Parent == nil then
 		SaveService.release(player)
 		return
 	end
 	ShiftService.start(player)
 	push(player)
+	-- A failed load is read again in the background; the save takes over from the next shift.
+	if profile.status == "failed" then
+		task.spawn(function()
+			if SaveService.retryFailedLoad(player) then
+				push(player)
+			end
+		end)
+	end
 end
 
 Players.PlayerAdded:Connect(onPlayerAdded)
@@ -71,11 +82,20 @@ game:BindToClose(function()
 	ShiftService.closeAll(25)
 end)
 
+-- Sessions whose arrival error was already reported (weak keys: gone with the session).
+local tickWarned = setmetatable({}, { __mode = "k" }) :: any
 task.spawn(function()
 	while true do
 		task.wait(0.25)
+		-- One player's error must not stop arrivals for everyone (code audit 2026-11-30 item 7).
 		for player, session in ShiftService.sessions do
-			if ShiftService.tick(session) then
+			local ok, changed = pcall(ShiftService.tick, session)
+			if not ok then
+				if not tickWarned[session] then
+					tickWarned[session] = true
+					warn("[Shift] arrivals for " .. player.Name .. ": " .. tostring(changed))
+				end
+			elseif changed then
 				push(player)
 			end
 		end
@@ -325,6 +345,7 @@ if RunService:IsStudio() then
 						end
 						if pizza.stage == "oven" then
 							pizza.bakeStart = workspace:GetServerTimeNow() - Config.Oven.targets[c.order.bake]
+							ShiftService.touch(session, pizza.id)
 							act("takeOut", { pizzaId = pizza.id })
 						end
 						if pizza.stage == "cutting" then
@@ -504,6 +525,7 @@ if RunService:IsStudio() then
 				return "empty slot"
 			end
 			pizza.bakeStart = workspace:GetServerTimeNow() - value[2]
+			ShiftService.touch(session, pizza.id)
 			push(player)
 			return "ok"
 		elseif command == "looks" then

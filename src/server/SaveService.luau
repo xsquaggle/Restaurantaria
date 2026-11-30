@@ -29,7 +29,9 @@ export type Data = {
 	tutorialBonusReceipt: { shiftId: string, coins: number }?,
 }
 -- store: where this profile was loaded from; every write for it goes there (nil: no store).
-export type Profile = { status: string, data: Data, message: string?, store: any? }
+-- recovered: after a failed load, the save a later background load read (retryFailedLoad);
+-- the profile switches to it when the next shift starts (adoptRecovered).
+export type Profile = { status: string, data: Data, message: string?, store: any?, recovered: Data? }
 -- One finished shift's rewards, fixed when it ends and committed unchanged on every attempt.
 -- store: the store of the profile the shift began on.
 export type Receipt = { shiftId: string, tips: number, xp: number, tutorialBonus: number?, store: any?, completedShiftDay: number? }
@@ -154,6 +156,62 @@ function SaveService.load(player: Player, onStore: any?): Profile
 	profile.store = store
 	SaveService.profiles[player] = profile
 	return profile
+end
+
+-- After a failed load (status "failed"; never "unavailable", which a retry can't fix), the
+-- save is read again in the background: after each wait in RELOAD_WAITS (the last one
+-- repeating) up to RELOAD_TRIES times, each read with the usual quick retries. Reading never
+-- writes, so nothing can overwrite the real save. A good read is kept as profile.recovered and
+-- only taken over between shifts (adoptRecovered): the shift being played began on the
+-- session-only profile and stays unsaved, as its banner said, so nothing is paid twice or
+-- paid into a save it was never graded against. Stops when the player leaves or the profile
+-- is replaced (the Studio reload hook). Returns true when a read succeeded.
+SaveService.RELOAD_WAITS = { 15, 30, 60, 120, 300 }
+SaveService.RELOAD_TRIES = 12
+-- Waits between background reads; tests make it instant.
+SaveService.reloadWait = task.wait
+SaveService.RECOVERED_MESSAGE = "Progress loaded. It is used from your next shift; this shift stays unsaved."
+
+function SaveService.retryFailedLoad(player: Player): boolean
+	local profile = SaveService.profiles[player]
+	if not profile or profile.status ~= "failed" or profile.store == nil then
+		return false
+	end
+	local store = profile.store
+	for attempt = 1, SaveService.RELOAD_TRIES do
+		local waits = SaveService.RELOAD_WAITS
+		SaveService.reloadWait(waits[math.min(attempt, #waits)])
+		if SaveService.profiles[player] ~= profile then
+			return false
+		end
+		-- The load-failure test hook keeps failing these too (never on a production store).
+		local simulated = SaveService.simulateLoadFailure and SaveService.kindOf(store) ~= "production"
+		if not simulated then
+			local ok, result = withRetries(function()
+				return store:GetAsync(key(player))
+			end)
+			if SaveService.profiles[player] ~= profile then
+				return false
+			end
+			if ok then
+				profile.recovered = sanitize(result)
+				profile.message = SaveService.RECOVERED_MESSAGE
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- Between shifts: a profile whose save was read by retryFailedLoad becomes that save, and
+-- shifts from here on save normally. Returns true when it switched.
+function SaveService.adoptRecovered(player: Player): boolean
+	local profile = SaveService.profiles[player]
+	if not profile or profile.recovered == nil then
+		return false
+	end
+	SaveService.profiles[player] = { status = "ok", data = profile.recovered :: Data, store = profile.store }
+	return true
 end
 
 function SaveService.rank(xp: number): number

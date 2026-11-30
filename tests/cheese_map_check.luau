@@ -195,11 +195,12 @@ for _, name in { "even", "miss" } do
 	check(name .. ": no pile drawn", any, 0)
 end
 
--- The base only closes gaps: every node it adds lies within CLOSE of real cheese (it never
--- spreads cheese where none was put, e.g. out to the crust).
+-- The base only closes gaps and melts a little past the cheese: every node it adds lies within
+-- CLOSE + MELT of real cheese (it never spreads cheese far from where it was put).
 for _, name in CheeseProofs.names do
 	local pr = proofs[name]
-	local k = math.ceil(CheeseMap.CLOSE / H)
+	local reachMelt = CheeseMap.CLOSE + CheeseMap.MELT
+	local k = math.ceil(reachMelt / H)
 	local worstGap = 0
 	for gx = -G, G do
 		for gy = -G, G do
@@ -218,7 +219,15 @@ for _, name in CheeseProofs.names do
 			end
 		end
 	end
-	check(name .. ": the base adds nothing further than the closing radius from real cheese", worstGap <= CheeseMap.CLOSE + 1e-9, true)
+	check(name .. ": the base adds nothing further than the closing and melt radius from real cheese", worstGap <= reachMelt + 1e-9, true)
+	-- The base stops inside the crust band (a rim of crust shows).
+	local past = 0
+	for i = 1, #pr.look.base do
+		if pr.look.base[i] >= 0 and CheeseMap.radius[i] > CheeseMap.BASE_EDGE + 1e-9 then
+			past += 1
+		end
+	end
+	check(name .. ": the base stops at the crust band", past, 0)
 end
 
 ------------------------------------------------------------------------------------------
@@ -362,8 +371,10 @@ check("proofs: even scores above the miss and the pile", proofs.even.grade.score
 ------------------------------------------------------------------------------------------
 -- 6. Proposals carried by these checks (none approved; Lawson to judge).
 
-check("proposal: closing radius", CheeseMap.CLOSE, 0.08)
+check("proposal: closing radius", CheeseMap.CLOSE, 0.2)
 check("proposal: outline smoothing", CheeseMap.SMOOTH, 0.05)
+check("proposal: melt spread", CheeseMap.MELT, 0.08)
+check("proposal: base edge inside the crust band", CheeseMap.BASE_EDGE, 0.89)
 check("proposal: broad miss share", CheeseMap.BROAD_MISS, 0.03)
 check("proposal: rim left out of the variant", CheeseMap.RIM, 0.08)
 check("proposal: good coverage", CheeseMap.GOOD_COVERAGE, 0.8)
@@ -371,6 +382,62 @@ check("proposal: heavy pile share", CheeseMap.HEAVY_SHARE, 0.25)
 check("proposal: heavy amount", CheeseMap.HEAVY_AMOUNT, 1.6)
 check("proposal: pile depth", CheeseMap.PILE, 4)
 note(string.format("Melt (proposal): from %d s to %d s in the oven (the end of raw to cooked) the finished base fades in under the still-solid shreds over the first 40%%, then the shreds fade out over it; colour follows the bake after that", Config.Oven.rawUntil, Config.Oven.cookedFrom))
+
+------------------------------------------------------------------------------------------
+-- 7. The two comparison fixtures (tools/cheese_compare; Lawson and Astra 2026-11-30): the test
+-- hook's clean 24-pinch pass and the same pass with the upper-right pinches left out. The
+-- finished base reads as one melt for the clean pass and keeps the miss as a connected bare
+-- patch; the coverage, the Cheese score and the variant numbers below were recorded on 9f8bce8
+-- (before the melt change) and must not move except where stated.
+do
+	local cleanPins, missedPins = {}, {}
+	for i = 1, PrepFood.SAUCE_CELLS do
+		local c = PrepFood.centroids[i]
+		table.insert(cleanPins, { x = c.x, y = c.y })
+		if not (c.x > 0.15 and c.y > 0.15) then
+			table.insert(missedPins, { x = c.x, y = c.y })
+		end
+	end
+	local function stored(pins: { any }): any
+		local cheese = { strokes = {} }
+		for _, p in pins do
+			local clean, newStroke = MakeCheese.validate(cheese, { newStroke = true, points = { p } })
+			if clean then
+				MakeCheese.add(cheese, clean, newStroke)
+			end
+		end
+		return cheese
+	end
+	local fixtures = {}
+	for _, f in { { "clean", cleanPins }, { "missed", missedPins } } do
+		local cheese = stored(f[2])
+		local map = CheeseMap.build(MakeCheese.pinches(cheese))
+		fixtures[f[1]] = { cheese = cheese, map = map, grade = MakeCheese.grade(cheese), look = CheeseMap.look(map), n = #f[2] }
+	end
+	local c, m = fixtures.clean, fixtures.missed
+	-- Unchanged by the melt (recorded on 9f8bce8): what the player put down and what it scores.
+	near("fixture clean: coverage unchanged", c.grade.detail.coverage, 0.699199, 1e-6)
+	check("fixture clean: Cheese score unchanged", c.grade.score, 88)
+	near("fixture missed: coverage unchanged", m.grade.detail.coverage, 0.592862, 1e-6)
+	check("fixture missed: Cheese score unchanged", m.grade.score, 74)
+	check("fixture clean: variant unchanged (even)", c.look.variant, "even")
+	check("fixture missed: variant unchanged (patchy)", m.look.variant, "patchy")
+	-- The clean pass reads as one melt: no bare node anywhere on the edible area (before: petal
+	-- gaps and a central pinhole, base coverage 0.826).
+	local cleanBare = 0
+	for i = 1, #c.look.base do
+		if CheeseMap.edible[i] and c.look.base[i] < 0 then
+			cleanBare += 1
+		end
+	end
+	check("fixture clean: no bare node on the edible area", cleanBare, 0)
+	check("fixture clean: no pinhole at the centre", c.look.base[CheeseMap.index(0, 0)] >= 0, true)
+	-- The miss stays: the upper right is bare and one connected region (a broad miss).
+	check("fixture missed: the upper right stays bare", m.look.base[CheeseMap.index(12, 12)] < 0, true)
+	check("fixture missed: still a broad miss", m.look.broadMiss >= CheeseMap.BROAD_MISS, true)
+	check("fixture missed: the lower left is cheese", m.look.base[CheeseMap.index(-12, -12)] >= 0, true)
+	note(string.format("Fixtures: clean coverage %.3f Cheese %d base %.3f %s; missed coverage %.3f Cheese %d base %.3f broad miss %.3f %s (before the melt: base 0.826 even / 0.704 broad 0.143 patchy)", c.grade.detail.coverage, c.grade.score, c.look.baseCoverage, c.look.variant, m.grade.detail.coverage, m.grade.score, m.look.baseCoverage, m.look.broadMiss, m.look.variant))
+end
 
 for _, l in report do
 	print("  " .. l)

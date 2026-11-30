@@ -3,6 +3,7 @@
 -- touches a real save. Faults, each counted down per call:
 --   failNext     UpdateAsync errors before anything is written
 --   loseAckNext  UpdateAsync writes, then errors as if the reply was lost
+--   failGetNext  GetAsync errors (a load that fails)
 --   delay        seconds every call yields first (a slow save)
 --   interleave   a function run once between two transform calls of the next UpdateAsync,
 --                as if another server wrote the key meanwhile (the transform is re-run)
@@ -23,12 +24,16 @@ local function copy(v: any): any
 end
 
 function FakeStore.new(): any
-	local self: any = { kind = "memory", data = {}, failNext = 0, loseAckNext = 0, delay = 0, interleave = nil, calls = 0, writes = 0, transforms = 0, gets = 0, inFlight = {}, maxInFlight = 0 }
+	local self: any = { kind = "memory", data = {}, failNext = 0, failGetNext = 0, loseAckNext = 0, delay = 0, interleave = nil, calls = 0, writes = 0, transforms = 0, gets = 0, inFlight = {}, maxInFlight = 0 }
 
 	function self.GetAsync(_s: any, key: string): any
 		self.gets += 1
 		if self.delay > 0 then
 			task.wait(self.delay)
+		end
+		if self.failGetNext > 0 then
+			self.failGetNext -= 1
+			error("FakeStore: read failed")
 		end
 		return copy(self.data[key])
 	end
