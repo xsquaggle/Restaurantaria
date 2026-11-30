@@ -14,6 +14,7 @@ local MakeSauce = require(Shared.MakeSauce)
 local Recipes = require(Shared.Recipes)
 local Scoring = require(Shared.Scoring)
 local CutStroke = require(Shared.CutStroke)
+local SnapshotSync = require(Shared.SnapshotSync)
 local CustomerLooks = require(script.Parent.CustomerLooks)
 local SaveService = require(script.Parent.SaveService)
 
@@ -45,6 +46,9 @@ type Pizza = {
 	bakeStart: number?,
 	bakeSeconds: number?,
 	cuts: { Scoring.Cut },
+	-- Bumped whenever an action names this pizza (ShiftService.touch), so a reply can send a
+	-- stub for a pizza the client already holds (SnapshotSync).
+	rev: number?,
 }
 type Shift = {
 	id: string,
@@ -82,6 +86,8 @@ type Shift = {
 	-- attempt). The next shift can't start until it is "saved" or "session".
 	settlement: string?,
 	saveMessage: string?,
+	-- Which revision of each pizza went out in full, and in which snapshot (SnapshotSync).
+	sent: SnapshotSync.Sent?,
 }
 type Session = {
 	player: Player,
@@ -139,6 +145,8 @@ function ShiftService.tutorialBonusFor(tip: number): number
 end
 
 function ShiftService.newShift(player: Player): Shift
+	-- A save read again after a failed load is taken over here, between shifts.
+	SaveService.adoptRecovered(player)
 	local menu = menuFor(player)
 	local profile = SaveService.profiles[player]
 	return {
@@ -158,6 +166,7 @@ function ShiftService.newShift(player: Player): Shift
 		tutorial = isTutorial(player),
 		tutorialBonus = nil,
 		finished = false,
+		sent = {},
 		store = if profile then profile.store else nil,
 		cutAssist = Config.Cut.assist.on,
 	}
@@ -822,7 +831,19 @@ end
 -- Runs one action without the sequence and rate checks. Only for trusted server code
 -- (the Studio test hook); client intents always go through handle().
 function ShiftService.apply(session: Session, action: string, args: any): (boolean, string?)
-	return Actions[action](session.shift, args, session)
+	local ok, reason = Actions[action](session.shift, args, session)
+	ShiftService.touch(session, if type(args) == "table" then args.pizzaId else nil)
+	return ok, reason
+end
+
+-- Marks a pizza as changed so the next reply sends it in full (SnapshotSync). Every action
+-- that names a pizza calls it, refused or not; server code that edits a pizza directly (the
+-- Studio test hook) calls it too.
+function ShiftService.touch(session: Session, pizzaId: any)
+	local pizza = if isId(pizzaId) then session.shift.pizzas[pizzaId] else nil
+	if pizza then
+		pizza.rev = (pizza.rev or 0) + 1
+	end
 end
 
 ------------------------------------------------------------------------------------------
@@ -873,13 +894,17 @@ function ShiftService.handle(player: Player, seq: any, action: any, args: any): 
 		return reject("shift is over")
 	end
 	local ok, reason = Actions[action](session.shift, args, session)
+	ShiftService.touch(session, args.pizzaId)
 	if not ok then
 		return reject(reason or "rejected")
 	end
 	return true, nil
 end
 
-function ShiftService.snapshot(player: Player): any
+-- seen: the newest snapshot version the client has applied, sent with each action. With it,
+-- pizzas the client already holds go out as stubs (SnapshotSync); without it (pushes, tests),
+-- every pizza goes in full, as before.
+function ShiftService.snapshot(player: Player, seen: number?): any
 	local session = ShiftService.sessions[player]
 	if not session then
 		return nil
@@ -895,6 +920,10 @@ function ShiftService.snapshot(player: Player): any
 	table.sort(pizzas, function(a, b)
 		return a.id < b.id
 	end)
+	if not shift.sent then
+		shift.sent = {}
+	end
+	pizzas = SnapshotSync.pack(pizzas, shift.sent :: SnapshotSync.Sent, session.version, seen)
 	return {
 		version = session.version,
 		shiftId = shift.id,

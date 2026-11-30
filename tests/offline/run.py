@@ -18,6 +18,7 @@ DEFAULT_CHECKS = [
     "tests/tutorial_bonus_check.luau",
     "tests/save_settlement_check.luau",
     "tests/save_backend_check.luau",
+    "tests/load_retry_check.luau",
     "tests/summary_lines_check.luau",
     "tests/motion_check.luau",
     "tests/motion_order_check.luau",
@@ -44,6 +45,8 @@ DEFAULT_CHECKS = [
     "tests/order_crowd_check.luau",
     # Last: it starts CustomerLooks, after which arrivals in any later check would find looks.
     "tests/looks_folder_check.luau",
+    # After it: needs customers to arrive, so it starts CustomerLooks too (start is idempotent).
+    "tests/snapshot_sync_check.luau",
 ]
 
 

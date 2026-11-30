@@ -591,7 +591,7 @@ local function buildLayout()
 	-- 56 px on phones keeps the drawn button (its art, without the shadow margin) at 48 px or more.
 	local actionH = if compact then 56 else math.clamp(math.round(railH * 0.121), 56, 110)
 	-- Phone tabs are two lines (face and number, then the toppings), still two to a row.
-	local tabH = if compact then 60 else math.clamp(math.round(railH * 0.085), 44, 72)
+	local tabH = if compact then 60 else math.clamp(math.round(railH * 0.085), 48, 72)
 	local tabsN = Config.Shift.maxActiveTickets - 1
 	local tabRows = if compact then math.ceil(tabsN / 2) else tabsN
 	-- Astra's mounting rail grips the active ticket's top edge. The ticket hangs a little
