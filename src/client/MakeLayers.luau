@@ -35,6 +35,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
 local Art = require(Shared.Art)
+local Assets = require(Shared.Assets)
 local Config = require(Shared.Config)
 local G = require(Shared.PrepGeometry)
 local MakeSauce = require(Shared.MakeSauce)
@@ -71,19 +72,26 @@ local DEEP = Color3.fromRGB(190, 150, 150)
 local DEEP_RAW = Color3.fromRGB(94, 3, 1)
 local DEEP_COOKED = Color3.fromRGB(74, 2, 1)
 local DEEP_ALPHA = 0.45
--- Each band's own opacity: the layers up to band j reach DEEP_ALPHA times the middle of band
--- j's share range.
-local BAND_OPACITY: { number } = {}
-do
+-- Each band's own opacity: the layers up to band j reach `alpha` times the middle of band j's
+-- share range.
+local function bandOpacities(alpha: number): { number }
+	local out: { number } = {}
 	local levels = SauceCover.DEEP_LEVELS
 	local below = 0
 	for j, level in levels do
 		local top = levels[j + 1] or 1
-		local reach = DEEP_ALPHA * (level + top) / 2
-		BAND_OPACITY[j] = 1 - (1 - reach) / (1 - below)
+		local reach = alpha * (level + top) / 2
+		out[j] = 1 - (1 - reach) / (1 - below)
 		below = reach
 	end
+	return out
 end
+local BAND_OPACITY = bandOpacities(DEEP_ALPHA)
+-- Batch 1 (Config.FoodArt.batch1): the same nested bands show the authored thick sauce material
+-- (sauce_material_thick_raw / _cooked, sampled like the regular maps) instead of a flat deep red,
+-- reaching it fully at the thickest band. THICK_ALPHA is a proposal (looks only).
+local THICK_ALPHA = 1
+local THICK_OPACITY = bandOpacities(THICK_ALPHA)
 local DOLLOP = 0.5 -- dough-local diameter of a fresh pour's dollop
 -- Response 14 (asset-manifest.json): the material maps are 1024 px over the -1..1 square; the
 -- board smear's alpha spans 41..470 of its 512 px canvas across, centred.
@@ -123,8 +131,9 @@ local function cheeseStates(family: string): { any }
 end
 -- Slice 8a cheese looks (Config.FoodArt.cheeseView). PLACEHOLDER colours, not art: each is the
 -- mean colour of the opaque pixels of Astra's matching cheese export (raw r13, melted / golden /
--- burnt r14 v2), so the stand-in base reads as the same cheese until her authored finished-base
--- art replaces it. Piles: the same colour, a little deeper (proposal).
+-- burnt r14 v2). Now used by the strict comparison view, and by the base view only with
+-- Config.FoodArt.batch1 off (the A/B); the authored bases (BASE_STATES) replace them. Piles: the
+-- same colour, a little deeper (proposal).
 local CHEESE_RAW = Color3.fromRGB(248, 227, 177)
 local CHEESE_COLORS = {
 	{ color = Color3.fromRGB(250, 232, 181), at = Config.Oven.cookedFrom },
@@ -132,6 +141,103 @@ local CHEESE_COLORS = {
 	{ color = Color3.fromRGB(163, 78, 26), at = Config.Oven.burntAt },
 }
 local PILE_SHADE = Color3.new(0.94, 0.88, 0.8)
+-- Batch 1 (Config.FoodArt.batch1, Lawson's art of 30 Nov - 1 Dec 2026): the authored finished
+-- bases replace the flat colours above in the "base" view. One map per variant (CheeseMap.look)
+-- and bake state, 1024 px over the dough-local -1..1 square, sampled through the base outline,
+-- so misses stay bare and the crust rim shows (BASE_EDGE). The lower state is fully shown and
+-- the upper one fades in over it on the bake timeline: melted once cooked, golden by the regular
+-- bake (the art's own regular-bake master), well by the well bake, burnt at burntAt. Timings are
+-- proposals.
+local BASE_STATES = {
+	{ state = "melted", at = Config.Oven.cookedFrom },
+	{ state = "golden", at = Config.Oven.targets.regular },
+	{ state = "well", at = Config.Oven.targets.well },
+	{ state = "burnt", at = Config.Oven.burntAt },
+}
+local BASE_PX = 1024
+local function baseArt(variant: string, state: string): string
+	return "cheese_base_" .. variant .. "_" .. state
+end
+-- The raw shreds: six authored pinches in turn (each on food_cheese_raw's footprint canvas).
+local RAW_PINCHES = { "cheese_raw_pinch_1", "cheese_raw_pinch_2", "cheese_raw_pinch_3", "cheese_raw_pinch_4", "cheese_raw_pinch_5", "cheese_raw_pinch_6" }
+-- A fresh pour: three authored puddles in turn, in place of the P7 dollop.
+local POURS = { "sauce_pour_1", "sauce_pour_2", "sauce_pour_3" }
+-- Piles: the golden heap stamps over each pile spot. Only golden heaps were made, so they fade
+-- in from the melted state to the golden one and, for well and burnt, are multiplied toward the
+-- base art's own colour change (mean opaque colour of cheese_base_even_well and _burnt over
+-- _golden, measured on the originals): a declared tint, not authored heap art.
+local PILE_WELL = Color3.new(241 / 249, 172 / 199, 69 / 92)
+local PILE_BURNT = Color3.new(162 / 249, 70 / 199, 20 / 92)
+local PILE_MIN = 0.1 -- dough-local: the least heap drawn over a pile spot (proposal)
+type PileSpot = { x: number, y: number, w: number, h: number }
+-- The connected pile spots of a look's pile field (nodes at level 0 or above), each with its
+-- centre and its extent across and down (dough-local).
+local function pileSpots(field: { number }): { PileSpot }
+	local G0, step = CheeseMap.G, CheeseMap.GRID_STEP
+	local seen: { [number]: boolean } = {}
+	local out: { PileSpot } = {}
+	for gx = -G0, G0 do
+		for gy = -G0, G0 do
+			local i = CheeseMap.index(gx, gy)
+			if field[i] >= 0 and not seen[i] then
+				seen[i] = true
+				local stack = { { gx, gy } }
+				local n, sx, sy = 0, 0, 0
+				local x0, x1, y0, y1 = gx, gx, gy, gy
+				while #stack > 0 do
+					local c = table.remove(stack) :: { number }
+					local x, y = c[1], c[2]
+					n += 1
+					sx += x
+					sy += y
+					x0, x1, y0, y1 = math.min(x0, x), math.max(x1, x), math.min(y0, y), math.max(y1, y)
+					for _, d in { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } } do
+						local nx, ny = x + d[1], y + d[2]
+						if nx >= -G0 and nx <= G0 and ny >= -G0 and ny <= G0 then
+							local j = CheeseMap.index(nx, ny)
+							if not seen[j] and field[j] >= 0 then
+								seen[j] = true
+								table.insert(stack, { nx, ny })
+							end
+						end
+					end
+				end
+				table.insert(out, { x = sx / n * step, y = sy / n * step, w = (x1 - x0 + 1) * step, h = (y1 - y0 + 1) * step })
+			end
+		end
+	end
+	return out
+end
+-- The heap for a spot: wide when it is clearly longer across than down, else small or medium by
+-- size; and its canvas width (dough-local), so the heap covers the spot. Upright (no turn):
+-- the heaps are lit from one side, like the bases.
+local function pileStamp(spot: PileSpot): (string, number)
+	local meta = Assets.Meta.pileStamps
+	if spot.w >= 1.6 * spot.h then
+		local w = math.max(spot.w, PILE_MIN)
+		return "cheese_pile_wide", w / meta.wide.width
+	end
+	local size = math.max(spot.w, spot.h, PILE_MIN)
+	if size < 0.2 then
+		return "cheese_pile_small", size / meta.small.width
+	end
+	return "cheese_pile_medium", size / meta.medium.width
+end
+-- The heaps' look at `seconds` in the oven: how much they show (from melted to golden) and their
+-- tint (golden, then toward well and burnt).
+local function pileLook(seconds: number): (number, Color3)
+	local O = Config.Oven
+	local shown = math.clamp((seconds - O.cookedFrom) / (O.targets.regular - O.cookedFrom), 0, 1)
+	local white = Color3.new(1, 1, 1)
+	if seconds <= O.targets.regular then
+		return shown, white
+	elseif seconds <= O.targets.well then
+		return shown, white:Lerp(PILE_WELL, (seconds - O.targets.regular) / (O.targets.well - O.targets.regular))
+	elseif seconds < O.burntAt then
+		return shown, PILE_WELL:Lerp(PILE_BURNT, (seconds - O.targets.well) / (O.burntAt - O.targets.well))
+	end
+	return shown, PILE_BURNT
+end
 -- The cheese surfaces' drawing grid (see strideFor): strides dividing CheeseMap.G, and the
 -- least on-screen size of a drawn square.
 local STRIDES = { 1, 2, 3, 4, 6 }
@@ -189,6 +295,8 @@ export type Options = {
 	cheese: string?,
 	-- "base", "strict" or "shreds" (default Config.FoodArt.cheeseView).
 	cheeseView: string?,
+	-- Lawson's Batch 1 art (default Config.FoodArt.batch1).
+	batch1: boolean?,
 }
 
 -- What the cheese view last drew, for the proofs: the base variant, the map's measures, the
@@ -203,6 +311,7 @@ export type CheeseInfo = {
 	strictDrawn: number?,
 	baseDrawn: number?,
 	tiles: number,
+	heaps: number?, -- (Batch 1) heap stamps drawn over the pile spots
 }
 
 -- What the sauce last drew, for the proofs: the surface's tiles, its drawn area (dough-local) and
@@ -283,6 +392,7 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 	local stampsMode = sauceMode == "stamps"
 	local surfaceMode = sauceMode == "surface"
 	local CHEESES = cheeseStates(opts.cheese or Config.FoodArt.cheese)
+	local batch1 = if opts.batch1 ~= nil then opts.batch1 else Config.FoodArt.batch1
 	local frame = Ui.new("Frame", { Name = "Food", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = zIndex, Parent = parent })
 	local doughLayer = Ui.new("Frame", { Name = "Dough", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = zIndex, Visible = false, Parent = frame })
 	local keys: { ImageLabel } = {}
@@ -314,24 +424,41 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 	-- Slice 8a surfaces (FoodSurface): the strict outline, the baked base and its piles.
 	-- The strict outline and the base lie under the piles, and all three under the shreds'
 	-- groups (ZIndex 1 and 2 in the cheese layer).
-	local strictSurface = FoodSurface.new(cheeseLayer, -2, "Strict", { color = CHEESE_RAW })
-	local baseSurface = FoodSurface.new(cheeseLayer, -2, "Base", { color = CHEESE_COLORS[1].color })
+	-- Batch 1: the base is the authored art of the current variant and state, a second surface
+	-- of the next state fading in over it (BASE_STATES), and the piles are heap stamps.
+	local strictSurface = FoodSurface.new(cheeseLayer, -3, "Strict", { color = CHEESE_RAW })
+	local baseSurface = if batch1
+		then FoodSurface.new(cheeseLayer, -3, "Base", { image = baseArt("even", "melted"), imagePx = BASE_PX, span = 1 })
+		else FoodSurface.new(cheeseLayer, -3, "Base", { color = CHEESE_COLORS[1].color })
+	local baseUpper = if batch1 then FoodSurface.new(cheeseLayer, -2, "BaseUpper", { image = baseArt("even", "golden"), imagePx = BASE_PX, span = 1 }) else nil
 	local pileSurface = FoodSurface.new(cheeseLayer, -1, "Piles", { color = CHEESE_COLORS[1].color })
+	local pileLayer = Ui.new("Frame", { Name = "PileStamps", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = -1, Parent = cheeseLayer })
 	-- Slice 8a sauce surfaces ("surface" mode): the raw material, the cooked one fading in over
 	-- it in the oven, and the deep-red bands over both; under the specks' groups (ZIndex 1 and 2
-	-- in the sauce layer).
+	-- in the sauce layer). Batch 1: the bands are the thick material, raw ones over the raw
+	-- surface and cooked ones over the cooked surface, so the cooked pair fades in over the raw.
 	local sauceSurfaces = if surfaceMode
 		then {
-			raw = FoodSurface.new(sauceLayer, -2, "SurfaceRaw", { image = "sauce_material_raw_v2", imagePx = MATERIAL_PX, span = SauceCover.SPAN }),
-			cooked = FoodSurface.new(sauceLayer, -1, "SurfaceCooked", { image = "sauce_material_cooked_v2", imagePx = MATERIAL_PX, span = SauceCover.SPAN }),
+			raw = FoodSurface.new(sauceLayer, if batch1 then -4 else -2, "SurfaceRaw", { image = "sauce_material_raw_v2", imagePx = MATERIAL_PX, span = SauceCover.SPAN }),
+			cooked = FoodSurface.new(sauceLayer, if batch1 then -2 else -1, "SurfaceCooked", { image = "sauce_material_cooked_v2", imagePx = MATERIAL_PX, span = SauceCover.SPAN }),
 			bands = {} :: { FoodSurface.Surface },
+			cookedBands = {} :: { FoodSurface.Surface },
 		}
 		else nil
 	if sauceSurfaces then
 		for j in SauceCover.DEEP_LEVELS do
-			local band = FoodSurface.new(sauceLayer, 0, "Deep" .. j, { color = DEEP_RAW, pad = 0 })
-			band:look(DEEP_RAW, 1 - BAND_OPACITY[j])
-			sauceSurfaces.bands[j] = band
+			if batch1 then
+				local band = FoodSurface.new(sauceLayer, -3, "Thick" .. j, { image = "sauce_material_thick_raw", imagePx = MATERIAL_PX, span = SauceCover.SPAN, pad = 0 })
+				band:look(Color3.new(1, 1, 1), 1 - THICK_OPACITY[j])
+				sauceSurfaces.bands[j] = band
+				local cooked = FoodSurface.new(sauceLayer, -1, "ThickCooked" .. j, { image = "sauce_material_thick_cooked", imagePx = MATERIAL_PX, span = SauceCover.SPAN, pad = 0 })
+				cooked:look(Color3.new(1, 1, 1), 1)
+				sauceSurfaces.cookedBands[j] = cooked
+			else
+				local band = FoodSurface.new(sauceLayer, 0, "Deep" .. j, { color = DEEP_RAW, pad = 0 })
+				band:look(DEEP_RAW, 1 - BAND_OPACITY[j])
+				sauceSurfaces.bands[j] = band
+			end
 		end
 	end
 	local deepTiles = 0
@@ -346,6 +473,10 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 	local pileTiles: { SurfaceTiles.Tile } = {}
 	local strictPileTiles: { SurfaceTiles.Tile } = {}
 	local surfacesKey = ""
+	-- Batch 1: the pile spots of the map last drawn and their heap stamps.
+	local spots: { PileSpot } = {}
+	local heaps: { ImageLabel } = {}
+	local heapsShown = 0
 
 	local geometry = ""
 	local cx, cy, F, flat = 0, 0, 1, 1
@@ -552,10 +683,16 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 		for _, surf in { strictSurface, baseSurface, pileSurface } do
 			surf:place(Vector2.zero, surfScreen, surfRot, surfA, surfB)
 		end
+		if baseUpper then
+			baseUpper:place(Vector2.zero, surfScreen, surfRot, surfA, surfB)
+		end
 		if sauceSurfaces then
 			sauceSurfaces.raw:place(Vector2.zero, surfScreen, surfRot, surfA, surfB)
 			sauceSurfaces.cooked:place(Vector2.zero, surfScreen, surfRot, surfA, surfB)
 			for _, band in sauceSurfaces.bands do
+				band:place(Vector2.zero, surfScreen, surfRot, surfA, surfB)
+			end
+			for _, band in sauceSurfaces.cookedBands do
 				band:place(Vector2.zero, surfScreen, surfRot, surfA, surfB)
 			end
 		end
@@ -657,10 +794,21 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 			-- once covered. Scorch is the look colour of both.
 			sauceSurfaces.raw:look(hot, if k >= 1 and cookedOn then 1 else 0)
 			sauceSurfaces.cooked:look(hot, if cookedOn then 1 - k else 1)
-			local deep = DEEP_RAW:Lerp(DEEP_COOKED, if cookedOn then k else 0)
-			local color = Color3.new(deep.R * hot.R, deep.G * hot.G, deep.B * hot.B)
-			for j, band in sauceSurfaces.bands do
-				band:look(color, 1 - BAND_OPACITY[j])
+			if batch1 then
+				-- The thick material: raw bands under the cooked surface, cooked bands over it
+				-- fading in with it; scorch is their colour too.
+				for j, band in sauceSurfaces.bands do
+					band:look(hot, if k >= 1 and cookedOn then 1 else 1 - THICK_OPACITY[j])
+				end
+				for j, band in sauceSurfaces.cookedBands do
+					band:look(hot, if cookedOn then 1 - THICK_OPACITY[j] * k else 1)
+				end
+			else
+				local deep = DEEP_RAW:Lerp(DEEP_COOKED, if cookedOn then k else 0)
+				local color = Color3.new(deep.R * hot.R, deep.G * hot.G, deep.B * hot.B)
+				for j, band in sauceSurfaces.bands do
+					band:look(color, 1 - BAND_OPACITY[j])
+				end
 			end
 		end
 		local cook = Color3.new(1, 1, 1):Lerp(COOK_TINT, k)
@@ -737,6 +885,9 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 			for _, band in surfaces.bands do
 				band:clear()
 			end
+			for _, band in surfaces.cookedBands do
+				band:clear()
+			end
 			return
 		end
 		local stride = strideFor(MakeSauce.CELL / SauceCover.FINE, SAUCE_STRIDES)
@@ -757,6 +908,14 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 				deepTiles += #b.tiles
 			else
 				band:clear()
+			end
+			local cooked = surfaces.cookedBands[j]
+			if cooked then
+				if cookedOn and b and #b.tiles > 0 then
+					cooked:draw(b.tiles)
+				else
+					cooked:clear()
+				end
 			end
 		end
 	end
@@ -855,12 +1014,12 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 				local img = dollops[n]
 				if not img then
 					img = Ui.new("ImageLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), ImageColor3 = foodTint, ZIndex = zIndex + 1, Parent = dollopLayer })
-					Art.apply(img, "food_sauce_dollop")
+					Art.apply(img, if batch1 then POURS[(n - 1) % #POURS + 1] else "food_sauce_dollop")
 					dollops[n] = img
 				end
 				local s = screen(a)
 				img.Position = UDim2.fromOffset(s.X, s.Y)
-				fit(img, DOLLOP, DOLLOP_SHARE, (n * 97) % 360)
+				fit(img, DOLLOP, if batch1 then Assets.Meta.pourShare else DOLLOP_SHARE, (n * 97) % 360)
 				img.ImageTransparency = 1 - strength
 				img.Visible = strength > 0
 			end
@@ -874,8 +1033,9 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 	-- (raw when not baked). Slice 8a (Config.FoodArt.cheeseView):
 	--  * "base": the loose shreds (Astra's raw pinch art) until the melt; then the finished base
 	--    fades in under them and they fade out over it (meltShare, MELT_BASE); the base and its
-	--    piles are shaped from the shared map (CheeseMap.look) and coloured by the bake.
-	--    Flat-colour PLACEHOLDER base.
+	--    piles are shaped from the shared map (CheeseMap.look). Batch 1: the base is the authored
+	--    art of the map's variant through the bake states, the piles are heap stamps and the raw
+	--    shreds are the six authored pinches; with batch1 off, the flat-colour placeholder.
 	--  * "strict": the map's own outline (the scored coverage) and its piles, raw colour, then
 	--    the bake's.
 	--  * "shreds": the pinch sprites through every state (before slice 8a), the lower state in
@@ -899,6 +1059,9 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 				img.Position = UDim2.fromOffset(s.X, s.Y)
 				fit(img, 2 * radius, CHEESE_SHARE, (n * 137.5) % 360)
 				local art = if j == 1 then CHEESES[i].art else CHEESES[i + 1].art
+				if batch1 and art == "food_cheese_raw" then
+					art = RAW_PINCHES[(n - 1) % #RAW_PINCHES + 1]
+				end
 				if img:GetAttribute("Look") ~= art then
 					img:SetAttribute("Look", art)
 					Art.apply(img, art)
@@ -948,7 +1111,41 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 		local look = CheeseMap.look(map)
 		cheeseLook = look
 		cheeseFields = { map.edge, look.base, look.piles, look.strictPiles }
+		spots = if batch1 then pileSpots(look.piles) else {}
 		buildTiles(stride)
+	end
+
+	-- (Batch 1) the heap stamps over the pile spots, placed and sized; their look is set by
+	-- layers.cheese.
+	local function drawHeaps()
+		local n = 0
+		for _, spot in spots do
+			n += 1
+			local img = heaps[n]
+			if not img then
+				img = Ui.new("ImageLabel", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Parent = pileLayer })
+				heaps[n] = img
+			end
+			local art, canvas = pileStamp(spot)
+			if img:GetAttribute("Look") ~= art then
+				img:SetAttribute("Look", art)
+				Art.apply(img, art)
+			end
+			local s = screen(spot)
+			img.Position = UDim2.fromOffset(s.X, s.Y)
+			fit(img, canvas, 1, 0)
+			img.Visible = true
+		end
+		for j = n + 1, #heaps do
+			heaps[j].Visible = false
+		end
+		heapsShown = n
+	end
+	local function hideHeaps()
+		for _, img in heaps do
+			img.Visible = false
+		end
+		heapsShown = 0
 	end
 
 	function layers.cheese(_self: Layers, list: { any }?)
@@ -969,22 +1166,57 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 			if cheeseView == "strict" then
 				strictSurface:draw(strictTiles)
 				baseSurface:clear()
+				if baseUpper then
+					baseUpper:clear()
+				end
+				hideHeaps()
 				pileSurface:draw(strictPileTiles)
 			else
 				strictSurface:clear()
 				baseSurface:draw(baseTiles)
-				pileSurface:draw(pileTiles)
+				if baseUpper then
+					baseUpper:draw(baseTiles)
+				end
+				if batch1 then
+					pileSurface:clear()
+					drawHeaps()
+				else
+					pileSurface:draw(pileTiles)
+				end
 			end
 		elseif not useMap and surfacesKey ~= "" then
 			surfacesKey = ""
 			strictSurface:clear()
 			baseSurface:clear()
+			if baseUpper then
+				baseUpper:clear()
+			end
+			hideHeaps()
 			pileSurface:clear()
 		end
 		if cheeseView == "strict" then
 			local c = if baked then cheeseColor(math.floor(baked * 50 + 0.5) / 50) else CHEESE_RAW
 			strictSurface:look(c, 0)
 			pileSurface:look(Color3.new(c.R * PILE_SHADE.R, c.G * PILE_SHADE.G, c.B * PILE_SHADE.B), 0)
+		elseif cheeseView == "base" and melt > 0 and batch1 and baseUpper and cheeseLook then
+			-- The authored base of the map's variant: the lower state shown in full once the
+			-- melt has brought it in, the next one fading in over it; the heaps over the piles.
+			local s = math.floor((baked :: number) * 50 + 0.5) / 50
+			local bi, bt = blend(BASE_STATES, s)
+			local variant = cheeseLook.variant
+			baseSurface:setImage(baseArt(variant, BASE_STATES[bi].state))
+			baseUpper:setImage(baseArt(variant, BASE_STATES[bi + 1].state))
+			local shown = math.clamp(melt / MELT_BASE, 0, 1)
+			local white = Color3.new(1, 1, 1)
+			baseSurface:look(white, 1 - shown)
+			baseUpper:look(white, if bt > 0 then 1 - shown * bt else 1)
+			local heapShown, heapTint = pileLook(s)
+			local heapTransparency = 1 - shown * heapShown
+			for j = 1, heapsShown do
+				heaps[j].ImageTransparency = heapTransparency
+				heaps[j].ImageColor3 = heapTint
+				heaps[j].Visible = heapTransparency < 1
+			end
 		elseif cheeseView == "base" and melt > 0 then
 			local c = cheeseColor(math.floor((baked :: number) * 50 + 0.5) / 50)
 			local shown = math.clamp(melt / MELT_BASE, 0, 1)
@@ -1020,7 +1252,7 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 
 	function layers.cheeseInfo(_self: Layers): CheeseInfo
 		local look = cheeseLook
-		local info: CheeseInfo = { view = cheeseView, tiles = strictSurface:count() + baseSurface:count() + pileSurface:count() }
+		local info: CheeseInfo = { view = cheeseView, tiles = strictSurface:count() + baseSurface:count() + pileSurface:count(), heaps = heapsShown }
 		if look then
 			info.variant = look.variant
 			info.measure = look.measure

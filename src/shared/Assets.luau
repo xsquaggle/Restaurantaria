@@ -247,6 +247,43 @@ local Assets = {
 	food_cheese_melted_v2 = "rbxassetid://108326023513776",
 	food_cheese_golden_v2 = "rbxassetid://131417289791457",
 	food_cheese_burnt_v2 = "rbxassetid://99315935289797",
+	-- Lawson's Batch 1 art (ChatGPT, art-batches 30 Nov - 1 Dec 2026), uploaded 2026-12-01 from the
+	-- staged originals (sha256 = the batch INVENTORY.md files) after processing only: crop,
+	-- alpha cleanup, resize, and for the melted, well and burnt bases a re-registration to their
+	-- golden image by fold correlation (scale about 0.98-1.0, shift up to 29 px of 1254). Nothing
+	-- repainted. Exports and their measurements: qa-r1/art-integration-2026-12-01.
+	-- Finished cheese bases (MakeLayers, Config.FoodArt.batch1): 1024 px over the dough-local
+	-- -1..1 square, disc centred, opaque inside; drawn through the base outline (CheeseMap.look).
+	cheese_base_even_melted = "rbxassetid://123173014316954",
+	cheese_base_even_golden = "rbxassetid://84833253943014",
+	cheese_base_even_well = "rbxassetid://83380611536139",
+	cheese_base_even_burnt = "rbxassetid://71050250997872",
+	cheese_base_patchy_melted = "rbxassetid://123534195046527",
+	cheese_base_patchy_golden = "rbxassetid://108479379268785",
+	cheese_base_patchy_well = "rbxassetid://137715036809819",
+	cheese_base_patchy_burnt = "rbxassetid://134341674651560",
+	cheese_base_heavy_melted = "rbxassetid://127330818941384",
+	cheese_base_heavy_golden = "rbxassetid://124226223556584",
+	cheese_base_heavy_well = "rbxassetid://109571755242308",
+	cheese_base_heavy_burnt = "rbxassetid://112531229367855",
+	-- Raw pinches (256 px; the pinch reaches 0.95 of the canvas half width, as food_cheese_raw).
+	cheese_raw_pinch_1 = "rbxassetid://130542039940067",
+	cheese_raw_pinch_2 = "rbxassetid://113149660250741",
+	cheese_raw_pinch_3 = "rbxassetid://99024329421714",
+	cheese_raw_pinch_4 = "rbxassetid://98408030761859",
+	cheese_raw_pinch_5 = "rbxassetid://114502433917310",
+	cheese_raw_pinch_6 = "rbxassetid://83200900507109",
+	-- Golden pile heaps (256 px; the heap's width is 0.95 of the canvas, heights in Meta.pileStamps).
+	cheese_pile_small = "rbxassetid://139080201163326",
+	cheese_pile_medium = "rbxassetid://138425340659898",
+	cheese_pile_wide = "rbxassetid://101919714301454",
+	-- Fresh sauce pours (256 px; the puddle's width is 0.88 of the canvas, as food_sauce_dollop).
+	sauce_pour_1 = "rbxassetid://140598996186550",
+	sauce_pour_2 = "rbxassetid://83192272253462",
+	sauce_pour_3 = "rbxassetid://126289250145746",
+	-- Thick sauce material (1024 px over the -1..1 square, opaque), raw and cooked.
+	sauce_material_thick_raw = "rbxassetid://84205781585376",
+	sauce_material_thick_cooked = "rbxassetid://80177540758909",
 	-- Uploaded 2026-10-19 with the rest; no earlier entry.
 	topping_basil_baked = "rbxassetid://76051026541638",
 	topping_mushroom_baked = "rbxassetid://130710605399267",
@@ -267,6 +304,15 @@ Assets.Meta = {
 	-- Remaining-cheese gauge (Astra r21 README): 512 x 128 canvas; the fill shows through a
 	-- clip at (37, 36), 438 x 56 when full, its image never resized as the clip shrinks.
 	cheeseGauge = { width = 512, height = 128, clipX = 37, clipY = 36, clipW = 438, clipH = 56, capacity = 48 },
+	-- Batch 1 pile heaps, measured on the exports: width and height of the heap's alpha as
+	-- shares of its square canvas (each heap centred on its canvas).
+	pileStamps = {
+		small = { width = 0.95, height = 0.9172 },
+		medium = { width = 0.95, height = 0.8466 },
+		wide = { width = 0.95, height = 0.5369 },
+	},
+	-- Batch 1 pours: the puddle's width share of its canvas (the same for all three).
+	pourShare = 0.88,
 	-- UI V2 complete pack: slice centres in delivered pixels (right/bottom exclusive in the
 	-- manifest, so Rect.new takes them as is) and the source height SliceScale divides by.
 	buttonSecondary = { slice = Rect.new(88, 72, 424, 88), height = 160 },

@@ -72,6 +72,8 @@ export type Surface = {
 	place: (Surface, origin: Vector2, screen: (any) -> Vector2, phi: number, a: number, b: number) -> (),
 	draw: (Surface, tiles: { SurfaceTiles.Tile }, tint: ((any) -> Color3)?) -> (),
 	look: (Surface, color: Color3, transparency: number) -> (),
+	-- (Material surfaces) shows another map of the same registration on every tile.
+	setImage: (Surface, name: string) -> (),
 	clear: (Surface) -> (),
 	count: (Surface) -> number,
 	folder: Frame,
@@ -85,6 +87,7 @@ function FoodSurface.new(parent: GuiObject, zIndex: number, name: string, option
 	folder.ZIndex = zIndex
 	folder.Parent = parent
 	local useImage = options.image ~= nil
+	local image = options.image
 	local imagePx = options.imagePx or 1024
 	local span = options.span or 1
 	local pad = options.pad or PAD
@@ -105,7 +108,7 @@ function FoodSurface.new(parent: GuiObject, zIndex: number, name: string, option
 		if useImage then
 			local img = Instance.new("ImageLabel")
 			img.BackgroundTransparency = 1
-			Art.apply(img, options.image :: string)
+			Art.apply(img, image :: string)
 			el = img
 		else
 			local f = Instance.new("Frame")
@@ -254,6 +257,16 @@ function FoodSurface.new(parent: GuiObject, zIndex: number, name: string, option
 		folder.Visible = transparency < 1
 		for i = 1, shown do
 			paint(pool[i], tints[i])
+		end
+	end
+
+	function surface.setImage(_self: Surface, name: string)
+		if not useImage or name == image then
+			return
+		end
+		image = name
+		for i = 1, #pool do
+			Art.apply(pool[i] :: ImageLabel, name)
 		end
 	end
 

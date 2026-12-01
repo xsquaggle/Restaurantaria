@@ -310,11 +310,16 @@ Config.FoodArt = {
 	sauce = "surface",
 	cheese = "v2",
 	-- How the cheese is drawn (slice 8a; MakeLayers): "base" (Lawson 2026-11-01 22:08: the loose
-	-- shreds melt in the oven into a finished cheese base shaped from the shared map; the base is
-	-- a flat-colour PLACEHOLDER until Astra's authored base art arrives), "strict" (the map's own
-	-- outline through every state, the comparison view) or "shreds" (the pinch sprites through
-	-- every state, as before slice 8a).
+	-- shreds melt in the oven into a finished cheese base shaped from the shared map), "strict"
+	-- (the map's own outline through every state, the comparison view) or "shreds" (the pinch
+	-- sprites through every state, as before slice 8a).
 	cheeseView = "base",
+	-- Lawson's Batch 1 art (2026-12-01): the authored finished bases (even, patchy, heavy, each
+	-- melted, golden, well and burnt) in the "base" view, the raw pinch stamps, the pile heaps,
+	-- the fresh-pour puddles and the thick sauce material. false draws the earlier look (the
+	-- flat-colour base placeholder, the r13 pinch, the P7 dollop, flat deep-red bands) for the
+	-- same-input A/B. Presentation only: no grade reads it.
+	batch1 = true,
 }
 
 Config.Dev = {
