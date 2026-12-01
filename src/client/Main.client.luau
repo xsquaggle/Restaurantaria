@@ -974,6 +974,10 @@ local function refreshRail(snap: any)
 	-- next ticket's rows peeked out under it).
 	local covered = ctx.resultCover ~= nil and ctx.resultCover.Parent ~= nil
 	ui.ticket.frame.Visible = shown ~= nil and not covered
+	-- The other open tickets' tabs too: under the shorter receipt the next one ("#04 Cheese")
+	-- peeked out below its edge (Studio sync 2026-12-01, still 10; Astra Reply 23 acceptance:
+	-- no ticket shows through).
+	ui.tabList.Visible = not covered
 	-- The clip rail holds the ticket, or the empty-state note in its place.
 	ui.clipRail.Visible = true
 	-- The empty rail's note: on Order, who is ready to order (or why nobody is); elsewhere,
