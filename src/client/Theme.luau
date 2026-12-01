@@ -48,6 +48,7 @@ Theme.Motion = {
 	status = 0.16,
 	nudge = 0.45,
 	repeatGuard = 0.35,
+	-- The order result card's hold is ResultLines.holdSeconds since 2026-12-01 (was 4.5 s).
 	toastSeconds = 4.5,
 }
 

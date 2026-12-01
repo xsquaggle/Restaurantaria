@@ -82,6 +82,18 @@ function ResultLines.condense(notes: { string }, cheeseSay: string?): { string }
 	return out
 end
 
+-- How long the card stays (Lawson 2026-12-01: "The ticket feedback fades out way too quickly. I
+-- didn't even have time to read it"; it was 4.5 s whatever it said). HOLD_BASE s, plus
+-- HOLD_PER_LINE for each note or bonus line, at most HOLD_MAX; a tap on the card closes it
+-- sooner. Proposals.
+ResultLines.HOLD_BASE = 8
+ResultLines.HOLD_PER_LINE = 1.5
+ResultLines.HOLD_MAX = 14
+function ResultLines.holdSeconds(model: Model): number
+	local lines = #model.notes + (if model.bonus then 1 else 0)
+	return math.min(ResultLines.HOLD_MAX, ResultLines.HOLD_BASE + ResultLines.HOLD_PER_LINE * lines)
+end
+
 -- cheeseSay: the cheese group's line for this pizza (see CHEESE_GROUP), or nil.
 function ResultLines.model(result: any, label: string, cheeseSay: string?): Model
 	local r = result

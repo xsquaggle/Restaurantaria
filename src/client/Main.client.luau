@@ -1393,11 +1393,15 @@ function ctx.showResult(ticketId: number)
 			end
 		end)
 	end
-	-- The card's whole life runs on the motion clock, the exit included.
-	Motion.after(Motion.keyOf(toast, "exit"), Theme.Motion.toastSeconds, function()
-		if not toast.Parent then
+	-- The card's whole life runs on the motion clock, the exit included. It stays long enough
+	-- to read (ResultLines.holdSeconds: longer for more lines), and a tap on it closes it sooner.
+	local leaving = false
+	local function leave()
+		if leaving or not toast.Parent then
 			return
 		end
+		leaving = true
+		Motion.stop(Motion.keyOf(toast, "exit"))
 		cover(false)
 		if Motion.reduced() then
 			toast:Destroy()
@@ -1408,7 +1412,18 @@ function ctx.showResult(ticketId: number)
 				toast:Destroy()
 			end
 		end)
-	end)
+	end
+	local dismiss = Ui.new("TextButton", {
+		Name = "Dismiss",
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 11,
+		Parent = toast,
+	})
+	dismiss.Activated:Connect(leave)
+	Motion.after(Motion.keyOf(toast, "exit"), ResultLines.holdSeconds(model), leave)
 end
 
 -- Studio-only developer overlay for save diagnostics (QA-012): outside the HUD layout, so the

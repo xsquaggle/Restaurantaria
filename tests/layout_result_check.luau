@@ -120,6 +120,21 @@ local function result(over: { [string]: any }): any
 	return r
 end
 
+-- The card's hold (Lawson 2026-12-01: too quick to read): 8 s plus 1.5 s a line, at most 14 s.
+do
+	local function holdOf(notes: number, bonus: boolean): number
+		local list = {}
+		for k = 1, notes do
+			list[k] = "note " .. k
+		end
+		return ResultLines.holdSeconds({ notes = list, bonus = if bonus then "Saved sauce +2" else nil } :: any)
+	end
+	check("hold: a perfect order stays 8 s", holdOf(0, false), 8)
+	check("hold: three notes stay 12.5 s", holdOf(3, false), 12.5)
+	check("hold: three notes and a bonus stay 14 s", holdOf(3, true), 14)
+	check("hold: never past 14 s", holdOf(9, true), 14)
+	check("hold: always longer than the old 4.5 s", holdOf(0, false) > 4.5, true)
+end
 local m = ResultLines.model(result({}), "Bo")
 check("title", m.title, "Bo · 100%")
 check("split: three grade parts", #m.parts, 3)
