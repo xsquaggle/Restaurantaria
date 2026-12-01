@@ -1,0 +1,65 @@
+{
+ "cheese_base_even_melted": {
+  "k": 0.99,
+  "tx": 1.0,
+  "ty": -22.5,
+  "corr_before": -0.092,
+  "corr_after": 0.62
+ },
+ "cheese_base_even_well": {
+  "k": 0.9995,
+  "tx": -0.5,
+  "ty": -0.25,
+  "corr_before": 0.801,
+  "corr_after": 0.839
+ },
+ "cheese_base_even_burnt": {
+  "k": 0.9815,
+  "tx": -0.25,
+  "ty": -17.75,
+  "corr_before": -0.046,
+  "corr_after": 0.493
+ },
+ "cheese_base_patchy_melted": {
+  "k": 0.9895,
+  "tx": -6.0,
+  "ty": -28.5,
+  "corr_before": -0.074,
+  "corr_after": 0.609
+ },
+ "cheese_base_patchy_well": {
+  "k": 1.0,
+  "tx": -0.5,
+  "ty": -0.5,
+  "corr_before": 0.821,
+  "corr_after": 0.872
+ },
+ "cheese_base_patchy_burnt": {
+  "k": 0.984,
+  "tx": -3.5,
+  "ty": -17.5,
+  "corr_before": -0.074,
+  "corr_after": 0.575
+ },
+ "cheese_base_heavy_melted": {
+  "k": 0.9875,
+  "tx": -3.25,
+  "ty": -23.25,
+  "corr_before": -0.032,
+  "corr_after": 0.478
+ },
+ "cheese_base_heavy_well": {
+  "k": 0.998,
+  "tx": -0.5,
+  "ty": -1.0,
+  "corr_before": 0.651,
+  "corr_after": 0.734
+ },
+ "cheese_base_heavy_burnt": {
+  "k": 0.9865,
+  "tx": 3.75,
+  "ty": -19.5,
+  "corr_before": 0.013,
+  "corr_after": 0.357
+ }
+}
