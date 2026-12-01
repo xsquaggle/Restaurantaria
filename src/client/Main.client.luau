@@ -14,7 +14,9 @@ local Shared = ReplicatedStorage.Shared
 local Art = require(Shared.Art)
 local Assets = require(Shared.Assets)
 local Config = require(Shared.Config)
+local MakeCheese = require(Shared.MakeCheese)
 local Scoring = require(Shared.Scoring)
+local CheeseAdvice = require(script.Parent.CheeseAdvice)
 local Remote = require(script.Parent.Remote)
 local Motion = require(script.Parent.Motion)
 local ResultLines = require(script.Parent.ResultLines)
@@ -1150,8 +1152,16 @@ function ctx.showResult(ticketId: number)
 		return
 	end
 	-- Wording from ResultLines (offline-checked); the layout below draws it. Pay (coins, and
-	-- Service where it moves the coins only) is its own row apart from the grade's parts.
-	local model = ResultLines.model(customer.result, customer.label)
+	-- Service where it moves the coins only) is its own row apart from the grade's parts. The
+	-- cheese line follows what the served pizza shows (CheeseAdvice, Astra 2026-12-01): the
+	-- bare-spot line only for a visible miss.
+	local cheeseSay = nil
+	for _, p in snap.pizzas do
+		if p.ticketId == ticketId and p.make and p.make.cheese then
+			cheeseSay = CheeseAdvice.resultLine(CheeseAdvice.look(MakeCheese.pinches(p.make.cheese)))
+		end
+	end
+	local model = ResultLines.model(customer.result, customer.label, cheeseSay)
 	-- A card replacing one that already covers the ticket area covers it at once (no flash
 	-- of the ticket between two cards).
 	local wasCovered = ctx.resultCover ~= nil and ctx.resultCover.Parent ~= nil

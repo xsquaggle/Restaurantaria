@@ -56,17 +56,22 @@ for _, g in ResultLines.GROUPS do
 		groupOf[n] = g
 	end
 end
+-- The cheese group's line can follow what the served pizza shows (Astra 2026-12-01): the
+-- client passes CheeseAdvice.resultLine, so the bare-spot line is kept for a visible miss and a
+-- pizza that looks fully covered gets a preparation line instead. Without it, `say` as before.
+local CHEESE_GROUP = ResultLines.GROUPS[1]
 
 -- One line per defect, in order: a grouped note is replaced by its group's line (or the
--- group's first note met), and later notes of the same group are dropped.
-function ResultLines.condense(notes: { string }): { string }
+-- group's first note met), and later notes of the same group are dropped. cheeseSay, when
+-- given, is the cheese group's line.
+function ResultLines.condense(notes: { string }, cheeseSay: string?): { string }
 	local out, used = {}, {}
 	for _, n in notes do
 		local g = groupOf[n]
 		if g then
 			if not used[g] then
 				used[g] = true
-				table.insert(out, g.say or n)
+				table.insert(out, if g == CHEESE_GROUP and cheeseSay then cheeseSay else g.say or n)
 			end
 		elseif not has(out, n) then
 			table.insert(out, n)
@@ -75,7 +80,8 @@ function ResultLines.condense(notes: { string }): { string }
 	return out
 end
 
-function ResultLines.model(result: any, label: string): Model
+-- cheeseSay: the cheese group's line for this pizza (see CHEESE_GROUP), or nil.
+function ResultLines.model(result: any, label: string, cheeseSay: string?): Model
 	local r = result
 	local split = r.join == "split"
 	local parts: { Part } = {}
@@ -144,7 +150,7 @@ function ResultLines.model(result: any, label: string): Model
 	for _, n in raw do
 		add(n)
 	end
-	notes = ResultLines.condense(notes)
+	notes = ResultLines.condense(notes, cheeseSay)
 	while #notes > ResultLines.MAX_NOTES do
 		table.remove(notes)
 	end

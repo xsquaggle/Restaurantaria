@@ -48,6 +48,7 @@ local MakeSauce = require(Shared.MakeSauce)
 local PrepFood = require(Shared.PrepFood)
 local Recipes = require(Shared.Recipes)
 local Parent = script.Parent.Parent
+local CheeseAdvice = require(Parent.CheeseAdvice)
 local MakeLayers = require(Parent.MakeLayers)
 local Motion = require(Parent.Motion)
 local MotionPlan = require(Parent.MotionPlan)
@@ -1685,6 +1686,15 @@ function Make.new(ctx: any, container: Frame)
 	end
 
 	-- Why the rail's action is unavailable, on the hint strip.
+	-- The cheese step's coverage guidance (CheeseAdvice, Astra 2026-12-01), worked out between
+	-- pours only: a held pour adds pinches every batch, and the map takes about 16 ms.
+	local function cheeseLine(m: any): string?
+		if live and live.kind == "cheese" then
+			return nil
+		end
+		return CheeseAdvice.makeLine(MakeCheese.pinches(m.cheese), MakeDough.shape(m))
+	end
+
 	function station.status(snap: any): any
 		if not current or not ON_BOARD[current.make.step] then
 			return toppings.status(snap)
@@ -1708,7 +1718,9 @@ function Make.new(ctx: any, container: Frame)
 			if MakeCheese.count(m.cheese) == 0 then
 				return { text = if shakerOn then "Press and hold over the pizza to shake on cheese" else "Tap the cheese to pick up the shaker" }
 			end
-			return nil
+			-- Every shift: specific coverage guidance while more cheese can still go on.
+			local line = cheeseLine(m)
+			return if line then { text = line } else nil
 		end
 		local phase = phaseOf()
 		if phase == "flour" then
@@ -1776,8 +1788,13 @@ function Make.new(ctx: any, container: Frame)
 						return { target = bowl, text = "Tap the cheese to pick up the shaker", from = if compact then "right" else "below" }
 					end
 					return { target = pad, text = "Press and hold over the pizza to shake on cheese", from = side }
+				end
+				-- Where the coverage falls short, as the strip says on later shifts.
+				local line = cheeseLine(m)
+				if line then
+					return { target = pad, text = line, from = side }
 				elseif spread < Config.Cheese.bunchedBelow then
-					return { target = pad, text = "Shake over the bare parts too", from = side }
+					return { target = pad, text = CheeseAdvice.EVEN_MAKE, from = side }
 				end
 				return { target = nextButton.frame, text = "Cheese all over: tap Next", from = toNext }
 			end
