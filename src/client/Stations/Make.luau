@@ -1673,8 +1673,10 @@ function Make.new(ctx: any, container: Frame)
 		end
 		finishing, finishingFrom = current.id, m.step
 		push(NEXT[m.step], { from = m.step })
-		-- A step finished well gets the "Excellent" moment over the pizza (Praise; Lawson
-		-- 2026-12-01). The step's own grade from the same record the server grades.
+		-- A step finished well gets the "Excellent" chip (Praise; Lawson 2026-12-01, laid out by
+		-- Astra Reply 23) in the feedback slot under the step strip, where the flour gauge sat:
+		-- the board stays clear. A phone has no slot to spare, so it sits on the step cell for
+		-- its 1.1 s. The step's own grade from the same record the server grades.
 		local score, saved = 0, false
 		if m.step == "dough" then
 			score = MakeDough.grade(m).score
@@ -1685,7 +1687,8 @@ function Make.new(ctx: any, container: Frame)
 			score = MakeCheese.grade(m.cheese).score
 		end
 		if Praise.worthy(score, saved) then
-			Praise.show(frame, Vector2.new(cx, cy), compact, if saved then "Saved sauce" else nil)
+			local slotY = if compact then stepsY + cellH / 2 else stepsY + stripH + (cellH - stripH) / 2
+			Praise.show(frame, Vector2.new(stepsX + gridW / 2, slotY), compact)
 		end
 	end)
 	nextButton.frame.Size = UDim2.fromScale(1, 1)

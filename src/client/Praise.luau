@@ -1,19 +1,21 @@
 --!strict
 -- The "Excellent" moment (Lawson 2026-12-01: "when jobs are done well like this, it could pop
--- up on the screen in green text saying 'Excellent' with a little bit of confetti"). A short
--- green word over the station when a Make step is finished well (Praise.worthy), with an
--- optional small line under it ("Saved sauce"). Presentation only: it reads the step's own
--- grade on the client and changes nothing.
+-- up on the screen in green text saying 'Excellent' with a little bit of confetti"), as Astra
+-- Reply 23 section 4 lays it out: the cream ui_hint_chip with live "Excellent" in deep basil
+-- #176744 (about 6.3:1 on the cream), a check and six small flecks, in Make's feedback slot
+-- under the step strip, never over the board. Presentation only: it reads the step's own
+-- grade on the client and changes nothing. Input-transparent; the next step stays playable.
 --
--- The word is live text (Theme.Colour.praise with an ink outline). The confetti is Astra's
--- r19 A4 atlas (fx_confetti_atlas, 4 x 4 cells of 128 px), thrown up from behind the word on
--- MotionPlan.confetti's curve. That atlas is supplied art but not yet uploaded to the place:
--- until it is (Art.has), no confetti is drawn at all, never a drawn stand-in.
+-- Supplied art: ui_hint_chip (uploaded), the r19 check icon_save_check_mark (shown once
+-- uploaded; until then the chip has the word alone), and the r19 confetti atlas pieces when
+-- uploaded. Code-drawn UI marks BY ASTRA'S DIRECTION ("draw six simple rounded flecks"): the
+-- six flecks while the atlas is not uploaded. Declared for Lawson.
 --
--- Timings and the threshold are proposals: in 0.22 s (the default transition) with one small
--- overshoot, held HOLD s, out over 0.22 s while it rises a little.
+-- Timing (Astra's proposal): scale 0.94 to 1 over 0.12 s, hold 0.80 s, fade over 0.18 s;
+-- flecks travel at most 24 px and are gone by 0.35 s. Reduced motion: no scale, no flecks.
 
 local Art = require(game:GetService("ReplicatedStorage").Shared.Art)
+local Assets = require(game:GetService("ReplicatedStorage").Shared.Assets)
 local Motion = require(script.Parent.Motion)
 local MotionPlan = require(script.Parent.MotionPlan)
 local Theme = require(script.Parent.Theme)
@@ -21,19 +23,25 @@ local Ui = require(script.Parent.Ui)
 
 local Praise = {}
 
--- A step graded at least this counts as excellent (proposal).
+-- A step graded at least this counts as excellent (proposal; trigger kept from the first
+-- pass: saving sauce, or a dough, sauce or cheese step score of 95+).
 Praise.STEP_AT = 95
-Praise.WORD = "Excellent!"
+Praise.WORD = "Excellent"
+Praise.COLOUR = Color3.fromHex("#176744")
 
-local ENTER = 0.22
-local HOLD = 0.9
-local EXIT = 0.22
-local RISE = 14 -- px the word rises as it leaves
+Praise.ENTER = 0.12
+Praise.HOLD = 0.80
+Praise.EXIT = 0.18
+Praise.FROM = 0.94
+Praise.FLECKS = 6
+Praise.FLECK_LIFE = 0.35
+Praise.FLECK_REACH = 24
+
+local CHECK = "icon_save_check_mark"
 local CONFETTI = "fx_confetti_atlas"
-local CELLS = 4
 local CELL_PX = 128
-local PIECES = 14
-local LIFE = 1.1
+-- Fleck colours from the game's family: coral, mint, gold.
+local FLECK_COLOURS = { Color3.fromHex("#F08A6C"), Color3.fromHex("#7CCFB0"), Color3.fromHex("#F2C14E") }
 
 -- Whether a finished step earns the moment: saving sauce always, or a step score of STEP_AT.
 function Praise.worthy(score: number, saved: boolean?): boolean
@@ -42,119 +50,164 @@ end
 
 local seq = 0
 
--- Shows the word centred at `at` (px in `host`), sized for a compact (phone) layout or not.
-function Praise.show(host: GuiObject, at: Vector2, compact: boolean, line: string?)
+-- Shows the chip centred at `at` (px in `host`), at phone size (144 x 38, 22 px) or a little
+-- larger on wide screens. `_line` is no longer drawn (Astra's chip is the word alone; the
+-- result card says "Saved sauce +2").
+function Praise.show(host: GuiObject, at: Vector2, compact: boolean, _line: string?)
 	seq += 1
 	local key = "Praise" .. seq
 	local old = host:FindFirstChild("Praise")
 	if old then
 		old:Destroy()
 	end
-	local size = if compact then 30 else 44
-	local lineSize = if compact then 16 else 20
+	local k = if compact then 1 else 1.25
+	local h = math.floor(38 * k)
+	local minW = math.floor(144 * k)
+	local textSize = math.floor(22 * k)
+	local meta = Assets.Meta.hintChip
 	local holder = Ui.new("Frame", {
 		Name = "Praise",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromOffset(at.X, at.Y),
-		Size = UDim2.fromOffset(10, 10),
+		Size = UDim2.fromOffset(minW, h),
 		ZIndex = 40,
 		Parent = host,
 	})
 	local group = Ui.new("CanvasGroup", {
-		Name = "Word",
+		Name = "Chip",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(size * 7, size + 12 + (if line then lineSize + 4 else 0)),
+		Size = UDim2.fromOffset(minW, h),
+		AutomaticSize = Enum.AutomaticSize.X,
 		ZIndex = 42,
 		Parent = holder,
 	})
-	local word = Ui.text({
-		Name = "Text",
-		Text = Praise.WORD,
-		FontFace = Theme.Font.display,
-		TextSize = size,
-		TextColor3 = Theme.Colour.praise,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextWrapped = false,
-		Size = UDim2.new(1, 0, 0, size + 8),
+	local chip = Ui.new("ImageLabel", {
+		Name = "Back",
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Slice,
+		SliceCenter = meta.slice,
+		SliceScale = h / meta.height,
+		Size = UDim2.fromOffset(minW, h),
+		AutomaticSize = Enum.AutomaticSize.X,
 		ZIndex = 42,
 		Parent = group,
+	}, {
+		Ui.new("UIPadding", { PaddingLeft = UDim.new(0, math.floor(14 * k)), PaddingRight = UDim.new(0, math.floor(14 * k)) }),
+		Ui.new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			Padding = UDim.new(0, math.floor(6 * k)),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}),
 	})
-	Ui.stroke(Theme.Colour.ink, if compact then 2 else 3).Parent = word
-	if line then
-		local sub = Ui.text({
-			Name = "Line",
-			Text = line,
-			FontFace = Theme.Font.bodyBold,
-			TextSize = lineSize,
-			TextColor3 = Theme.Colour.white,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextWrapped = false,
-			Position = UDim2.fromOffset(0, size + 6),
-			Size = UDim2.new(1, 0, 0, lineSize + 4),
-			ZIndex = 42,
-			Parent = group,
+	Art.apply(chip, "ui_hint_chip")
+	if Art.has(CHECK) then
+		local check = Ui.new("ImageLabel", {
+			Name = "Check",
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			Size = UDim2.fromOffset(textSize, textSize),
+			LayoutOrder = 1,
+			ZIndex = 43,
+			Parent = chip,
 		})
-		Ui.stroke(Theme.Colour.ink, 2).Parent = sub
+		Art.apply(check, CHECK)
 	end
+	Ui.text({
+		Name = "Text",
+		Text = Praise.WORD,
+		FontFace = Theme.Font.bodyBold,
+		TextSize = textSize,
+		TextColor3 = Praise.COLOUR,
+		TextWrapped = false,
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.fromOffset(0, h),
+		LayoutOrder = 2,
+		ZIndex = 43,
+		Parent = chip,
+	})
+	-- The holder follows the chip's width so the flecks spread from its real edges.
+	group:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		holder.Size = UDim2.fromOffset(math.max(minW, group.AbsoluteSize.X), h)
+	end)
 	local scale = Motion.scale(group)
 	local function gone()
 		if holder.Parent then
 			holder:Destroy()
 		end
 	end
-	if Motion.reduced() then
-		Motion.after(key, ENTER + HOLD + EXIT, gone)
-		return
+	local reduced = Motion.reduced()
+	if not reduced then
+		scale.Scale = Praise.FROM
 	end
-	Motion.pop(scale, 0.6, 1.12, ENTER)
 	group.GroupTransparency = 1
-	Motion.run(key .. "in", ENTER * 0.6, function(p)
-		group.GroupTransparency = 1 - p
+	Motion.run(key .. "in", Praise.ENTER, function(p)
+		local e = MotionPlan.easeOut(p)
+		group.GroupTransparency = 1 - e
+		if not reduced then
+			scale.Scale = Praise.FROM + (1 - Praise.FROM) * e
+		end
 	end)
-	Motion.after(key, ENTER + HOLD, function()
+	Motion.after(key, Praise.ENTER + Praise.HOLD, function()
 		if not holder.Parent then
 			return
 		end
-		Motion.run(key, EXIT, function(p)
+		Motion.run(key, Praise.EXIT, function(p)
 			group.GroupTransparency = p
-			group.Position = UDim2.new(0.5, 0, 0.5, -RISE * p)
 		end, gone)
 	end)
-	-- The confetti: supplied art only.
-	if not Art.has(CONFETTI) then
+	if reduced then
 		return
 	end
+	-- Six flecks from behind the chip's edges, outward at most FLECK_REACH px, gone by
+	-- FLECK_LIFE. The confetti atlas's own pieces once it is uploaded; else drawn flecks.
 	local rng = Random.new()
-	local piece = if compact then 14 else 20
-	local speed = if compact then 260 else 380
-	local drag, fall = 3.2, if compact then 260 else 380
-	for i = 1, PIECES do
-		local img = Ui.new("ImageLabel", {
-			Name = "Confetti",
-			BackgroundTransparency = 1,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Size = UDim2.fromOffset(piece, piece),
-			ImageRectSize = Vector2.new(CELL_PX, CELL_PX),
-			ImageRectOffset = Vector2.new(((i - 1) % CELLS) * CELL_PX, (((i - 1) // CELLS) % CELLS) * CELL_PX),
-			ZIndex = 41,
-			Parent = holder,
-		})
-		Art.apply(img, CONFETTI)
-		-- Up and outward, a little to each side of straight up.
-		local a = math.rad(rng:NextNumber(-70, 70))
-		local v = speed * rng:NextNumber(0.6, 1)
-		local vx, vy = v * math.sin(a), -v * math.cos(a)
-		local spin = rng:NextNumber(-360, 360)
-		local d = drag * rng:NextNumber(0.85, 1.2)
-		Motion.run(key .. "c" .. i, LIFE, function(p)
-			local t = p * LIFE
-			local x, y = MotionPlan.confetti(t, vx, vy, d, fall * d)
-			img.Position = UDim2.fromOffset(5 + x, 5 + y)
-			img.Rotation = spin * t
-			img.ImageTransparency = math.clamp((p - 0.7) / 0.3, 0, 1)
+	local atlas = Art.has(CONFETTI)
+	for i = 1, Praise.FLECKS do
+		local side = rng:NextInteger(3, 6)
+		local fleck: GuiObject
+		if atlas then
+			local img = Ui.new("ImageLabel", {
+				BackgroundTransparency = 1,
+				ImageRectSize = Vector2.new(CELL_PX, CELL_PX),
+				ImageRectOffset = Vector2.new(((i - 1) % 4) * CELL_PX, ((i - 1) // 4) * CELL_PX),
+			})
+			Art.apply(img, CONFETTI)
+			fleck = img
+		else
+			fleck = Ui.new("Frame", {
+				BackgroundColor3 = FLECK_COLOURS[(i - 1) % #FLECK_COLOURS + 1],
+				BorderSizePixel = 0,
+			}, {
+				Ui.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }),
+			})
+		end
+		fleck.Name = "Fleck"
+		fleck.AnchorPoint = Vector2.new(0.5, 0.5)
+		fleck.Size = UDim2.fromOffset(side, side)
+		fleck.ZIndex = 41
+		fleck.Parent = holder
+		-- Three above the chip, three below, spread along it; each from the chip's edge outward.
+		local along = ((i - 1) % 3 + 0.5) / 3 + rng:NextNumber(-0.12, 0.12)
+		local up = i <= 3
+		local x0 = along
+		local dx = rng:NextNumber(-8, 8)
+		local dy = (if up then -1 else 1) * rng:NextNumber(Praise.FLECK_REACH * 0.5, Praise.FLECK_REACH)
+		Motion.run(key .. "f" .. i, Praise.FLECK_LIFE, function(p)
+			local e = MotionPlan.easeOut(p)
+			fleck.Position = UDim2.new(x0, dx * e, if up then 0 else 1, dy * e)
+			local fade = math.clamp((p - 0.5) / 0.5, 0, 1)
+			if fleck:IsA("ImageLabel") then
+				fleck.ImageTransparency = fade
+			else
+				fleck.BackgroundTransparency = fade
+			end
+		end, function()
+			fleck:Destroy()
 		end)
 	end
 end
