@@ -380,6 +380,8 @@ Assets.Meta = {
 		bg_cut = { width = 1920, height = 1080, cols = 2, rows = 2 },
 		-- Astra r13: one plain image, centred, so either axis may crop.
 		bg_cut_clean_ivory = { width = 1024, height = 576, cols = 1, rows = 1, align = Vector2.new(0.5, 0.5) },
+		-- Astra Reply 23: Make's own backdrop, one 3:2 image, centred (not uploaded yet).
+		bg_make_station = { width = 1536, height = 1024, cols = 1, rows = 1, align = Vector2.new(0.5, 0.5) },
 	},
 	-- Sprite sizes for art whose proportions drive layout.
 	trayAspect = 384 / 313,

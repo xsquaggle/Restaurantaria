@@ -63,7 +63,11 @@ local Topping = require(script.Parent.Topping)
 local C = Theme.Colour
 local Make = {}
 
-Make.background = Topping.background
+-- Astra Reply 23: Make takes its delivered backdrop (bg_make_station: warm wood worktop, a
+-- narrow cream-and-mint tile band) once it is uploaded; until then the flat mint it shared with
+-- Topping. Centred, so a 16:9 screen loses a little top and bottom; check on screen that the
+-- tile band stays clear of the food area.
+Make.background = if Art.has("bg_make_station") then "bg_make_station" else Topping.background
 
 -- Measured registration of the kit's full-canvas bodies (asset-manifest.json, response 13):
 -- alpha share of the canvas on each axis, body centre on the canvas centre.
