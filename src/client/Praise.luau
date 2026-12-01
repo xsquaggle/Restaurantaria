@@ -116,6 +116,9 @@ function Praise.show(host: GuiObject, at: Vector2, compact: boolean, _line: stri
 			Parent = chip,
 		})
 		Art.apply(check, CHECK)
+		-- The r19 check is white and vanished on the cream chip (Studio sync): tinted to the
+		-- word's basil, as Astra's chip has it.
+		check.ImageColor3 = Praise.COLOUR
 	end
 	Ui.text({
 		Name = "Text",
