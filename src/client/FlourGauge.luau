@@ -12,13 +12,14 @@
 -- card, the bracket and its two ticks, the triangular pointer and the hatching. Sizes and
 -- colours are her proposals.
 --
--- Compact (667 x 375): the tool column is about 160 px wide and 64 px tall, so the card has no
--- title or "Ideal" word (the bracket stays) and the line is the short form ("Just right!").
+-- Short form (phones, and short wide screens; StationLayout.makeStepCell decides): no title or
+-- "Ideal" word (the bracket stays); a narrow card uses the short line ("Just right!").
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Art = require(ReplicatedStorage.Shared.Art)
 local Assets = require(ReplicatedStorage.Shared.Assets)
 local MakeDough = require(ReplicatedStorage.Shared.MakeDough)
+local StationLayout = require(script.Parent.StationLayout)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
 
@@ -34,65 +35,59 @@ FlourGauge.SHORT = { low = "Keep pouring", ideal = "Just right!", over = "Too mu
 
 export type Gauge = { frame: Frame, height: number, set: (Gauge, number) -> () }
 
-function FlourGauge.new(parent: Instance, width: number, compact: boolean): Gauge
+function FlourGauge.new(parent: Instance, width: number, short: boolean): Gauge
+	-- Every y comes from StationLayout.flourGauge (offline-checked): the "Ideal" word above the
+	-- bracket, the bracket on the track's visible rim, nothing overlapping.
+	local L = StationLayout.flourGauge(width, short)
 	local meta = Assets.Meta.cheeseGauge
-	local pad = if compact then 4 else 12
-	local titleSize = 16
-	local labelSize = 14
-	local lineSize = if compact then 16 else 20
-	local trackW = width - pad * 2
-	local k = trackW / meta.width
-	local trackH = meta.height * k
-	local y = pad
+	local pad, trackW, trackH, k = L.pad, L.trackW, L.trackH, L.k
+	local lineSize = L.lineSize
 	local frame = Ui.new("Frame", {
 		Name = "FlourAmount",
 		BackgroundColor3 = CARD,
 		BorderSizePixel = 0,
-		Size = UDim2.fromOffset(width, 0),
+		Size = UDim2.fromOffset(width, L.height),
 		ZIndex = 5,
 		Visible = false,
 		Parent = parent,
 	}, {
-		Ui.new("UICorner", { CornerRadius = UDim.new(0, if compact then 8 else 14) }),
+		Ui.new("UICorner", { CornerRadius = UDim.new(0, if short then 8 else 14) }),
 		Ui.new("UIStroke", { Color = CARD_EDGE, Thickness = 2 }),
 	})
-	if not compact then
+	if L.titleY then
 		Ui.text({
 			Name = "Title",
 			Text = "Flour amount",
 			FontFace = Theme.Font.bodyBold,
-			TextSize = titleSize,
+			TextSize = L.titleSize,
 			TextColor3 = Theme.Colour.ink,
-			Position = UDim2.fromOffset(pad, y),
-			Size = UDim2.fromOffset(trackW, titleSize + 2),
+			Position = UDim2.fromOffset(pad, L.titleY),
+			Size = UDim2.fromOffset(trackW, L.titleSize + 2),
 			ZIndex = 6,
 			Parent = frame,
 		})
-		y += titleSize + 2
 	end
 	-- The fill area inside the well, in track px: share s sits at fillX + s * fillW.
 	local fillX, fillW = meta.clipX * k, meta.clipW * k
-	local wellTop, wellH = meta.clipY * k, meta.clipH * k
+	local wellTop, wellH = L.wellTop, L.wellH
 	local g0 = MakeDough.flourGauge(0)
 	local fromX, toX = fillX + g0.from * fillW, fillX + g0.to * fillW
-	local bracketH = if compact then 4 else 6
-	if not compact then
+	local bracketH = L.bracketH
+	if L.labelY then
 		Ui.text({
 			Name = "Ideal",
 			Text = "Ideal",
 			FontFace = Theme.Font.bodyBold,
-			TextSize = labelSize,
+			TextSize = L.labelSize,
 			TextColor3 = MARK,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Position = UDim2.fromOffset(pad + fromX, y),
-			Size = UDim2.fromOffset(toX - fromX, labelSize + 2),
+			Position = UDim2.fromOffset(pad + fromX, L.labelY),
+			Size = UDim2.fromOffset(toX - fromX, L.labelSize + 2),
 			ZIndex = 6,
 			Parent = frame,
 		})
-		y += labelSize + 2
 	end
-	-- The track sits so the bracket's arms reach down to the well's top edge.
-	local trackY = y + bracketH - wellTop
+	local trackY = L.trackY
 	local track = Ui.new("ImageLabel", {
 		Name = "Track",
 		BackgroundTransparency = 1,
@@ -130,7 +125,7 @@ function FlourGauge.new(parent: Instance, width: number, compact: boolean): Gaug
 		ZIndex = 8,
 		Parent = track,
 	})
-	local spacing = if compact then 5 else 7
+	local spacing = if short then 5 else 7
 	for i = 0, math.ceil((fillX + fillW - toX + wellH) / spacing) do
 		Ui.new("Frame", {
 			BackgroundColor3 = HATCH,
@@ -143,8 +138,8 @@ function FlourGauge.new(parent: Instance, width: number, compact: boolean): Gaug
 			Parent = hatch,
 		})
 	end
-	-- The fixed bracket: a bar over the band and two ticks down through the well.
-	local bracketY = trackY + wellTop - bracketH
+	-- The fixed bracket: a bar over the band, on the rim, and two ticks down through the well.
+	local bracketY = L.bracketY
 	Ui.new("Frame", {
 		Name = "Bracket",
 		BackgroundColor3 = MARK,
@@ -160,20 +155,20 @@ function FlourGauge.new(parent: Instance, width: number, compact: boolean): Gaug
 			BackgroundColor3 = MARK,
 			BorderSizePixel = 0,
 			Position = UDim2.fromOffset(pad + x, bracketY),
-			Size = UDim2.fromOffset(2, bracketH + wellH),
+			Size = UDim2.fromOffset(2, trackY + wellTop + wellH - bracketY),
 			ZIndex = 9,
 			Parent = frame,
 		})
 	end
 	-- The pointer: a small triangle under the fill's leading edge (the top half of a turned
 	-- square, clipped).
-	local tri = if compact then 8 else 12
+	local tri = L.tri
 	local pointer = Ui.new("Frame", {
 		Name = "Pointer",
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromOffset(pad + fillX, trackY + wellTop + wellH + 1),
+		Position = UDim2.fromOffset(pad + fillX, L.pointerY),
 		Size = UDim2.fromOffset(tri * 1.5, tri * 0.75),
 		ZIndex = 9,
 		Parent = frame,
@@ -188,7 +183,6 @@ function FlourGauge.new(parent: Instance, width: number, compact: boolean): Gaug
 		ZIndex = 9,
 		Parent = pointer,
 	})
-	y = trackY + wellTop + wellH + 1 + tri * 0.75 + (if compact then 0 else 2)
 	local line = Ui.text({
 		Name = "State",
 		Text = "",
@@ -196,17 +190,18 @@ function FlourGauge.new(parent: Instance, width: number, compact: boolean): Gaug
 		TextSize = lineSize,
 		TextColor3 = Theme.Colour.ink,
 		TextWrapped = false,
-		Position = UDim2.fromOffset(pad, y),
+		Position = UDim2.fromOffset(pad, L.lineY),
 		Size = UDim2.fromOffset(trackW, lineSize + 2),
 		ZIndex = 6,
 		Parent = frame,
 	})
-	y += lineSize + 2 + pad
-	frame.Size = UDim2.fromOffset(width, y)
 
 	local gauge = {} :: Gauge
 	gauge.frame = frame
-	gauge.height = y
+	gauge.height = L.height
+	-- The short words when the full line would not fit ("Just right! Stop pouring" at 20 px
+	-- needs about 240 px).
+	local words = trackW < (if short then 200 else 240)
 	local shown = -1
 	function gauge.set(_self: Gauge, count: number)
 		if count == shown then
@@ -220,7 +215,7 @@ function FlourGauge.new(parent: Instance, width: number, compact: boolean): Gaug
 		hatch.Size = UDim2.fromOffset(math.max(0, edge - toX), wellH)
 		hatch.Visible = edge > toX
 		pointer.Position = UDim2.fromOffset(pad + edge, pointer.Position.Y.Offset)
-		line.Text = if compact then FlourGauge.SHORT[g.state] else g.text
+		line.Text = if words then FlourGauge.SHORT[g.state] else g.text
 		line.TextColor3 = if g.state == "over" then WARN else Theme.Colour.ink
 	end
 	return gauge

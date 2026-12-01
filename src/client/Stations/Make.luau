@@ -503,13 +503,15 @@ function Make.new(ctx: any, container: Frame)
 	-- pill; done steps are muted. Phones show the current step alone with its number.
 	local stepsX, stepsY = cell(0, 0)
 	-- The flour amount gauge (FlourGauge; Astra Reply 23 section 1) shares the step strip's
-	-- cell: on wide screens it sits under the strip, which keeps the cell's top; on a phone the
-	-- cell is 64 px, so while flouring the gauge takes the cell and the strip steps aside.
-	local flourGauge = FlourGauge.new(dough, if compact then gridW else math.min(gridW, 300), compact)
-	local stripH = if compact then cellH else cellH - flourGauge.height - gap
-	flourGauge.frame.Position = if compact
-		then UDim2.fromOffset(stepsX, stepsY + (cellH - flourGauge.height) / 2)
-		else UDim2.fromOffset(stepsX, stepsY + cellH - flourGauge.height)
+	-- cell (StationLayout.makeStepCell, offline-checked from 667x375 up): on wide screens it
+	-- sits under the strip, which always keeps at least MIN_STRIP px; on a phone (and only as a
+	-- last resort on a very short wide screen) the gauge takes the cell while flouring and the
+	-- strip steps aside for that step.
+	local stepCell = StationLayout.makeStepCell(cellH, gridW, compact)
+	local gaugeReplaces = stepCell.mode == "replace"
+	local flourGauge = FlourGauge.new(dough, stepCell.gaugeW, stepCell.short)
+	local stripH = stepCell.stripH
+	flourGauge.frame.Position = UDim2.fromOffset(stepsX + (if gaugeReplaces then (gridW - stepCell.gaugeW) / 2 else 0), stepsY + stepCell.gaugeY)
 	local stepsBox = Ui.new("Frame", { Name = "Steps", BackgroundTransparency = 1, Position = UDim2.fromOffset(stepsX, stepsY), Size = UDim2.fromOffset(gridW, stripH), ZIndex = 5, Parent = dough })
 	-- The step strip (Astra Reply 23: every step a picture, a check on the finished ones, a
 	-- readable label in every state, 4.5:1). With the node and icon art uploaded (Batch 1
@@ -523,7 +525,7 @@ function Make.new(ctx: any, container: Frame)
 		end
 		local n = #list
 		local colW = gridW / n
-		local labelSize = 18
+		local labelSize = if stripH < 72 then 14 else 18
 		local d = math.floor(math.min(colW - 10, stripH - labelSize - 8, 64))
 		local top = math.max(0, (stripH - d - labelSize - 6) / 2)
 		for i, step in list do
@@ -632,12 +634,13 @@ function Make.new(ctx: any, container: Frame)
 			Ui.new("UIStroke", { Color = C.labelStroke, Thickness = 1, Parent = label })
 			return
 		end
-		local cols = 3
+		-- A short strip (under the flour gauge on a short screen) puts the chips in one row.
+		local cols = if stripH < 80 then #list else 3
 		local rows = math.ceil(#list / cols)
 		local chipW = (gridW - gap * (cols - 1)) / cols
 		local chipH = math.min((stripH - gap * (rows - 1)) / rows, 72)
 		local top = (stripH - (chipH * rows + gap * (rows - 1))) / 2
-		local textSize = math.clamp(math.floor(chipH * 0.36), 18, 26)
+		local textSize = math.clamp(math.floor(chipH * 0.36), if cols > 3 then 14 else 18, 26)
 		for i, step in list do
 			local col, row = (i - 1) % cols, (i - 1) // cols
 			local chip = Ui.new("Frame", {
@@ -970,7 +973,7 @@ function Make.new(ctx: any, container: Frame)
 		-- pulled on), counting the held drag's stamps too.
 		local flouring = m.step == "dough" and not m.placed
 		flourGauge.frame.Visible = flouring
-		if compact then
+		if gaugeReplaces then
 			stepsBox.Visible = not flouring
 		end
 		if flouring then
@@ -1691,7 +1694,7 @@ function Make.new(ctx: any, container: Frame)
 			score = MakeCheese.grade(m.cheese).score
 		end
 		if Praise.worthy(score, saved) then
-			local slotY = if compact then stepsY + cellH / 2 else stepsY + stripH + (cellH - stripH) / 2
+			local slotY = if gaugeReplaces then stepsY + cellH / 2 else stepsY + stripH + (cellH - stripH) / 2
 			Praise.show(frame, Vector2.new(stepsX + gridW / 2, slotY), compact)
 		end
 	end)
