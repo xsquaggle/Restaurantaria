@@ -70,6 +70,13 @@ Config.Make = {
 	flourMaxStamps = 96,
 	-- Past this many stamps the extra flour shows as clumps (looks only; not a penalty).
 	flourPlenty = 64,
+	-- The flour amount gauge (Lawson 2026-12-01: "it's a little too easy to accidentally
+	-- overpour"; Astra Reply 23 section 1): "Just right" from flourIdeal stamps to flourPlenty
+	-- (the clump line above), "Too much" past it, on a bar that is full at flourMaxStamps.
+	-- flourIdeal = 36 is a NEW proposed number (even rows across the board cover it fully by
+	-- then; a spiral needs about 48), for Lawson to judge in play. Guidance only: the Dough
+	-- grade still reads the flour under the dough, never this count.
+	flourIdeal = 36,
 	-- Share of the finished dough's area that sits on flour: full flour credit from
 	-- flourCoverFull, none at flourCoverZero.
 	flourCoverFull = 0.8,

@@ -52,6 +52,7 @@ local CheeseAdvice = require(Parent.CheeseAdvice)
 local MakeLayers = require(Parent.MakeLayers)
 local Motion = require(Parent.Motion)
 local MotionPlan = require(Parent.MotionPlan)
+local FlourGauge = require(Parent.FlourGauge)
 local Praise = require(Parent.Praise)
 local StationLayout = require(Parent.StationLayout)
 local Theme = require(Parent.Theme)
@@ -497,7 +498,15 @@ function Make.new(ctx: any, container: Frame)
 	-- Step list: every step of this ticket in order. The current step sits on the nav's coral
 	-- pill; done steps are muted. Phones show the current step alone with its number.
 	local stepsX, stepsY = cell(0, 0)
-	local stepsBox = Ui.new("Frame", { Name = "Steps", BackgroundTransparency = 1, Position = UDim2.fromOffset(stepsX, stepsY), Size = UDim2.fromOffset(gridW, cellH), ZIndex = 5, Parent = dough })
+	-- The flour amount gauge (FlourGauge; Astra Reply 23 section 1) shares the step strip's
+	-- cell: on wide screens it sits under the strip, which keeps the cell's top; on a phone the
+	-- cell is 64 px, so while flouring the gauge takes the cell and the strip steps aside.
+	local flourGauge = FlourGauge.new(dough, if compact then gridW else math.min(gridW, 300), compact)
+	local stripH = if compact then cellH else cellH - flourGauge.height - gap
+	flourGauge.frame.Position = if compact
+		then UDim2.fromOffset(stepsX, stepsY + (cellH - flourGauge.height) / 2)
+		else UDim2.fromOffset(stepsX, stepsY + cellH - flourGauge.height)
+	local stepsBox = Ui.new("Frame", { Name = "Steps", BackgroundTransparency = 1, Position = UDim2.fromOffset(stepsX, stepsY), Size = UDim2.fromOffset(gridW, stripH), ZIndex = 5, Parent = dough })
 	local function renderSteps(list: { string }, currentStep: string)
 		Ui.clear(stepsBox)
 		local index = table.find(list, currentStep) or 1
@@ -541,8 +550,8 @@ function Make.new(ctx: any, container: Frame)
 		local cols = 3
 		local rows = math.ceil(#list / cols)
 		local chipW = (gridW - gap * (cols - 1)) / cols
-		local chipH = math.min((cellH - gap * (rows - 1)) / rows, 72)
-		local top = (cellH - (chipH * rows + gap * (rows - 1))) / 2
+		local chipH = math.min((stripH - gap * (rows - 1)) / rows, 72)
+		local top = (stripH - (chipH * rows + gap * (rows - 1))) / 2
 		local textSize = math.clamp(math.floor(chipH * 0.36), 18, 26)
 		for i, step in list do
 			local col, row = (i - 1) % cols, (i - 1) // cols
@@ -872,6 +881,16 @@ function Make.new(ctx: any, container: Frame)
 			drawDough(m, S, false)
 		end
 		tubBall.Visible = not m.placed and not (live and live.kind == "ball")
+		-- The flour amount gauge: while the board can still take flour (until the dough is
+		-- pulled on), counting the held drag's stamps too.
+		local flouring = m.step == "dough" and not m.placed
+		flourGauge.frame.Visible = flouring
+		if compact then
+			stepsBox.Visible = not flouring
+		end
+		if flouring then
+			flourGauge:set(MakeDough.stampCount(m) + (if live and live.kind == "flour" then #live.drag.points else 0))
+		end
 		guide.Visible = m.step == "dough" and m.placed
 		-- Sauce and cheese, on the dough as it is now (its shape is fixed once rolled).
 		if m.step == "dough" then
@@ -1788,7 +1807,7 @@ function Make.new(ctx: any, container: Frame)
 
 	-- First-shift pointer, one lesson per part of the dough step, then Topping's own. The
 	-- glove keeps clear of the tool column, the step label and Undo (Tutorial's hint.clear).
-	local keepClear = { stepsBox, crock, tub, pot, bowl, pinRest, undo.frame, gauge }
+	local keepClear = { stepsBox, crock, tub, pot, bowl, pinRest, undo.frame, gauge, flourGauge.frame }
 	local hintFor: (any) -> any
 	function station.hint(snap: any): any
 		local h = hintFor(snap)

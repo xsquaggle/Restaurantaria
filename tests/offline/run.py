@@ -32,6 +32,7 @@ DEFAULT_CHECKS = [
     "tests/cut_branch_check.luau",
     "tests/cut_leniency_check.luau",
     "tests/make_check.luau",
+    "tests/flour_gauge_check.luau",
     "tests/roll_drag_check.luau",
     "tests/roll_option_b_check.luau",
     "tests/sauce_cheese_check.luau",

@@ -59,6 +59,25 @@ function MakeDough.stampCount(make: Make): number
 	return n
 end
 
+-- The flour amount gauge (Astra Reply 23 section 1): the bar's fill (stamps over the most
+-- the board takes), the ideal band's ends as shares of the bar, and the state with its line.
+-- Guidance only: no grade reads it.
+MakeDough.FLOUR_WORDS = { low = "Keep pouring", ideal = "Just right! Stop pouring", over = "Too much! Stop pouring" }
+export type FlourGauge = { count: number, share: number, from: number, to: number, state: string, text: string }
+function MakeDough.flourGauge(count: number): FlourGauge
+	local cfg = Config.Make
+	local full = cfg.flourMaxStamps
+	local state = if count > cfg.flourPlenty then "over" elseif count >= cfg.flourIdeal then "ideal" else "low"
+	return {
+		count = count,
+		share = math.clamp(count / full, 0, 1),
+		from = cfg.flourIdeal / full,
+		to = cfg.flourPlenty / full,
+		state = state,
+		text = MakeDough.FLOUR_WORDS[state],
+	}
+end
+
 -- Ready: full marks for size and roundness (the band the first shift's pointer calls "Round and
 -- full size").
 function MakeDough.ready(S: G.Mat2): boolean
