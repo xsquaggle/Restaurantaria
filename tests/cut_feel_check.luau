@@ -38,7 +38,7 @@ end
 local cfg = Config.Cut
 check("proposal: tremor allowance", cfg.tremor, 0.15)
 check("proposal: note threshold", cfg.noteMinPoints, 3)
-check("proposal: assist off by default", cfg.assist.on, false)
+check("proposal: assist on for every shift (2026-12-01)", cfg.assist.on, true)
 local ROUND = Scoring.ROUND
 
 local function qp(p: any): any

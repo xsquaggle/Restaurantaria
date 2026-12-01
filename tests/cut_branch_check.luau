@@ -11,6 +11,11 @@
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Scoring = require(Shared.Scoring)
 local Config = require(Shared.Config)
+-- The worked arithmetic below is in the 7b-2 tolerances (centre 0.16, even within 5 degrees).
+-- Lawson's 2026-12-01 leniency proposal widens them (0.20, 8; cut_leniency_check prints what
+-- that changes), so this file pins the earlier values while it runs and restores them after.
+local Cut0 = { centreTolerance = Config.Cut.centreTolerance, perfectDegrees = Config.Cut.perfectDegrees }
+Config.Cut.centreTolerance, Config.Cut.perfectDegrees = 0.16, 5
 
 local failures = {}
 local passed = 0
@@ -220,6 +225,7 @@ note(string.format("Open question kept open: one cut 0.35 off centre, straightne
 for _, l in report do
 	print("  " .. l)
 end
+Config.Cut.centreTolerance, Config.Cut.perfectDegrees = Cut0.centreTolerance, Cut0.perfectDegrees
 local summary = string.format("cut branch checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(summary .. "\n" .. table.concat(failures, "\n"))

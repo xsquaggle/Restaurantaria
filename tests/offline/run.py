@@ -30,6 +30,7 @@ DEFAULT_CHECKS = [
     "tests/cut_budget_check.luau",
     "tests/cut_feel_check.luau",
     "tests/cut_branch_check.luau",
+    "tests/cut_leniency_check.luau",
     "tests/make_check.luau",
     "tests/roll_drag_check.luau",
     "tests/roll_option_b_check.luau",

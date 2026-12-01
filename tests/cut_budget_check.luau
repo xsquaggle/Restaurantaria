@@ -39,7 +39,7 @@ local cfg = Config.Cut
 check("proposal: max points", cfg.maxPoints, 48)
 check("proposal: spacing", cfg.spacing, 0.07)
 check("proposal: detour", cfg.detour, 0.21)
-check("proposal: assist off by default", cfg.assist.on, false)
+check("proposal: assist on for every shift (2026-12-01)", cfg.assist.on, true)
 
 local function qp(p: any): any
 	return P(CutStroke.quantize(p.x), CutStroke.quantize(p.y))

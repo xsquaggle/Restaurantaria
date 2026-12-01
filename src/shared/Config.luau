@@ -186,14 +186,16 @@ Config.Topping = {
 
 Config.Cut = {
 	maxLines = 4,
-	-- A cut line must pass this close to the centre (normalized radius) to count.
-	centreTolerance = 0.16,
+	-- A cut line must pass this close to the centre (normalized radius) to count. 0.16 until
+	-- Lawson asked for leniency (2026-12-01); 0.20 is a proposal (cut_leniency_check).
+	centreTolerance = 0.20,
 	-- Since 7b-2 (Lawson, 2026-10-29: no cliffs, no stacked penalties; provisional): a cut's
 	-- centre penalty grows from nothing at centreTolerance to its full step this much further
 	-- out (dough-local units), instead of the full step just past the tolerance.
 	centreRamp = 0.1,
 	-- Angular error (degrees) that still scores full marks, and where it reaches zero.
-	perfectDegrees = 5,
+	-- 5 until Lawson asked for leniency (2026-12-01); 8 is a proposal.
+	perfectDegrees = 8,
 	zeroDegrees = 30,
 	-- A drag shorter than this share of the chord its fitted line crosses on the dough is ignored
 	-- (slice 1, 2026-10-27: 0.9 of the full round's 1.9 chord, as the earlier fixed 0.9 length,
@@ -219,19 +221,24 @@ Config.Cut = {
 	-- from the last sample (a turn or a way back). Proposal: 3 x spacing, 78 px at 1920x1080.
 	detour = 0.21,
 	-- Cutting assist (slice 3; Lawson's request, Astra's 0.10 starting value). Test proposals,
-	-- not balance decisions, and OFF by default: a shift turns it on only through the Studio
-	-- test hook (RestaurantariaDebug "cutAssist") until Lawson accepts it. The rule is in
+	-- not balance decisions. The rule is in
 	-- CutStroke.filter. travel, deviation, backtrack and centre are in the dough's unit disc
 	-- (u = S^-1 p, edge 1); strength is the share of the measured offset corrected; the
 	-- correction is capped at strength x deviation (u); decay fades the last correction per
 	-- sample once the gates switch the assist off.
+	-- Since 2026-12-01 (Lawson: "a little bit of leniency/aim assist or autocorrection on the
+	-- pizza cuttings", reversing his 2026-10-29 "assist OFF") it is on for every shift, with
+	-- strength unchanged at 0.10 and its centre pull reaching lines within 0.20 (was 0.10) of
+	-- the centre: proposals (cut_leniency_check prints the before / after grades; 0.15 and 0.20
+	-- strength were tried and let a deliberate chevron gain). The hook still switches it per
+	-- shift for comparison.
 	assist = {
-		on = false,
+		on = true,
 		strength = 0.10,
 		travel = 0.10,
 		deviation = 0.15,
 		backtrack = 0.05,
-		centre = 0.10,
+		centre = 0.20,
 		decay = 0.5,
 	},
 	-- Widest distance (cut units) of the path inside the crust from its best-fit line that
