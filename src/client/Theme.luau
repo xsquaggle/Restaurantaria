@@ -22,6 +22,11 @@ Theme.Colour = {
 	labelDisabled = Color3.fromHex("#40241F"),
 	-- Dark live text on the mint standby button (response 6 manifest).
 	labelStandby = Color3.fromHex("#40241F"),
+	-- Success green (Lawson 2026-12-01: "pop up on the screen in green text saying
+	-- 'Excellent'"). Proposals: success on the cream card, praise with an ink outline for the
+	-- big "Excellent" word over the station.
+	success = Color3.fromHex("#2E8040"),
+	praise = Color3.fromHex("#4CC35A"),
 	-- Scene stand-ins until station art exists.
 	wall = Color3.fromHex("#F3E2C4"),
 	counter = Color3.fromHex("#B98A5E"),

@@ -139,6 +139,12 @@ Config.Sauce = {
 	bareBelow = 0.9,
 	crustAbove = 0.05,
 	spillAbove = 0.02,
+	-- Saving sauce (Lawson 2026-12-01; MakeSauce.saved). Proposals: with fewer ladles than
+	-- targetPours, coverage measured against half an even layer of the sauce poured reaching
+	-- savedCover (bareBelow's line: no bare spots), with no spill note, counts as the full
+	-- amount, and the order grade gets savedBonus points (capped at 100, still under any hold).
+	savedCover = 0.9,
+	savedBonus = 2,
 	-- Severe-coverage safeguard (plan rev 6, 5.3d): the Make score is held to ceilingFloor at
 	-- coverage ceilingFrom or less, not held at all from ceilingTo, evenly between.
 	ceilingFloor = 35,

@@ -37,6 +37,7 @@ DEFAULT_CHECKS = [
     "tests/sauce_cover_check.luau",
     "tests/sauce_surface_check.luau",
     "tests/sauce_advice_check.luau",
+    "tests/sauce_saved_check.luau",
     "tests/cheese_pour_check.luau",
     "tests/cheese_map_check.luau",
     "tests/cheese_advice_check.luau",

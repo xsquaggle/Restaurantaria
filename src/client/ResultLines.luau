@@ -24,6 +24,8 @@ export type Model = {
 	pay: string, -- coins, and Service when it moves the coins only (split join)
 	payLines: { string }, -- the same as separate lines, for a narrow card
 	notes: { string },
+	-- A bonus in the grade ("Saved sauce +2"), shown apart from the notes; nil when none.
+	bonus: string?,
 }
 
 -- A held grade's note reads "<problem>: grade held to N" (or "Make held to N"). Astra r14:
@@ -163,6 +165,7 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 		pay = if split then string.format("%s · Service %d", coins, r.wait.score) else coins,
 		payLines = if split then { coins, string.format("Service %d", r.wait.score) } else { coins },
 		notes = notes,
+		bonus = if r.bonus and r.bonus > 0 then r.bonusLine else nil,
 	}
 end
 

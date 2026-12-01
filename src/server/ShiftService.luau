@@ -791,6 +791,9 @@ function Actions.serve(shift: Shift, args: any, session: Session): (boolean, str
 		weighted = order_.weighted,
 		paid = order_.paid,
 		held = order_.held,
+		-- Bonus points in the grade (Scoring.bonus: saving sauce) and the line naming them.
+		bonus = order_.bonus,
+		bonusLine = select(2, Scoring.bonus(make)),
 		xp = order_.xp,
 		tip = tip,
 		tutorialBonus = tutorialBonus,

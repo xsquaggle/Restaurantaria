@@ -193,7 +193,8 @@ function Scoring.makeCeilings(make: MakeDough.Make, dough: Grade, sauce: Grade, 
 				pours += 1
 			end
 		end
-		values.sauceAmount = MakeSauce.ceiling(math.min(1, pours / Config.Sauce.targetPours))
+		-- A pass that saved sauce (MakeSauce.saved) is the full amount.
+		values.sauceAmount = if sauce.detail and sauce.detail.saved then 100 else MakeSauce.ceiling(math.min(1, pours / Config.Sauce.targetPours))
 		-- Pinches on the dough: on the sauce area and on the crust band together.
 		values.cheeseAmount = MakeSauce.ceiling(math.min(1, (cheese.detail.inside + cheese.detail.crust) / 24))
 		if cfg.doughCompleteness and dough.detail.completeness then
@@ -273,7 +274,19 @@ end
 --              way; coins 12 x Grade / 100 and XP 10 x Grade / 100, as before.
 -- Every part's score and notes are kept; `held` is the ceiling or hold that set the grade (nil
 -- when none; name "food" for the raw/burnt hold) and its note leads the result's notes.
-export type Order = { join: string, weighted: number, grade: number, paid: number, coins: number, xp: number, held: Ceiling?, service: number }
+export type Order = { join: string, weighted: number, grade: number, paid: number, coins: number, xp: number, held: Ceiling?, service: number, bonus: number }
+
+-- The order grade's bonus points and their line (Config.Sauce.savedBonus when the sauce step
+-- saved sauce, MakeSauce.saved). 0 and nil when none.
+Scoring.SAVED_SAUCE = "Saved sauce"
+function Scoring.bonus(make: Grade): (number, string?)
+	local sauce = make.detail and make.detail.sauce
+	if sauce and sauce.detail and sauce.detail.saved then
+		local points = Config.Sauce.savedBonus
+		return points, string.format("%s +%d", Scoring.SAVED_SAUCE, points)
+	end
+	return 0, nil
+end
 
 local function whole(x: number): number
 	return math.floor(x + 0.5 + 1e-9)
@@ -285,7 +298,9 @@ function Scoring.order(wait: Grade, make: Grade, bake: Grade, cut: Grade): Order
 	local weighted = if split
 		then whole(cfg.weights.make * make.score + cfg.weights.bake * bake.score + cfg.weights.cut * cut.score)
 		else whole((wait.score + make.score + bake.score + cut.score) / 4)
-	local grade = weighted
+	-- The bonus (Scoring.bonus) lifts the grade up to 100 but never past a hold below.
+	local bonus = Scoring.bonus(make)
+	local grade = math.min(100, weighted + bonus)
 	local held: Ceiling? = nil
 	local low = make.detail and make.detail.ceilings and make.detail.ceilings[1]
 	if cfg.ceilingsOn == "order" and low and low.value < grade then
@@ -308,6 +323,7 @@ function Scoring.order(wait: Grade, make: Grade, bake: Grade, cut: Grade): Order
 		xp = whole(Config.Rewards.xpPerOrder * grade / 100),
 		held = held,
 		service = wait.score,
+		bonus = bonus,
 	}
 end
 

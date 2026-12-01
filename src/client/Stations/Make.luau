@@ -52,6 +52,7 @@ local CheeseAdvice = require(Parent.CheeseAdvice)
 local MakeLayers = require(Parent.MakeLayers)
 local Motion = require(Parent.Motion)
 local MotionPlan = require(Parent.MotionPlan)
+local Praise = require(Parent.Praise)
 local StationLayout = require(Parent.StationLayout)
 local Theme = require(Parent.Theme)
 local Ui = require(Parent.Ui)
@@ -1535,6 +1536,20 @@ function Make.new(ctx: any, container: Frame)
 		end
 		finishing, finishingFrom = current.id, m.step
 		push(NEXT[m.step], { from = m.step })
+		-- A step finished well gets the "Excellent" moment over the pizza (Praise; Lawson
+		-- 2026-12-01). The step's own grade from the same record the server grades.
+		local score, saved = 0, false
+		if m.step == "dough" then
+			score = MakeDough.grade(m).score
+		elseif m.step == "sauce" then
+			local g = MakeSauce.grade(m.sauce)
+			score, saved = g.score, g.detail.saved == true
+		elseif m.step == "cheese" then
+			score = MakeCheese.grade(m.cheese).score
+		end
+		if Praise.worthy(score, saved) then
+			Praise.show(frame, Vector2.new(cx, cy), compact, if saved then "Saved sauce" else nil)
+		end
 	end)
 	nextButton.frame.Size = UDim2.fromScale(1, 1)
 	nextButton.frame.Visible = false
@@ -1764,10 +1779,11 @@ function Make.new(ctx: any, container: Frame)
 			local m = shown(current)
 			if m.step == "sauce" and not ctx.learned["Make.sauceNext"] then
 				local field, pours, spreadMet = MakeSauce.replay(m.sauce)
-				local coverage = MakeSauce.measure(field)
+				local saved, savedCoverage = MakeSauce.saved(field, pours)
+				local coverage = if saved then savedCoverage :: number else MakeSauce.measure(field)
 				if pours == 0 then
 					return { target = pad, text = "Tap the dough to pour a ladle of sauce", from = side }
-				elseif pours < Config.Sauce.targetPours then
+				elseif pours < Config.Sauce.targetPours and not (spreadMet and saved) then
 					return { target = pad, text = string.format("Pour %d ladles in all, spread apart", Config.Sauce.targetPours), from = side }
 				elseif not spreadMet then
 					return { target = pad, text = "Drag across the sauce to spread it", from = side }

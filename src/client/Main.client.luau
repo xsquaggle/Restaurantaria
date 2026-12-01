@@ -1320,6 +1320,21 @@ function ctx.showResult(ticketId: number)
 		ZIndex = 10,
 		Parent = pay,
 	})
+	if model.bonus then
+		-- A bonus in the grade (saving sauce): its own line above the notes, in the success
+		-- green. Proposal; the card's look is being redesigned separately.
+		Ui.text({
+			Name = "Bonus",
+			Text = model.bonus,
+			FontFace = Theme.Font.bodySemi,
+			TextSize = noteSize,
+			TextColor3 = Theme.Colour.success,
+			Size = UDim2.new(1, 0, 0, noteSize + 2),
+			LayoutOrder = 3,
+			ZIndex = 10,
+			Parent = content,
+		})
+	end
 	Ui.text({
 		Name = "Notes",
 		Text = if #model.notes > 0 then table.concat(model.notes, "\n") else "Perfect!",
@@ -1328,7 +1343,7 @@ function ctx.showResult(ticketId: number)
 		TextYAlignment = Enum.TextYAlignment.Top,
 		Size = UDim2.new(1, 0, 0, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
-		LayoutOrder = 3,
+		LayoutOrder = 4,
 		ZIndex = 10,
 		Parent = content,
 	})
