@@ -20,6 +20,7 @@ local CheeseAdvice = require(script.Parent.CheeseAdvice)
 local Remote = require(script.Parent.Remote)
 local Motion = require(script.Parent.Motion)
 local ResultLines = require(script.Parent.ResultLines)
+local ResultReceipt = require(script.Parent.ResultReceipt)
 local StationLayout = require(script.Parent.StationLayout)
 local SummaryCard = require(script.Parent.SummaryCard)
 local SummaryLines = require(script.Parent.SummaryLines)
@@ -865,6 +866,8 @@ local function buildLayout()
 		banner = banner,
 		bannerText = bannerText,
 		toastHolder = toastHolder,
+		-- Where the nav band starts (the receipt stops just above it).
+		navTop = size.Y - navH,
 		summary = summary,
 		summaryShift = nil,
 	}
@@ -880,6 +883,10 @@ function ctx.switchTo(name: string, instant: boolean?)
 	end
 	local changed = ctx.station ~= name
 	ctx.station = name
+	-- Moving to another station is moving on: the order result closes (Astra Reply 23).
+	if changed and ctx.closeResult then
+		ctx.closeResult()
+	end
 	for n, s in ui.stations do
 		s.holder.Visible = n == name
 		if s.setActive then
@@ -1058,8 +1065,14 @@ end
 
 local function refreshSummary(snap: any)
 	local summary = ui.summary
-	summary.Visible = snap.finished == true
-	ui.hudScrim.Visible = snap.finished == true
+	-- The last order's result stays in front until it is closed, then the summary shows
+	-- (Astra Reply 23); closing it refreshes, which lands here again.
+	local waiting = snap.finished == true and ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil
+	summary.Visible = snap.finished == true and not waiting
+	ui.hudScrim.Visible = snap.finished == true and not waiting
+	if waiting then
+		return
+	end
 	-- Refreshed when the save result arrives (which can be after the shift ends) and when a
 	-- newer snapshot changes any shown amount, even with the same save wording (Astra r17
 	-- R17-06); the play-once cue below keeps a refresh from replaying anything.
@@ -1168,194 +1181,234 @@ function ctx.showResult(ticketId: number)
 	Ui.clear(ui.toastHolder)
 	local compact = ctx.compact
 	local width = ui.toastHolder.Size.X.Offset
-	local padX, padY = if compact then 10 else 16, if compact then 8 else 12
-	local titleSize = if compact then 18 else 24
-	local partSize = if compact then 16 else 18
-	local noteSize = if compact then 14 else 16
-	local thumb = if compact then 56 else 72
-	local toast = Ui.new("ImageLabel", {
-		Name = "Result",
-		BackgroundTransparency = 1,
-		ScaleType = Enum.ScaleType.Slice,
-		SliceCenter = Assets.Meta.card.slice,
-		SliceScale = if compact then 0.5 else 0.7,
-		-- Centred on the rail's top edge (the same resting place), so the entry pop grows
-		-- from the card's middle.
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.fromOffset(width, thumb + padY * 2),
-		ZIndex = 9,
-		Parent = ui.toastHolder,
-	})
-	Art.apply(toast, "ui_card_result")
-	local content = Ui.new("Frame", {
-		Name = "Content",
-		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(padX, padY),
-		Size = UDim2.fromOffset(width - padX * 2, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		ZIndex = 10,
-		Parent = toast,
-	}, {
-		Ui.new("UIListLayout", { Padding = UDim.new(0, if compact then 4 else 6), SortOrder = Enum.SortOrder.LayoutOrder }),
-	})
-	-- Title across the card, then the grade's parts as short rows beside the served pizza (56
-	-- px on phones, 72 px on wide screens; Astra r13's result view).
-	-- The grade has its own label, so a long name is shortened and the grade never is.
-	local title = Ui.new("Frame", { Name = "Title", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, titleSize + 4), LayoutOrder = 0, ZIndex = 10, Parent = content })
-	local grade = Ui.text({
-		Name = "Grade",
-		Text = model.gradeText,
-		FontFace = Theme.Font.display,
-		TextSize = titleSize,
-		TextWrapped = false,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromScale(0, 1),
-		AutomaticSize = Enum.AutomaticSize.X,
-		ZIndex = 10,
-		Parent = title,
-	})
-	local name = Ui.text({
-		Name = "Name",
-		Text = model.name,
-		FontFace = Theme.Font.display,
-		TextSize = titleSize,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		TextWrapped = false,
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 10,
-		Parent = title,
-	})
-	local function fitName()
-		name.Size = UDim2.new(1, -(math.ceil(grade.AbsoluteSize.X) + 4), 1, 0)
-	end
-	grade:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitName)
-	fitName()
-	local head = Ui.new("Frame", { Name = "Head", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, thumb), LayoutOrder = 1, ZIndex = 10, Parent = content })
 	local served = nil
 	for _, p in snap.pizzas do
 		if p.ticketId == ticketId then
 			served = p
 		end
 	end
-	local inset = 0
-	if served then
-		inset = thumb + 8
-		-- The served pizza redraws its layers whenever its size changes (the card's entry pop
-		-- changes it every frame), so it sits in its own group and the card's fade covers it
-		-- as one. A few px of margin so nothing at the pizza's edge is clipped.
-		local margin = 4
-		local group = Ui.new("CanvasGroup", {
-			Name = "ThumbnailGroup",
+	-- Astra Reply 23's receipt once its panel is uploaded (ResultReceipt); until then, and
+	-- where the screen is too small for it, the plain card below.
+	local holderPos = ui.toastHolder.AbsolutePosition - ui.root.AbsolutePosition
+	local receiptSize = if Art.has(ResultReceipt.ART)
+		then ResultReceipt.fit(ui.root.AbsoluteSize.X - 34, ui.navTop + 6 - holderPos.Y, compact)
+		else nil
+	local toast: any
+	local coin: any
+	if receiptSize then
+		local built = ResultReceipt.build(ui.toastHolder, receiptSize, model, customer.look, if served
+			then function(slot: Instance, side: number)
+				-- Its own group, as on the plain card, so the fade covers the layers as one.
+				local margin = 4
+				local group = Ui.new("CanvasGroup", {
+					Name = "ThumbnailGroup",
+					BackgroundTransparency = 1,
+					Position = UDim2.fromOffset(-margin, -margin),
+					Size = UDim2.fromOffset(side + margin * 2, side + margin * 2),
+					ZIndex = 10,
+					Parent = slot,
+				})
+				local pic = Widgets.pizza()
+				pic.frame.Name = "Thumbnail"
+				pic.frame.Position = UDim2.fromOffset(margin, margin)
+				pic.frame.Size = UDim2.fromOffset(side, side)
+				pic.frame.ZIndex = 10
+				pic.frame.Parent = group
+				local seconds = served.bakeSeconds or 0
+				pic:set(served, Widgets.doneness(seconds), ctx.ovenStatus(customer.order.bake, seconds).burnt)
+			end
+			else nil)
+		toast = built.frame
+		coin = built.coin
+		-- Inset from the screen's right edge as in Astra's reference; it reaches in over the
+		-- worktop so the text keeps its size, and has the ticket area to itself (cover below).
+		toast.AnchorPoint = Vector2.new(1, 0)
+		toast.Position = UDim2.new(0, ui.root.AbsoluteSize.X - 17 - holderPos.X, 0, 0)
+	else
+		local padX, padY = if compact then 10 else 16, if compact then 8 else 12
+		local titleSize = if compact then 18 else 24
+		local partSize = if compact then 16 else 18
+		local noteSize = if compact then 14 else 16
+		local thumb = if compact then 56 else 72
+		toast = Ui.new("ImageLabel", {
+			Name = "Result",
 			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Slice,
+			SliceCenter = Assets.Meta.card.slice,
+			SliceScale = if compact then 0.5 else 0.7,
+			-- Centred on the rail's top edge (the same resting place), so the entry pop grows
+			-- from the card's middle.
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromScale(0.5, 0),
+			Size = UDim2.fromOffset(width, thumb + padY * 2),
+			ZIndex = 9,
+			Parent = ui.toastHolder,
+		})
+		Art.apply(toast, "ui_card_result")
+		local content = Ui.new("Frame", {
+			Name = "Content",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(padX, padY),
+			Size = UDim2.fromOffset(width - padX * 2, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			ZIndex = 10,
+			Parent = toast,
+		}, {
+			Ui.new("UIListLayout", { Padding = UDim.new(0, if compact then 4 else 6), SortOrder = Enum.SortOrder.LayoutOrder }),
+		})
+		-- Title across the card, then the grade's parts as short rows beside the served pizza (56
+		-- px on phones, 72 px on wide screens; Astra r13's result view).
+		-- The grade has its own label, so a long name is shortened and the grade never is.
+		local title = Ui.new("Frame", { Name = "Title", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, titleSize + 4), LayoutOrder = 0, ZIndex = 10, Parent = content })
+		local grade = Ui.text({
+			Name = "Grade",
+			Text = model.gradeText,
+			FontFace = Theme.Font.display,
+			TextSize = titleSize,
+			TextWrapped = false,
+			TextXAlignment = Enum.TextXAlignment.Right,
 			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, margin, 0, -margin),
-			Size = UDim2.fromOffset(thumb + margin * 2, thumb + margin * 2),
+			Position = UDim2.fromScale(1, 0),
+			Size = UDim2.fromScale(0, 1),
+			AutomaticSize = Enum.AutomaticSize.X,
+			ZIndex = 10,
+			Parent = title,
+		})
+		local name = Ui.text({
+			Name = "Name",
+			Text = model.name,
+			FontFace = Theme.Font.display,
+			TextSize = titleSize,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextWrapped = false,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 10,
+			Parent = title,
+		})
+		local function fitName()
+			name.Size = UDim2.new(1, -(math.ceil(grade.AbsoluteSize.X) + 4), 1, 0)
+		end
+		grade:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitName)
+		fitName()
+		local head = Ui.new("Frame", { Name = "Head", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, thumb), LayoutOrder = 1, ZIndex = 10, Parent = content })
+		local inset = 0
+		if served then
+			inset = thumb + 8
+			-- The served pizza redraws its layers whenever its size changes (the card's entry pop
+			-- changes it every frame), so it sits in its own group and the card's fade covers it
+			-- as one. A few px of margin so nothing at the pizza's edge is clipped.
+			local margin = 4
+			local group = Ui.new("CanvasGroup", {
+				Name = "ThumbnailGroup",
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, margin, 0, -margin),
+				Size = UDim2.fromOffset(thumb + margin * 2, thumb + margin * 2),
+				ZIndex = 10,
+				Parent = head,
+			})
+			local pic = Widgets.pizza()
+			pic.frame.Name = "Thumbnail"
+			pic.frame.Position = UDim2.fromOffset(margin, margin)
+			pic.frame.Size = UDim2.fromOffset(thumb, thumb)
+			pic.frame.ZIndex = 10
+			pic.frame.Parent = group
+			local seconds = served.bakeSeconds or 0
+			pic:set(served, Widgets.doneness(seconds), ctx.ovenStatus(customer.order.bake, seconds).burnt)
+		end
+		local parts = Ui.new("Frame", {
+			Name = "Parts",
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, -inset, 1, 0),
 			ZIndex = 10,
 			Parent = head,
+		}, {
+			Ui.new("UIListLayout", { VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }),
 		})
-		local pic = Widgets.pizza()
-		pic.frame.Name = "Thumbnail"
-		pic.frame.Position = UDim2.fromOffset(margin, margin)
-		pic.frame.Size = UDim2.fromOffset(thumb, thumb)
-		pic.frame.ZIndex = 10
-		pic.frame.Parent = group
-		local seconds = served.bakeSeconds or 0
-		pic:set(served, Widgets.doneness(seconds), ctx.ovenStatus(customer.order.bake, seconds).burnt)
-	end
-	local parts = Ui.new("Frame", {
-		Name = "Parts",
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, -inset, 1, 0),
-		ZIndex = 10,
-		Parent = head,
-	}, {
-		Ui.new("UIListLayout", { VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }),
-	})
-	-- Four parts (the earlier average join, with Wait) share the thumbnail's height.
-	local rowH = math.min(partSize + 4, math.floor(thumb / #model.parts))
-	for i, part in model.parts do
-		Ui.text({
-			Name = part.name,
-			Text = string.format("%s %d", part.name, part.score),
-			FontFace = Theme.Font.bodySemi,
-			TextSize = math.min(partSize, rowH),
-			TextWrapped = false,
-			Size = UDim2.new(1, 0, 0, rowH),
-			LayoutOrder = i,
+		-- Four parts (the earlier average join, with Wait) share the thumbnail's height.
+		local rowH = math.min(partSize + 4, math.floor(thumb / #model.parts))
+		for i, part in model.parts do
+			Ui.text({
+				Name = part.name,
+				Text = string.format("%s %d", part.name, part.score),
+				FontFace = Theme.Font.bodySemi,
+				TextSize = math.min(partSize, rowH),
+				TextWrapped = false,
+				Size = UDim2.new(1, 0, 0, rowH),
+				LayoutOrder = i,
+				ZIndex = 10,
+				Parent = parts,
+			})
+		end
+		-- Pay: what the order earned, apart from the grade (Astra r14 QA 6).
+		-- A narrow (phone) card puts coins and Service on two lines.
+		local payText = if compact then table.concat(model.payLines, "\n") else model.pay
+		local payLines = if compact then #model.payLines else 1
+		local pay = Ui.new("Frame", { Name = "Pay", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, payLines * (partSize + 4) + 4), LayoutOrder = 2, ZIndex = 10, Parent = content })
+		Ui.new("Frame", { Name = "Rule", BackgroundColor3 = C.mutedInk, BackgroundTransparency = 0.6, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 1), ZIndex = 10, Parent = pay })
+		-- Anchored on its centre so its landing pop grows from the middle of the icon.
+		local coinSize = partSize + 2
+		coin = Ui.new("ImageLabel", {
+			Name = "Coin",
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(coinSize / 2, 5 + coinSize / 2),
+			Size = UDim2.fromOffset(coinSize, coinSize),
 			ZIndex = 10,
-			Parent = parts,
+			Parent = pay,
 		})
-	end
-	-- Pay: what the order earned, apart from the grade (Astra r14 QA 6).
-	-- A narrow (phone) card puts coins and Service on two lines.
-	local payText = if compact then table.concat(model.payLines, "\n") else model.pay
-	local payLines = if compact then #model.payLines else 1
-	local pay = Ui.new("Frame", { Name = "Pay", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, payLines * (partSize + 4) + 4), LayoutOrder = 2, ZIndex = 10, Parent = content })
-	Ui.new("Frame", { Name = "Rule", BackgroundColor3 = C.mutedInk, BackgroundTransparency = 0.6, BorderSizePixel = 0, Size = UDim2.new(1, 0, 0, 1), ZIndex = 10, Parent = pay })
-	-- Anchored on its centre so its landing pop grows from the middle of the icon.
-	local coinSize = partSize + 2
-	local coin = Ui.new("ImageLabel", {
-		Name = "Coin",
-		BackgroundTransparency = 1,
-		ScaleType = Enum.ScaleType.Fit,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(coinSize / 2, 5 + coinSize / 2),
-		Size = UDim2.fromOffset(coinSize, coinSize),
-		ZIndex = 10,
-		Parent = pay,
-	})
-	Art.apply(coin, "icon_coin")
-	Ui.text({
-		Name = "Text",
-		Text = payText,
-		FontFace = Theme.Font.bodySemi,
-		TextSize = partSize,
-		TextWrapped = false,
-		TextYAlignment = Enum.TextYAlignment.Top,
-		Position = UDim2.fromOffset(partSize + 8, 4),
-		Size = UDim2.new(1, -(partSize + 8), 0, payLines * (partSize + 4)),
-		ZIndex = 10,
-		Parent = pay,
-	})
-	if model.bonus then
-		-- A bonus in the grade (saving sauce): its own line above the notes, in the success
-		-- green. Proposal; the card's look is being redesigned separately.
+		Art.apply(coin, "icon_coin")
 		Ui.text({
-			Name = "Bonus",
-			Text = model.bonus,
+			Name = "Text",
+			Text = payText,
 			FontFace = Theme.Font.bodySemi,
+			TextSize = partSize,
+			TextWrapped = false,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			Position = UDim2.fromOffset(partSize + 8, 4),
+			Size = UDim2.new(1, -(partSize + 8), 0, payLines * (partSize + 4)),
+			ZIndex = 10,
+			Parent = pay,
+		})
+		if model.bonus then
+			-- A bonus in the grade (saving sauce): its own line above the notes, in the success
+			-- green. Proposal; the card's look is being redesigned separately.
+			Ui.text({
+				Name = "Bonus",
+				Text = model.bonus,
+				FontFace = Theme.Font.bodySemi,
+				TextSize = noteSize,
+				TextColor3 = Theme.Colour.success,
+				Size = UDim2.new(1, 0, 0, noteSize + 2),
+				LayoutOrder = 3,
+				ZIndex = 10,
+				Parent = content,
+			})
+		end
+		Ui.text({
+			Name = "Notes",
+			Text = if #model.notes > 0 then table.concat(model.notes, "\n") else "Perfect!",
+			FontFace = Theme.Font.body,
 			TextSize = noteSize,
-			TextColor3 = Theme.Colour.success,
-			Size = UDim2.new(1, 0, 0, noteSize + 2),
-			LayoutOrder = 3,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			LayoutOrder = 4,
 			ZIndex = 10,
 			Parent = content,
 		})
+		-- The card grows with its content (a long note wraps to more lines), so no line is cut off.
+		local function fit()
+			toast.Size = UDim2.fromOffset(width, math.ceil(content.AbsoluteSize.Y) + padY * 2 + (if compact then 4 else 6))
+		end
+		content:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+		fit()
 	end
-	Ui.text({
-		Name = "Notes",
-		Text = if #model.notes > 0 then table.concat(model.notes, "\n") else "Perfect!",
-		FontFace = Theme.Font.body,
-		TextSize = noteSize,
-		TextYAlignment = Enum.TextYAlignment.Top,
-		Size = UDim2.new(1, 0, 0, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		LayoutOrder = 4,
-		ZIndex = 10,
-		Parent = content,
-	})
-	-- The card grows with its content (a long note wraps to more lines), so no line is cut off.
-	local function fit()
-		toast.Size = UDim2.fromOffset(width, math.ceil(content.AbsoluteSize.Y) + padY * 2 + (if compact then 4 else 6))
-	end
-	content:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
-	fit()
 	-- A per-order gain is a modest accent (motion brief 1a): the card settles in with one
 	-- small overshoot, then the coin lands; it fades out where it rests. Reduced motion: no
 	-- movement.
+	ctx.resultCard = toast
 	local T = Motion.T
 	local fader = Motion.fader(toast)
 	-- The card takes the ticket area once it has faded in (so the rail never shows bare
@@ -1378,12 +1431,25 @@ function ctx.showResult(ticketId: number)
 			end
 		end)
 	end
-	if not Motion.reduced() then
-		local cardScale = Motion.scale(toast)
-		Motion.pop(cardScale, T.cardFrom, T.cardPeak, T.cardEnter)
-		Motion.settle(toast, T.cardRise, T.cardEnter)
+	-- The receipt (Astra Reply 23): fades in while it moves up 6 px over 0.16 s, clears in
+	-- 0.12 s; reduced motion keeps the fade only. Proposals.
+	local receiptIn, receiptOut = 0.16, 0.12
+	if receiptSize and Motion.reduced() then
 		fader:hide()
-		fader:show(T.cardEnter * 0.6)
+		fader:show(receiptIn)
+	end
+	if not Motion.reduced() then
+		if receiptSize then
+			Motion.settle(toast, 6, receiptIn)
+			fader:hide()
+			fader:show(receiptIn)
+		else
+			local cardScale = Motion.scale(toast)
+			Motion.pop(cardScale, T.cardFrom, T.cardPeak, T.cardEnter)
+			Motion.settle(toast, T.cardRise, T.cardEnter)
+			fader:hide()
+			fader:show(T.cardEnter * 0.6)
+		end
 		local coinScale = Motion.scale(coin)
 		coinScale.Scale = T.payFrom
 		Motion.after(Motion.keyOf(coin, "land"), T.payDelay, function()
@@ -1393,21 +1459,24 @@ function ctx.showResult(ticketId: number)
 			end
 		end)
 	end
-	-- The card's whole life runs on the motion clock, the exit included. It stays long enough
-	-- to read (ResultLines.holdSeconds: longer for more lines), and a tap on it closes it sooner.
+	-- The card stays until the player is done with it (ResultLines.STAYS_UNTIL_DISMISSED): a
+	-- tap on it, a station switch (ctx.switchTo) or the next order's result closes it. The
+	-- shift summary waits behind the last one until it is closed (refreshSummary).
 	local leaving = false
 	local function leave()
 		if leaving or not toast.Parent then
 			return
 		end
 		leaving = true
-		Motion.stop(Motion.keyOf(toast, "exit"))
+		if ctx.resultCard == toast then
+			ctx.resultCard = nil
+		end
 		cover(false)
-		if Motion.reduced() then
+		if Motion.reduced() and not receiptSize then
 			toast:Destroy()
 			return
 		end
-		fader:out(T.cardExit, function()
+		fader:out(if receiptSize then receiptOut else T.cardExit, function()
 			if toast.Parent then
 				toast:Destroy()
 			end
@@ -1419,11 +1488,11 @@ function ctx.showResult(ticketId: number)
 		Text = "",
 		AutoButtonColor = false,
 		Size = UDim2.fromScale(1, 1),
-		ZIndex = 11,
+		ZIndex = 12,
 		Parent = toast,
 	})
 	dismiss.Activated:Connect(leave)
-	Motion.after(Motion.keyOf(toast, "exit"), ResultLines.holdSeconds(model), leave)
+	ctx.closeResult = leave
 end
 
 -- Studio-only developer overlay for save diagnostics (QA-012): outside the HUD layout, so the

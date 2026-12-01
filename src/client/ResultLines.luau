@@ -26,6 +26,8 @@ export type Model = {
 	notes: { string },
 	-- A bonus in the grade ("Saved sauce +2"), shown apart from the notes; nil when none.
 	bonus: string?,
+	-- Service (the wait) when it moves the coins only (split join); nil when it is a grade part.
+	service: number?,
 }
 
 -- A held grade's note reads "<problem>: grade held to N" (or "Make held to N"). Astra r14:
@@ -83,16 +85,10 @@ function ResultLines.condense(notes: { string }, cheeseSay: string?): { string }
 end
 
 -- How long the card stays (Lawson 2026-12-01: "The ticket feedback fades out way too quickly. I
--- didn't even have time to read it"; it was 4.5 s whatever it said). HOLD_BASE s, plus
--- HOLD_PER_LINE for each note or bonus line, at most HOLD_MAX; a tap on the card closes it
--- sooner. Proposals.
-ResultLines.HOLD_BASE = 8
-ResultLines.HOLD_PER_LINE = 1.5
-ResultLines.HOLD_MAX = 14
-function ResultLines.holdSeconds(model: Model): number
-	local lines = #model.notes + (if model.bonus then 1 else 0)
-	return math.min(ResultLines.HOLD_MAX, ResultLines.HOLD_BASE + ResultLines.HOLD_PER_LINE * lines)
-end
+-- didn't even have time to read it"; Astra Reply 23: "Keep the result available until the
+-- player dismisses it or deliberately advances to the next action"): no timer. A tap on the
+-- card, a station switch or the next result closes it (Main's showResult). Proposal.
+ResultLines.STAYS_UNTIL_DISMISSED = true
 
 -- cheeseSay: the cheese group's line for this pizza (see CHEESE_GROUP), or nil.
 function ResultLines.model(result: any, label: string, cheeseSay: string?): Model
@@ -178,6 +174,7 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 		payLines = if split then { coins, string.format("Service %d", r.wait.score) } else { coins },
 		notes = notes,
 		bonus = if r.bonus and r.bonus > 0 then r.bonusLine else nil,
+		service = if split then r.wait.score else nil,
 	}
 end
 
