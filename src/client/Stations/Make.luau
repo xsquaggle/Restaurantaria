@@ -507,9 +507,90 @@ function Make.new(ctx: any, container: Frame)
 		then UDim2.fromOffset(stepsX, stepsY + (cellH - flourGauge.height) / 2)
 		else UDim2.fromOffset(stepsX, stepsY + cellH - flourGauge.height)
 	local stepsBox = Ui.new("Frame", { Name = "Steps", BackgroundTransparency = 1, Position = UDim2.fromOffset(stepsX, stepsY), Size = UDim2.fromOffset(gridW, stripH), ZIndex = 5, Parent = dough })
+	-- The step strip (Astra Reply 23: every step a picture, a check on the finished ones, a
+	-- readable label in every state, 4.5:1). With the node and icon art uploaded (Batch 1
+	-- ui_step_node_*, the icon_step_* family; Dough uses the dough ball): one row of round
+	-- nodes with the label under each. Until then the word chips below, with finished steps at
+	-- full ink (the faded "1 Flour" measured 2.8:1).
+	local STEP_ICON = { flour = "icon_step_flour", dough = "food_dough_ball", roll = "icon_step_roll", sauce = "icon_step_sauce", cheese = "icon_step_cheese", toppings = "icon_step_toppings" }
+	local function nodeStrip(list: { string }, index: number): boolean
+		if compact or not (Art.has("ui_step_node_current") and Art.has("ui_step_node_done") and Art.has("ui_step_node_next")) then
+			return false
+		end
+		local n = #list
+		local colW = gridW / n
+		local labelSize = 18
+		local d = math.floor(math.min(colW - 10, stripH - labelSize - 8, 64))
+		local top = math.max(0, (stripH - d - labelSize - 6) / 2)
+		for i, step in list do
+			local col = Ui.new("Frame", {
+				Name = "Step_" .. step,
+				BackgroundTransparency = 1,
+				Position = UDim2.fromOffset((i - 1) * colW, top),
+				Size = UDim2.fromOffset(colW, d + labelSize + 6),
+				ZIndex = 6,
+				Parent = stepsBox,
+			})
+			local state = if i == index then "current" elseif i < index then "done" else "next"
+			local node = Ui.new("ImageLabel", {
+				Name = "Node",
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(0.5, 0),
+				Position = UDim2.new(0.5, 0, 0, 0),
+				Size = UDim2.fromOffset(d, d),
+				ZIndex = 6,
+				Parent = col,
+			})
+			Art.apply(node, "ui_step_node_" .. state)
+			local icon = Ui.new("ImageLabel", {
+				Name = "Icon",
+				BackgroundTransparency = 1,
+				ScaleType = Enum.ScaleType.Fit,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(0.66, 0.66),
+				ZIndex = 7,
+				Parent = node,
+			})
+			if Art.has(STEP_ICON[step]) then
+				Art.apply(icon, STEP_ICON[step])
+			end
+			if state == "done" and Art.has("icon_save_check_mark") then
+				-- The finished mark: Astra's r19 check, on the node's lower right.
+				local check = Ui.new("ImageLabel", {
+					Name = "Check",
+					BackgroundTransparency = 1,
+					ScaleType = Enum.ScaleType.Fit,
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(0.85, 0.85),
+					Size = UDim2.fromScale(0.42, 0.42),
+					ZIndex = 8,
+					Parent = node,
+				})
+				Art.apply(check, "icon_save_check_mark")
+			end
+			Ui.text({
+				Name = "Label",
+				Text = STEP_NAMES[step],
+				FontFace = if state == "current" then Theme.Font.display else Theme.Font.bodyBold,
+				TextSize = labelSize,
+				TextColor3 = C.ink,
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextWrapped = false,
+				Position = UDim2.fromOffset(0, d + 4),
+				Size = UDim2.new(1, 0, 0, labelSize + 2),
+				ZIndex = 6,
+				Parent = col,
+			})
+		end
+		return true
+	end
 	local function renderSteps(list: { string }, currentStep: string)
 		Ui.clear(stepsBox)
 		local index = table.find(list, currentStep) or 1
+		if nodeStrip(list, index) then
+			return
+		end
 		if compact then
 			Ui.text({
 				Text = string.format("Step %d of %d", index, #list),
@@ -580,8 +661,8 @@ function Make.new(ctx: any, container: Frame)
 				Text = string.format("%d %s", i, STEP_NAMES[step]),
 				FontFace = Theme.Font.display,
 				TextSize = textSize,
-				TextColor3 = if on then C.label elseif i < index then C.mutedInk else C.ink,
-				TextTransparency = if i < index then 0.25 else 0,
+				-- Finished steps at full ink (Astra Reply 23: the faded label was 2.8:1).
+				TextColor3 = if on then C.label else C.ink,
 				TextXAlignment = Enum.TextXAlignment.Center,
 				TextWrapped = false,
 				Size = UDim2.fromScale(1, 1),
