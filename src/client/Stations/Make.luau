@@ -321,6 +321,35 @@ function Make.new(ctx: any, container: Frame)
 	})
 	Art.apply(shaker, "tool_cheese_bowl")
 	local shakerScale = Motion.scale(shaker)
+	-- While it pours: Lawson's Batch 1 tilted bowl and falling strands
+	-- (tool_cheese_bowl_tilted, fx_cheese_falling_strands) once they are uploaded to the place;
+	-- until then the bowl as it is and no strands (nothing drawn in their place).
+	local strands = Ui.new("ImageLabel", {
+		Name = "Strands",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.new(0.5, 0, 0.5, 4),
+		ZIndex = 20,
+		Visible = false,
+		Parent = shaker,
+	})
+	local tiltedArt = Art.has("tool_cheese_bowl_tilted")
+	local strandsArt = Art.has("fx_cheese_falling_strands")
+	if strandsArt then
+		Art.apply(strands, "fx_cheese_falling_strands")
+	end
+	local pourShown = false
+	local function pouring(on: boolean)
+		if on == pourShown then
+			return
+		end
+		pourShown = on
+		if tiltedArt then
+			Art.apply(shaker, if on then "tool_cheese_bowl_tilted" else "tool_cheese_bowl")
+		end
+		strands.Visible = on and strandsArt
+	end
 	-- The player's sauce and cheese, between the dough and the hand.
 	local food = MakeLayers.new(dough, 5)
 
@@ -381,8 +410,8 @@ function Make.new(ctx: any, container: Frame)
 	-- same pinches drawn), never a timer. Shown during the cheese step in the free tool cell
 	-- under the sauce pot (the resting pin's cell in the dough step), level and still while the
 	-- shaker tips, clear of the dough, Next and Undo. The fill shows through a clip that
-	-- shrinks with the supply over the fixed-size fill image (her registration); the count is
-	-- a label above the track, never inside it. Empty: the dark channel and "Empty". A
+	-- shrinks with the supply over the fixed-size fill image (her registration); a word label
+	-- sits above the track, never inside it (no count since 2026-12-01). Empty: the dark channel and "Empty". A
 	-- supply gauge only: not coverage, readiness or grade.
 	local gauge: Frame
 	local gaugeClip: Frame
@@ -448,6 +477,7 @@ function Make.new(ctx: any, container: Frame)
 		Art.apply(gaugeFill, "ui_cheese_remaining_fill")
 	end
 	local gaugeShown = -1
+	local GAUGE_WORD = "Cheese left"
 	local function showGauge(on: boolean, remaining: number)
 		gauge.Visible = on
 		if not on or remaining == gaugeShown then
@@ -459,7 +489,9 @@ function Make.new(ctx: any, container: Frame)
 		local share = math.clamp(remaining / meta.capacity, 0, 1)
 		gaugeClip.Size = UDim2.fromOffset(meta.clipW * k * share, meta.clipH * k)
 		gaugeFill.Visible = remaining > 0
-		gaugeLabel.Text = if remaining > 0 then string.format("%d left", remaining) else "Empty"
+		-- No number (Lawson 2026-12-01: "48 left. 48 what, shreds of cheese?"): a plain label
+		-- over the bar, which alone shows how much is left. Wording is a proposal.
+		gaugeLabel.Text = if remaining > 0 then GAUGE_WORD else "Empty"
 	end
 
 	-- Step list: every step of this ticket in order. The current step sits on the nav's coral
@@ -1027,6 +1059,7 @@ function Make.new(ctx: any, container: Frame)
 		end
 	end
 	local function putShakerBack()
+		pouring(false)
 		shakerOn = false
 		shaker.Visible = false
 		shaker.Rotation = 0
@@ -1244,6 +1277,8 @@ function Make.new(ctx: any, container: Frame)
 			-- Every pinch already drawn goes out; a ticket switch (commit false) drops them. The
 			-- pour stops at once; the shaker stays in the hand.
 			shaker.Rotation = 0
+			pouring(false)
+			food:drop(nil)
 			if commit then
 				flushCheese(st, true)
 			end
@@ -1314,6 +1349,8 @@ function Make.new(ctx: any, container: Frame)
 		live.pour = MakeCheese.pour()
 		live.pending, live.first, live.any, live.gap, live.lastFlush = {}, true, false, false, -math.huge
 		showShaker(input.Position)
+		-- New pinches fall from the shaker's middle to where they land (MakeLayers' FALL).
+		food:drop(Vector2.new(0, -(4 + F * SHAKER_SIZE * 0.5)))
 		emitCheese(live, live.pour.press(toDoughLocal(input.Position), overBoard(input.Position), os.clock()))
 		flushCheese(live, false)
 		redraw()
@@ -1661,6 +1698,7 @@ function Make.new(ctx: any, container: Frame)
 				flushCheese(st, false)
 				-- The shake stops with the flow: off the board, or no pinches left (the server's cap).
 				local flowing = not st.pour.stopped and cheeseRoom(st) > 0
+				pouring(flowing)
 				shaker.Rotation = if not flowing or Motion.reduced() then 0 else SHAKE_DEGREES * math.sin(os.clock() * SHAKE_RATE)
 				if added > 0 then
 					redraw()
