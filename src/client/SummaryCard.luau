@@ -1,7 +1,10 @@
 --!strict
 -- The end-of-shift card (Astra's compact receipt, visual review V25-01..03): completion
 -- emblem and completed day, earned coins as the strongest row, the XP block, one quiet save
--- line and one continuation action. Built from a SummaryLines model; every label is live text.
+-- line and the continuation: Next Day, and Shop beside it once the coin shop exists (Astra's
+-- hand-off r24: the card stays until the player chooses; no exit timer, and a tap on the
+-- backdrop only completes the reveal). Built from a SummaryLines model; every label is live
+-- text.
 --
 -- Supplied art: ui_panel_summary, icon_shift_complete, icon_coin, icon_xp_star, ui_xp_track,
 -- ui_xp_fill and the primary button family (astra-response-7); fx_oven_glow lights the coin
@@ -81,6 +84,8 @@ export type View = {
 	status: TextLabel,
 	saveLine: SaveLine.Line, -- the save line's motion over the status row
 	button: Widgets.Button,
+	-- Shop (Astra's cream secondary, left of Next Day): only when the game has a shop to open.
+	shop: Widgets.Button?,
 	-- True while the reward rows scroll (the content is taller than the screen allows).
 	scrolling: () -> boolean,
 	-- Lasting light (dark until the reward motion lights it; never under reduced motion):
@@ -218,8 +223,9 @@ local TAP_TIME = 0.5
 -- Lays the card out inside `parent` (the full-screen summary layer) for `model`. The card is
 -- as tall as its content, up to the screen. onAction runs for the action button; onTap for a
 -- tap (not a scroll) on the reward rows while they scroll, which the full-screen layer behind
--- may not receive.
-function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, model: any, onAction: () -> (), onTap: (() -> ())?): View
+-- may not receive; onShop, when the game has a shop, for Shop (no Shop button without it, so
+-- nothing on the card leads nowhere).
+function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, model: any, onAction: () -> (), onTap: (() -> ())?, onShop: (() -> ())?): View
 	local tight = area.Y < SummaryCard.TIGHT_HEIGHT
 	local cardW = math.min(if compact then 420 else 560, area.X - 24)
 	local padX = if compact then 22 else 36
@@ -471,6 +477,21 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 	button.frame.Position = UDim2.fromScale(0.5, 0.5)
 	button.frame.Size = UDim2.fromOffset(if compact then 200 else 260, buttonH)
 	button.frame.Parent = holder
+	local shop: Widgets.Button? = nil
+	if onShop then
+		-- Two choices: Shop (cream) on the left, Next Day (coral) on the right, sharing the row.
+		local pairGap = if compact then 12 else 16
+		local each = math.min(if compact then 200 else 260, math.floor((innerW - pairGap) / 2))
+		local s = Widgets.button("Shop", onShop, "secondary")
+		s.frame.Name = "ShopButton"
+		s.frame.AnchorPoint = Vector2.new(0.5, 0.5)
+		s.frame.Position = UDim2.new(0.5, -(each + pairGap) / 2, 0.5, 0)
+		s.frame.Size = UDim2.fromOffset(each, buttonH)
+		s.frame.Parent = holder
+		button.frame.Position = UDim2.new(0.5, (each + pairGap) / 2, 0.5, 0)
+		button.frame.Size = UDim2.fromOffset(each, buttonH)
+		shop = s
+	end
 
 	-- Everything inside sits above the card art.
 	for _, root in { body, footer } do
@@ -594,6 +615,7 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 		status = status,
 		saveLine = saveLine,
 		button = button,
+		shop = shop,
 		scrolling = function()
 			return scroller ~= nil
 		end,
@@ -673,6 +695,10 @@ local function writeStatus(view: View, model: any, landing: SaveLine.Cue?)
 	view.button:setLabel(model.action.label)
 	-- Waiting for the save is an automatic wait: the mint standby, no emphasis, no press.
 	view.button:setStandby(model.action.mode == "standby")
+	-- The shop opens once the payout is recorded.
+	if view.shop then
+		view.shop:setEnabled(model.shopOpen == true)
+	end
 end
 
 local function writeValues(view: View, model: any, landing: SaveLine.Cue?)
@@ -1075,7 +1101,7 @@ local function coinGlint(show: Show)
 	pulseGlow(coinGlowKey(show), view.coinGlow, Motion.T.coinGlowRest, 0.7, 0.22)
 end
 
--- The action is "Next shift" and can be pressed: the only state that gets the success
+-- The action is "Next Day" and can be pressed: the only state that gets the success
 -- accent (a wait or "Retry save" stays calm, motion brief: errors and saving).
 local function ready(show: Show): boolean
 	local button = show.view.button
@@ -1322,6 +1348,9 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 	writeValues(view, model, landingOf(cue, if reveal and not reduced then Motion.T.panelEnter * 0.5 else 0))
 	-- The card's own fade brings the action in, so its standby look is already in place.
 	view.button:rest()
+	if view.shop then
+		view.shop:rest()
+	end
 	local phases = MotionPlan.rewardTimeline(model.coins, model.bonus, model.xpEarned, reveal, fillBar, reduced)
 	show.phases = phases
 	local T = Motion.T

@@ -1,16 +1,21 @@
 --!strict
--- Native avatar customers in the 3D Order room (QA-002). Each waiting customer is a clone of
--- their look from the server's CustomerLooks folder (LooksFolder: the one the server stamped,
--- never a stale saved folder of the same name), which the server builds offstage. They walk
--- in from the left along a lane behind the counter, step up to a free spot, idle there and
--- walk out to the right once their order is taken. Only the root is anchored and moved; the
--- walk and idle animations drive the limbs, and the walk plays at the speed its planted foot
--- travels, so the feet keep pace with the floor. Labels are not drawn here: head() gives each figure's
--- projected head box so the station can place its name tag.
+-- Native avatar customers in the 3D Order room (QA-002). Each customer is a clone of their
+-- look from the server's CustomerLooks folder (LooksFolder: the one the server stamped, never
+-- a stale saved folder of the same name), which the server builds offstage. They walk in from
+-- the left along a lane behind the counter, step up to a free spot and idle there; once their
+-- order is taken they step back a pace in their own spot to wait for their pizza, and when it
+-- is served they step up again, react (react(): the head's nod, tilt or shake, a hop for an
+-- excellent grade, the face where the avatar's head can show one) and walk out to the right
+-- (Lawson 2026-12-02: "The customer should have a reaction on their face"). Only the root is
+-- anchored and moved; the walk and idle animations drive the limbs, and the walk plays at the
+-- speed its planted foot travels, so the feet keep pace with the floor. Labels are not drawn
+-- here: head() gives each figure's projected head box so the station can place its name tag
+-- and the reaction's bubble.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local LooksFolder = require(ReplicatedStorage.Shared.LooksFolder)
+local ServeReaction = require(script.Parent.ServeReaction)
 
 local OrderCrowd = {}
 
@@ -30,6 +35,10 @@ local FACE = 1
 -- walkers use behind the waiting customers, and the off-screen start and finish.
 local SPOTS = { 0.3, 0, -0.3 }
 local STAND = 1.2
+-- Where a customer waits for their pizza once their order is taken: one pace back from the
+-- stand line in their own spot, clear of the lane (a proposal: a waiting area of its own is
+-- the waiting-flow plan's, measured in Studio).
+local WAIT = 2.5
 local LANE = 3.9
 local ENTER_X = 18
 local EXIT_X = -22
@@ -41,6 +50,30 @@ local HEAD_REACH = 3
 local HEAD_PAD = 0.15
 -- A look that has not replicated by then is stood in for by any other look.
 local LOOK_WAIT = 5
+
+-- The reaction on faces that can move (dynamic heads' FaceControls), per mood: proposals to
+-- check in Studio. A property a head lacks is skipped.
+OrderCrowd.EXPRESSION = {
+	pleased = { LeftLipCornerPuller = 0.85, RightLipCornerPuller = 0.85, LeftCheekRaiser = 0.5, RightCheekRaiser = 0.5 },
+	neutral = { MouthLeft = 0.3, LeftBrowLowerer = 0.25, RightOuterBrowRaiser = 0.35 },
+	letDown = { LeftLipCornerDown = 0.7, RightLipCornerDown = 0.7, LeftInnerBrowRaiser = 0.6, RightInnerBrowRaiser = 0.6 },
+	grumpy = { LeftBrowLowerer = 0.8, RightBrowLowerer = 0.8, LeftLipCornerDown = 0.5, RightLipCornerDown = 0.5, LipPresser = 0.5 },
+} :: { [string]: { [string]: number } }
+-- Classic flat faces cannot move: a face texture per mood to wear while reacting, chosen in
+-- Studio; empty keeps the customer's own face (their mood shows in the bubble beside it).
+OrderCrowd.FACE_TEXTURES = { pleased = "", neutral = "", letDown = "", grumpy = "" } :: { [string]: string }
+-- How long the face takes to change.
+local FACE_IN = 0.15
+
+type Reacting = {
+	started: number,
+	mood: string,
+	gesture: string,
+	tl: ServeReaction.Timeline,
+	faceBase: { [string]: number },
+	faceSet: boolean,
+	rested: boolean,
+}
 
 type Figure = {
 	id: number,
@@ -59,6 +92,16 @@ type Figure = {
 	leaving: boolean,
 	headParts: { BasePart },
 	headTop: number,
+	-- Their order is taken: they wait a pace back in their spot.
+	ordered: boolean,
+	-- Their pizza is served: they wait for react() (or leave after servedWait).
+	servedAt: number?,
+	reacting: Reacting?,
+	neck: Motor6D?,
+	neckRest: CFrame?,
+	faceControls: Instance?,
+	faceDecal: Decal?,
+	hop: number,
 }
 
 -- A look is complete once the parts a figure needs have replicated: its root, its Humanoid
@@ -104,15 +147,18 @@ function OrderCrowd.new(room: any)
 	local function floor(x: number, z: number): Vector3
 		return Vector3.new(origin.X + x, origin.Y, origin.Z + z)
 	end
-	local standZ, laneZ = back + STAND, back + LANE
+	local standZ, laneZ, waitZ = back + STAND, back + LANE, back + WAIT
 
 	local figures: { [number]: Figure } = {}
 	-- Customers whose figure is not built yet. A build that fails keeps them here: the look
 	-- that failed is marked and the next tick tries another (never "missing until the next
 	-- sync").
-	local pending: { [number]: { look: string, since: number, instant: boolean } } = {}
+	local pending: { [number]: { look: string, since: number, instant: boolean, ordered: boolean } } = {}
 	local failed: { [Instance]: boolean } = {}
 	local spots: { [number]: number } = {}
+	-- The look each customer's figure was built from, kept after they leave: their face on the
+	-- order's receipt is the avatar the player saw.
+	local used: { [number]: Model } = {}
 	local clock = 0
 
 	local function build(id: number, model: Model): Figure
@@ -145,6 +191,7 @@ function OrderCrowd.new(room: any)
 			warn("[OrderCrowd] customer " .. id .. " stands without animation: " .. tostring(why))
 		end
 		local head = model:FindFirstChild("Head") :: BasePart
+		local neck = model:FindFirstChild("Neck", true)
 		local headParts = { head }
 		for _, a in model:GetChildren() do
 			local handle = if a:IsA("Accessory") then a:FindFirstChild("Handle") else nil
@@ -167,7 +214,19 @@ function OrderCrowd.new(room: any)
 			leaving = false,
 			headParts = headParts,
 			headTop = 0,
+			ordered = false,
+			servedAt = nil,
+			reacting = nil,
+			neck = if neck and neck:IsA("Motor6D") then neck else nil,
+			neckRest = if neck and neck:IsA("Motor6D") then neck.C0 else nil,
+			faceControls = head:FindFirstChildOfClass("FaceControls"),
+			faceDecal = nil,
+			hop = 0,
 		}
+		local decal = head:FindFirstChild("face")
+		if decal and decal:IsA("Decal") then
+			figure.faceDecal = decal
+		end
 		model.Parent = room.folder
 		return figure
 	end
@@ -185,16 +244,31 @@ function OrderCrowd.new(room: any)
 		return nil
 	end
 
-	-- Sends a figure to the leftmost free spot, along the lane behind the others.
+	-- Sends a figure to the leftmost free spot, along the lane behind the others: to the stand
+	-- line to order, or a pace back from it once their order is taken.
 	local function seat(f: Figure)
 		for i = 1, #SPOTS do
 			if spots[i] == nil then
 				spots[i] = f.id
 				f.spot = i
 				local x = size.X * SPOTS[i]
-				f.path = { floor(x, laneZ), floor(x, standZ) }
+				f.path = { floor(x, laneZ), floor(x, if f.ordered then waitZ else standZ) }
 				return
 			end
+		end
+	end
+
+	-- Walks a seated figure within its own spot to depth z: straight there once in its spot,
+	-- or along the lane to it first.
+	local function within(f: Figure, z: number)
+		if f.spot == nil then
+			return
+		end
+		local x = size.X * SPOTS[f.spot :: number]
+		if math.abs(f.pos.X - (origin.X + x)) > 0.05 then
+			f.path = { floor(x, laneZ), floor(x, z) }
+		else
+			f.path = { floor(x, z) }
 		end
 	end
 
@@ -204,28 +278,129 @@ function OrderCrowd.new(room: any)
 		f.path = { floor(x, laneZ), floor(EXIT_X, laneZ) }
 	end
 
+	-- The reaction's face: FaceControls eased toward the mood's values (by `weight`), or the
+	-- mood's face texture on a classic face when one has been chosen.
+	local function face(f: Figure, r: Reacting, weight: number)
+		local fc = f.faceControls
+		if fc then
+			for prop, value in OrderCrowd.EXPRESSION[r.mood] or {} do
+				local base = r.faceBase[prop]
+				if base == nil then
+					local ok, v = pcall(function()
+						return (fc :: any)[prop]
+					end)
+					base = if ok and type(v) == "number" then v else -1
+					r.faceBase[prop] = base
+				end
+				if base >= 0 then
+					pcall(function()
+						(fc :: any)[prop] = base + (value - base) * weight
+					end)
+				end
+			end
+		elseif f.faceDecal and not r.faceSet then
+			local texture = OrderCrowd.FACE_TEXTURES[r.mood]
+			if texture and texture ~= "" then
+				(f.faceDecal :: Decal).Texture = texture
+			end
+		end
+		r.faceSet = true
+	end
+
+	-- The reaction's motion at this tick: the face, the gesture on the neck, the hop; then the
+	-- customer leaves when the timeline says.
+	local function animate(f: Figure, r: Reacting)
+		local T = ServeReaction.T
+		local t = clock - r.started
+		local tl = r.tl
+		local faceAt = tl.gestureAt or 0
+		if t >= faceAt then
+			face(f, r, if tl.reduced then 1 else math.clamp((t - faceAt) / FACE_IN, 0, 1))
+		end
+		local neck, rest = f.neck, f.neckRest
+		if tl.gestureAt and neck and rest and not r.rested then
+			local g = t - tl.gestureAt
+			if g >= T.gesture then
+				neck.C0 = rest
+				r.rested = true
+			elseif g >= 0 then
+				local x, y, z = ServeReaction.gesture(r.gesture, g / T.gesture)
+				neck.C0 = rest * CFrame.Angles(x, y, z)
+			end
+		end
+		f.hop = 0
+		if tl.hopAt then
+			local h = t - tl.hopAt
+			if h >= 0 and h <= T.hop then
+				f.hop = ServeReaction.hop(h / T.hop) * T.hopHeight
+			end
+		end
+		if t >= tl.leaveAt and not f.leaving then
+			if neck and rest then
+				neck.C0 = rest
+			end
+			f.hop = 0
+			leave(f)
+		end
+	end
+
 	local crowd = {}
 
-	-- waiting: the customers waiting at the counter now; instant: new figures start at their
-	-- spot (customers already there when the room is built).
-	function crowd.sync(waiting: { any }, instant: boolean?)
-		local here = {}
-		for _, customer in waiting do
-			here[customer.id] = true
-			if not figures[customer.id] and not pending[customer.id] then
-				pending[customer.id] = { look = customer.look, since = clock, instant = instant == true }
+	-- customers: the shift's customers with their status; instant: new figures start where
+	-- their status puts them (customers already there when the room is built). "waiting"
+	-- stands at the counter, "ordered" waits a pace back, "served" waits for react(). A customer
+	-- first seen served (after a rebuild) gets no figure, so nothing is replayed.
+	function crowd.sync(customers: { any }, instant: boolean?)
+		local status: { [number]: string } = {}
+		for _, customer in customers do
+			local s = customer.status
+			status[customer.id] = s
+			if s == "waiting" or s == "ordered" then
+				local f = figures[customer.id]
+				local p = pending[customer.id]
+				if f then
+					if s == "ordered" and not f.ordered then
+						f.ordered = true
+						if not f.leaving then
+							within(f, waitZ)
+						end
+					end
+				elseif p then
+					p.ordered = s == "ordered"
+				else
+					pending[customer.id] = { look = customer.look, since = clock, instant = instant == true, ordered = s == "ordered" }
+				end
 			end
 		end
 		for id in pending do
-			if not here[id] then
+			local s = status[id]
+			if s ~= "waiting" and s ~= "ordered" then
 				pending[id] = nil
 			end
 		end
 		for id, f in figures do
-			if not here[id] and not f.leaving then
+			local s = status[id]
+			if s == "served" then
+				if f.servedAt == nil then
+					f.servedAt = clock
+				end
+			elseif s == nil and not f.leaving then
 				leave(f)
 			end
 		end
+	end
+
+	-- The served customer steps up to the counter and reacts (ServeReaction's beats from now:
+	-- face, gesture, hop), then leaves. False when they have no figure in a spot to react with.
+	function crowd.react(id: number, mood: string, gesture: string, tl: ServeReaction.Timeline): boolean
+		local f = figures[id]
+		if not f or f.leaving or f.spot == nil or f.reacting then
+			return false
+		end
+		f.servedAt = f.servedAt or clock
+		within(f, standZ)
+		f.reacting = { started = clock, mood = mood, gesture = gesture, tl = tl, faceBase = {}, faceSet = false, rested = false }
+		return true
 	end
 
 	function crowd.tick(dt: number)
@@ -252,6 +427,13 @@ function OrderCrowd.new(room: any)
 		for _, id in ids do
 			local p = pending[id]
 			local template = OrderCrowd.pick(looks, p.look, clock - p.since, failed)
+			-- A look still worn by a figure in the room (one leaving after their pizza) waits for
+			-- them to go, so no twins share the room.
+			for other, f in figures do
+				if template and other ~= id and used[other] == template then
+					template = nil
+				end
+			end
 			if not looks and not warned and clock - p.since > LOOK_WAIT then
 				warned = true
 				warn("[OrderCrowd] the server's CustomerLooks folder has not arrived; customers show once it does")
@@ -261,6 +443,8 @@ function OrderCrowd.new(room: any)
 				if f then
 					pending[id] = nil
 					figures[id] = f
+					used[id] = template
+					f.ordered = p.ordered
 					seat(f)
 					if p.instant and f.spot then
 						f.pos = f.path[#f.path]
@@ -274,6 +458,13 @@ function OrderCrowd.new(room: any)
 			end
 		end
 		for id, f in figures do
+			local r = f.reacting
+			if r then
+				animate(f, r)
+			elseif f.servedAt and not f.leaving and clock - f.servedAt > ServeReaction.T.servedWait then
+				-- Served with no reaction to play (the result was not shown): they just go.
+				leave(f)
+			end
 			local moving = false
 			local target = f.path[1]
 			if target then
@@ -315,7 +506,7 @@ function OrderCrowd.new(room: any)
 					f.idle:AdjustWeight(if moving then 0.001 else 1, 0.2)
 				end
 			end
-			local at = f.pos + Vector3.new(0, f.lift, 0)
+			local at = f.pos + Vector3.new(0, f.lift + f.hop, 0)
 			f.root.CFrame = CFrame.new(at) * CFrame.Angles(0, f.yaw, 0)
 		end
 	end
@@ -334,11 +525,16 @@ function OrderCrowd.new(room: any)
 	end
 
 	-- The projected box around a figure's head and its accessories, in station pixels:
-	-- x0, y0, x1, y1. Nil when the customer has no figure.
-	function crowd.head(id: number): (number?, number?, number?, number?)
+	-- x0, y0, x1, y1. Nil when the customer has no figure. atStand: where it will be once they
+	-- stand at the counter in their spot (the reaction's bubble is placed before they step up).
+	function crowd.head(id: number, atStand: boolean?): (number?, number?, number?, number?)
 		local f = figures[id]
 		if not f then
 			return nil
+		end
+		local shift = Vector3.zero
+		if atStand and f.spot then
+			shift = floor(size.X * SPOTS[f.spot :: number], standZ) - f.pos
 		end
 		local head = f.headParts[1]
 		local limit = head.Position.Y + head.Size.Y / 2 + HEAD_REACH
@@ -350,15 +546,30 @@ function OrderCrowd.new(room: any)
 				continue
 			end
 			for _, c in { Vector3.new(-1, -1, -1), Vector3.new(1, -1, -1), Vector3.new(-1, 1, -1), Vector3.new(1, 1, -1), Vector3.new(-1, -1, 1), Vector3.new(1, -1, 1), Vector3.new(-1, 1, 1), Vector3.new(1, 1, 1) } do
-				local w = cf:PointToWorldSpace(half * c)
+				local w = cf:PointToWorldSpace(half * c) + shift
 				local p = room.project(w)
 				top = math.max(top, w.Y)
 				x0, y0 = math.min(x0, p.X), math.min(y0, p.Y)
 				x1, y1 = math.max(x1, p.X), math.max(y1, p.Y)
 			end
 		end
-		local crown = room.project(Vector3.new(head.Position.X, top + HEAD_PAD, head.Position.Z))
+		local crown = room.project(Vector3.new(head.Position.X + shift.X, top + HEAD_PAD, head.Position.Z + shift.Z))
 		return x0, math.min(y0, crown.Y), x1, y1
+	end
+
+	-- The avatar a customer was shown as (their figure's look), or their own look while they
+	-- have not been shown; nil when neither is there.
+	function crowd.avatar(id: number, look: string?): Model?
+		local shown = used[id]
+		if shown and shown.Parent then
+			return shown
+		end
+		local looks = container()
+		local own = if looks and look then looks:FindFirstChild(look) else nil
+		if own and OrderCrowd.complete(own) then
+			return own :: Model
+		end
+		return nil
 	end
 
 	function crowd.destroy()

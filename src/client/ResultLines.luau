@@ -28,6 +28,8 @@ export type Model = {
 	bonus: string?,
 	-- Service (the wait) when it moves the coins only (split join); nil when it is a grade part.
 	service: number?,
+	-- The coins the order paid (the server's), for the receipt's count.
+	coins: number,
 }
 
 -- A held grade's note reads "<problem>: grade held to N" (or "Make held to N"). Astra r14:
@@ -84,11 +86,13 @@ function ResultLines.condense(notes: { string }, cheeseSay: string?): { string }
 	return out
 end
 
--- How long the card stays (Lawson 2026-12-01: "The ticket feedback fades out way too quickly. I
--- didn't even have time to read it"; Astra Reply 23: "Keep the result available until the
--- player dismisses it or deliberately advances to the next action"): no timer. A tap on the
--- card, a station switch or the next result closes it (Main's showResult). Proposal.
-ResultLines.STAYS_UNTIL_DISMISSED = true
+-- How long the card stays. Lawson 2026-12-01: "The ticket feedback fades out way too quickly. I
+-- didn't even have time to read it"; then 2026-12-02: the receipt plays and slides away "all
+-- within just a second or two". Both hold: the receipt plays on the Order room and files
+-- itself (ServeSequence), and "View receipt" brings it back to read, still, until the player
+-- closes it (a tap, a station switch or the next serve). Proposal.
+ResultLines.STAYS_UNTIL_DISMISSED = false
+ResultLines.REOPENS = true
 
 -- cheeseSay: the cheese group's line for this pizza (see CHEESE_GROUP), or nil.
 function ResultLines.model(result: any, label: string, cheeseSay: string?): Model
@@ -175,6 +179,7 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 		notes = notes,
 		bonus = if r.bonus and r.bonus > 0 then r.bonusLine else nil,
 		service = if split then r.wait.score else nil,
+		coins = r.tip,
 	}
 end
 

@@ -21,6 +21,9 @@ local Remote = require(script.Parent.Remote)
 local Motion = require(script.Parent.Motion)
 local ResultLines = require(script.Parent.ResultLines)
 local ResultReceipt = require(script.Parent.ResultReceipt)
+local ServeReaction = require(script.Parent.ServeReaction)
+local ServeSequence = require(script.Parent.ServeSequence)
+local Sounds = require(script.Parent.Sounds)
 local StationLayout = require(script.Parent.StationLayout)
 local SummaryCard = require(script.Parent.SummaryCard)
 local SummaryLines = require(script.Parent.SummaryLines)
@@ -153,6 +156,19 @@ local ctx: any = {
 	summarySnap = nil :: any,
 	-- The result card that has the rail's ticket area to itself while it shows (showResult).
 	resultCover = nil :: Instance?,
+	-- How the receipt on screen was opened: "played" after a serve, "reopened" from View
+	-- receipt (a reopened one is never replaced by a newly served one).
+	resultMode = nil :: string?,
+	-- The newest served order of this shift: View receipt reopens its receipt.
+	lastServed = nil :: number?,
+	-- Serves sent and not answered yet: the shift summary waits for their receipts.
+	serving = 0,
+	-- When the game last took the player back to Order by itself (after a serve).
+	autoReturnAt = -math.huge,
+	-- The coin shop's entry, set by the shop once it exists: the shift summary then offers
+	-- Shop beside Next Day. Nil until then, so the summary never shows a Shop that leads
+	-- nowhere (no dead buttons).
+	openShop = nil :: (() -> ())?,
 }
 
 function ctx.send(action: string, args: any, done: any)
@@ -160,7 +176,26 @@ function ctx.send(action: string, args: any, done: any)
 	if lesson then
 		ctx.learned[lesson] = true
 	end
+	if action == "serve" then
+		-- The reply's snapshot can end the shift before the receipt is built, so the summary
+		-- waits for every serve in flight (refreshSummary); the receipt holds it from then on.
+		ctx.serving += 1
+		local inner = done
+		done = function(ok: boolean, reason: string?)
+			if inner then
+				inner(ok, reason)
+			end
+			ctx.serving -= 1
+			ctx.refresh()
+		end
+	end
 	Remote.send(action, args, done)
+end
+
+-- True just after the game brought the player back to Order by itself: Serve and Take order sit
+-- in the same place on the rail, so a press this soon was meant for Serve.
+function ctx.justReturned(): boolean
+	return os.clock() - ctx.autoReturnAt < ServeSequence.T.takeGuard
 end
 
 function ctx.connect(signal: RBXScriptSignal, fn: (...any) -> ())
@@ -669,6 +704,22 @@ local function buildLayout()
 		stations[name] = Stations[name].new(ctx, holder)
 		stations[name].holder = holder
 	end
+	-- View receipt (Order only): brings back the newest served order's receipt, still, to read
+	-- until it is closed. Bottom left over the counter front: clear of the customers' heads and
+	-- tags, the rail and the hint strip. Shown only while there is one to open.
+	local viewH = if compact then 48 else math.clamp(math.round(stationH * 0.075), 52, 68)
+	local viewReceipt = Widgets.button("View receipt", function()
+		if ctx.lastServed then
+			ctx.showResult(ctx.lastServed, true)
+		end
+	end, "secondary")
+	viewReceipt.frame.Name = "ViewReceipt"
+	viewReceipt.frame.AnchorPoint = Vector2.new(0, 1)
+	viewReceipt.frame.Position = UDim2.new(0, 8, 1, -8)
+	viewReceipt.frame.Size = UDim2.fromOffset(math.round(viewH * 3.3), viewH)
+	viewReceipt.frame.Visible = false
+	viewReceipt.frame.ZIndex = 6
+	viewReceipt.frame.Parent = stations.Order.holder
 
 	-- Navigation: Astra's continuous ivory bar, one coral pill that slides to the selected
 	-- tab, an icon and live label per tab and a single count badge.
@@ -866,6 +917,7 @@ local function buildLayout()
 		banner = banner,
 		bannerText = bannerText,
 		toastHolder = toastHolder,
+		viewReceipt = viewReceipt,
 		-- Where the nav band starts (the receipt stops just above it).
 		navTop = size.Y - navH,
 		summary = summary,
@@ -1067,11 +1119,27 @@ local function refreshBadges(snap: any)
 	end
 end
 
+-- View receipt shows while the newest served order's receipt is filed (not on screen).
+local function refreshViewReceipt(snap: any)
+	local b = ui.viewReceipt
+	local customer = if ctx.lastServed then ctx.customer(snap, ctx.lastServed) else nil
+	local open = ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil
+	-- Not while a serve is in flight either: its receipt is about to play.
+	local show = customer ~= nil and customer.result ~= nil and not open and not snap.finished and ctx.serving == 0
+	if show ~= b.frame.Visible then
+		b.frame.Visible = show
+		-- It arrives as the receipt leaves: one small pop, so the eye follows it there.
+		if show and not Motion.reduced() then
+			Motion.pop(b.press, 0.86, 1.05, 0.24)
+		end
+	end
+end
+
 local function refreshSummary(snap: any)
 	local summary = ui.summary
 	-- The last order's result stays in front until it is closed, then the summary shows
 	-- (Astra Reply 23); closing it refreshes, which lands here again.
-	local waiting = snap.finished == true and ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil
+	local waiting = snap.finished == true and (ctx.serving > 0 or (ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil))
 	summary.Visible = snap.finished == true and not waiting
 	ui.hudScrim.Visible = snap.finished == true and not waiting
 	if waiting then
@@ -1157,21 +1225,48 @@ local function refreshSummary(snap: any)
 		if ctx.summaryShow and SummaryCard.playing(ctx.summaryShow) then
 			SummaryCard.finish(ctx.summaryShow)
 		end
-	end)
+	end, if ctx.openShop
+		then function()
+			-- Shop (Astra's hand-off r24): settles the reveal and opens the shop once, with the
+			-- payout recorded; the summary stays behind it with settled totals.
+			if ctx.summaryShow then
+				SummaryCard.finish(ctx.summaryShow)
+			end
+			if SummaryLines.settled(ctx.summarySnap) and ctx.openShop then
+				ctx.openShop()
+			end
+		end
+		else nil)
 	ctx.summaryShape = shape
 	ctx.summaryShow = SummaryCard.show(view, model, cue)
 end
 
-function ctx.showResult(ticketId: number)
+function ctx.showResult(ticketId: number, reopen: boolean?)
 	local snap = ctx.snapshot
 	local customer = snap and ctx.customer(snap, ticketId)
 	if not ui or not customer or not customer.result then
 		return
 	end
-	-- Wording from ResultLines (offline-checked); the layout below draws it. Pay (coins, and
-	-- Service where it moves the coins only) is its own row apart from the grade's parts. The
-	-- cheese line follows what the served pizza shows (CheeseAdvice, Astra 2026-12-01): the
-	-- bare-spot line only for a visible miss.
+	if not reopen then
+		ctx.lastServed = ticketId
+		-- A receipt the player opened to read stays put; this one waits under View receipt.
+		if ctx.resultMode == "reopened" and ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil then
+			ctx.refresh()
+			return
+		end
+		-- Lawson 2026-12-02: "Once you serve a pizza, it should take you back to the main
+		-- lobby." The receipt plays over the Order room. Only from Cut, where Serve is: a player
+		-- who moved on while the reply was on its way (to Make for the next pizza, say) stays
+		-- where they went, so the return never drops a tool from their hand; the receipt then
+		-- plays there without the room's reaction.
+		if ctx.station == "Cut" then
+			ctx.autoReturnAt = os.clock()
+			ctx.switchTo("Order")
+		end
+	end
+	-- Wording from ResultLines (offline-checked); the layout below draws it. The cheese line
+	-- follows what the served pizza shows (CheeseAdvice, Astra 2026-12-01): the bare-spot line
+	-- only for a visible miss.
 	local cheeseSay = nil
 	for _, p in snap.pizzas do
 		if p.ticketId == ticketId and p.make and p.make.cheese then
@@ -1191,19 +1286,23 @@ function ctx.showResult(ticketId: number)
 			served = p
 		end
 	end
-	-- Astra Reply 23's receipt once its panel is uploaded (ResultReceipt); until then, and
-	-- where the screen is too small for it, the plain card below.
+	-- The receipt (ResultReceipt) once its panel is uploaded; until then, and where the screen
+	-- is too small for it, the plain card below.
 	local holderPos = ui.toastHolder.AbsolutePosition - ui.root.AbsolutePosition
 	local receiptSize = if Art.has(ResultReceipt.ART)
 		then ResultReceipt.fit(ui.root.AbsoluteSize.X - 34, ui.navTop + 6 - holderPos.Y, compact)
 		else nil
 	local toast: any
 	local coin: any
+	local receipt: ResultReceipt.Built? = nil
 	if receiptSize then
-		local built = ResultReceipt.build(ui.toastHolder, receiptSize, model, customer.look, if served
+		-- The face is the avatar the room showed for this customer (or their look's own).
+		local order = ui.stations.Order
+		local avatar = if order.avatarOf then order.avatarOf(customer) else nil
+		receipt = ResultReceipt.build(ui.toastHolder, receiptSize, model, customer.look, if served
 			then function(slot: Instance, side: number)
 				-- Its own group, as on the plain card, so the fade covers the layers as one.
-				local margin = 4
+				local margin = 2
 				local group = Ui.new("CanvasGroup", {
 					Name = "ThumbnailGroup",
 					BackgroundTransparency = 1,
@@ -1221,7 +1320,8 @@ function ctx.showResult(ticketId: number)
 				local seconds = served.bakeSeconds or 0
 				pic:set(served, Widgets.doneness(seconds), ctx.ovenStatus(customer.order.bake, seconds).burnt)
 			end
-			else nil)
+			else nil, avatar)
+		local built = receipt :: ResultReceipt.Built
 		toast = built.frame
 		coin = built.coin
 		-- Inset from the screen's right edge as in Astra's reference; it reaches in over the
@@ -1409,15 +1509,38 @@ function ctx.showResult(ticketId: number)
 		content:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 		fit()
 	end
-	-- A per-order gain is a modest accent (motion brief 1a): the card settles in with one
-	-- small overshoot, then the coin lands; it fades out where it rests. Reduced motion: no
-	-- movement.
 	ctx.resultCard = toast
+	ctx.resultMode = if reopen then "reopened" else "played"
 	local T = Motion.T
-	local fader = Motion.fader(toast)
+	local reduced = Motion.reduced()
+	local fader = if receipt then nil else Motion.fader(toast)
+	-- Lawson 2026-12-02: "The customer should have a reaction on their face, with the dialogue
+	-- that pops up over their head with their reaction". A fresh serve: the customer reacts in
+	-- the room first; the receipt follows shortly, or once the line has been read where the
+	-- receipt would cover it (ServeReaction's lead). A reopened receipt replays nothing, and
+	-- nor does a serve whose player is elsewhere: the customer leaves after a moment
+	-- (OrderCrowd's servedWait) and the receipt plays at once.
+	local lead = 0
+	if not reopen and ctx.station == "Order" then
+		local order = ui.stations.Order
+		if order.react then
+			local rect: Rect
+			if receipt and receiptSize then
+				local right = ui.root.AbsolutePosition.X + ui.root.AbsoluteSize.X - 17
+				local top = ui.toastHolder.AbsolutePosition.Y
+				rect = Rect.new(right - receiptSize.X, top, right, top + receiptSize.Y)
+			else
+				rect = Rect.new(toast.AbsolutePosition, toast.AbsolutePosition + toast.AbsoluteSize)
+			end
+			local reaction = ServeReaction.pick(customer.result, model, customer.cast, customer.id)
+			lead = order.react(customer, reaction, rect, reduced)
+		end
+	end
+	-- Until its entry the card is not there to tap, cover the tickets or be filed.
+	local entered = lead <= 0
 	-- The card takes the ticket area once it has faded in (so the rail never shows bare
-	-- behind a half-faded card) and gives it back as its exit fade starts, so the ticket shows
-	-- through the fading card instead of popping in after it.
+	-- behind a half-faded card) and gives it back as its exit starts, so the ticket shows
+	-- through the leaving card instead of popping in after it.
 	local function cover(on: boolean)
 		if on then
 			ctx.resultCover = toast
@@ -1426,46 +1549,24 @@ function ctx.showResult(ticketId: number)
 		end
 		ctx.refresh()
 	end
-	if Motion.reduced() or wasCovered then
+	if wasCovered or reopen or (reduced and lead <= 0) then
 		cover(true)
 	else
-		Motion.after(Motion.keyOf(toast, "cover"), T.cardEnter * 0.6, function()
+		Motion.after(Motion.keyOf(toast, "cover"), lead + (if reduced then 0 else T.cardEnter * 0.6), function()
 			if toast.Parent then
 				cover(true)
 			end
 		end)
 	end
-	-- The receipt (Astra Reply 23): fades in while it moves up 6 px over 0.16 s, clears in
-	-- 0.12 s; reduced motion keeps the fade only. Proposals.
-	local receiptIn, receiptOut = 0.16, 0.12
-	if receiptSize and Motion.reduced() then
-		fader:hide()
-		fader:show(receiptIn)
-	end
-	if not Motion.reduced() then
-		if receiptSize then
-			Motion.settle(toast, 6, receiptIn)
-			fader:hide()
-			fader:show(receiptIn)
-		else
-			local cardScale = Motion.scale(toast)
-			Motion.pop(cardScale, T.cardFrom, T.cardPeak, T.cardEnter)
-			Motion.settle(toast, T.cardRise, T.cardEnter)
-			fader:hide()
-			fader:show(T.cardEnter * 0.6)
-		end
-		local coinScale = Motion.scale(coin)
-		coinScale.Scale = T.payFrom
-		Motion.after(Motion.keyOf(coin, "land"), T.payDelay, function()
-			if toast.Parent then
-				Motion.pop(coinScale, T.payFrom, T.payPeak, T.payPop)
-				Motion.hook("impact", "order")
-			end
+	if not entered then
+		Motion.after(Motion.keyOf(toast, "entered"), lead, function()
+			entered = true
 		end)
 	end
-	-- The card stays until the player is done with it (ResultLines.STAYS_UNTIL_DISMISSED): a
-	-- tap on it, a station switch (ctx.switchTo) or the next order's result closes it. The
-	-- shift summary waits behind the last one until it is closed (refreshSummary).
+	-- Played after a serve, it files itself once it has held (ServeSequence: proposals); a
+	-- reopened one stays until the player closes it. A tap on it, a station switch or the next
+	-- serve closes either.
+	local tl = ServeSequence.timeline(#ServeSequence.rows(model), model.coins, reduced, lead)
 	local leaving = false
 	local function leave()
 		if leaving or not toast.Parent then
@@ -1474,17 +1575,76 @@ function ctx.showResult(ticketId: number)
 		leaving = true
 		if ctx.resultCard == toast then
 			ctx.resultCard = nil
+			ctx.resultMode = nil
 		end
 		cover(false)
-		if Motion.reduced() and not receiptSize then
+		if not entered then
+			-- Closed before it came in (a station switch during the reaction): it just goes.
 			toast:Destroy()
 			return
 		end
-		fader:out(if receiptSize then receiptOut else T.cardExit, function()
+		if receipt then
+			receipt:leave()
+			return
+		end
+		if Motion.reduced() then
+			toast:Destroy()
+			return
+		end
+		(fader :: Motion.Fader):out(T.cardExit, function()
 			if toast.Parent then
 				toast:Destroy()
 			end
 		end)
+	end
+	if receipt then
+		if reopen then
+			-- Still, at its final values; it fades in while it settles up a few px.
+			receipt:settle()
+			local f = Motion.fader(toast)
+			f:hide()
+			f:show(ServeSequence.T.reducedFade + 0.04)
+			if not Motion.reduced() then
+				Motion.settle(toast, 6, ServeSequence.T.reducedFade + 0.04)
+			end
+		else
+			receipt:play(tl)
+		end
+	else
+		-- The plain card: settles in with one small overshoot, then the coin lands.
+		local f = fader :: Motion.Fader
+		local function enter()
+			if reduced then
+				f:rest()
+				return
+			end
+			local cardScale = Motion.scale(toast)
+			Motion.pop(cardScale, T.cardFrom, T.cardPeak, T.cardEnter)
+			Motion.settle(toast, T.cardRise, T.cardEnter)
+			f:hide()
+			f:show(T.cardEnter * 0.6)
+			local coinScale = Motion.scale(coin)
+			coinScale.Scale = T.payFrom
+			Motion.after(Motion.keyOf(coin, "land"), T.payDelay, function()
+				if toast.Parent then
+					Motion.pop(coinScale, T.payFrom, T.payPeak, T.payPop)
+					Motion.hook("clink", 1, 1)
+				end
+			end)
+		end
+		if lead > 0 then
+			f:hide()
+			Motion.after(Motion.keyOf(toast, "lead"), lead, function()
+				if toast.Parent then
+					enter()
+				end
+			end)
+		else
+			enter()
+		end
+	end
+	if not reopen then
+		Motion.after(Motion.keyOf(toast, "file"), tl.exit, leave)
 	end
 	local dismiss = Ui.new("TextButton", {
 		Name = "Dismiss",
@@ -1492,10 +1652,16 @@ function ctx.showResult(ticketId: number)
 		Text = "",
 		AutoButtonColor = false,
 		Size = UDim2.fromScale(1, 1),
-		ZIndex = 12,
+		ZIndex = 20,
 		Parent = toast,
 	})
 	dismiss.Activated:Connect(leave)
+	if not entered then
+		dismiss.Visible = false
+		Motion.after(Motion.keyOf(dismiss, "entered"), lead, function()
+			dismiss.Visible = true
+		end)
+	end
 	ctx.closeResult = leave
 end
 
@@ -1557,6 +1723,7 @@ function ctx.refresh()
 		ui.bannerText.Text = if ctx.compact then "Can't save" else "Progress can't save right now"
 	end
 	showDiagnostic(if profile and profile.status ~= "ok" then profile.message else nil)
+	refreshViewReceipt(snap)
 	refreshSummary(snap)
 end
 
@@ -1570,6 +1737,8 @@ Remote.onSnapshot = function(snap: any)
 		ctx.optimistic = {}
 		ctx.pending = {}
 		ctx.selectedTicket = nil
+		ctx.lastServed = nil
+		ctx.resultMode = nil
 		if ui then
 			buildLayout()
 			return
@@ -1672,6 +1841,9 @@ GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(function()
 		buildLayout()
 	end
 end)
+
+-- The serve payoff's sound slots (silent until a sound is chosen in Studio).
+Sounds.install()
 
 task.wait()
 checkLandscape()
