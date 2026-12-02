@@ -889,8 +889,11 @@ function Scoring.cut(slices: number, lines: { Cut }, S: PrepGeometry.Mat2?): Gra
 	}
 end
 
-function Scoring.patienceFraction(arrivedAt: number, now: number): number
-	return clamp01(1 - (now - arrivedAt) / Config.Patience.seconds)
+-- seconds: this guest's patience (the customer's `patience`, with the bench and perks);
+-- Config.Patience.seconds when not given.
+function Scoring.patienceFraction(arrivedAt: number, now: number, seconds: number?): number
+	local total = if type(seconds) == "number" and seconds > 0 then seconds else Config.Patience.seconds
+	return clamp01(1 - (now - arrivedAt) / total)
 end
 
 function Scoring.patienceBand(fraction: number): string

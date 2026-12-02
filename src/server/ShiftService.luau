@@ -11,6 +11,7 @@ local Config = require(Shared.Config)
 local MakeCheese = require(Shared.MakeCheese)
 local MakeDough = require(Shared.MakeDough)
 local MakeSauce = require(Shared.MakeSauce)
+local Progression = require(Shared.Progression)
 local Recipes = require(Shared.Recipes)
 local Scoring = require(Shared.Scoring)
 local CutStroke = require(Shared.CutStroke)
@@ -30,6 +31,8 @@ type Customer = {
 	label: string,
 	order: Order,
 	arrivedAt: number,
+	-- Seconds of patience from arrival (Config.Patience.seconds plus the bench and perks).
+	patience: number,
 	status: string, -- "waiting" | "ordered" | "served"
 	pizzaId: number?,
 	result: any?,
@@ -58,6 +61,10 @@ type Shift = {
 	ingredients: { string },
 	-- Customers this shift serves, fixed when it starts.
 	customerCount: number,
+	-- What the pizzeria's upgrades and perks do this shift (Progression.effects), fixed when
+	-- it starts: extra coins per pizza served and seconds of patience per guest.
+	effects: Progression.Effects,
+	patience: number,
 	startedAt: number,
 	nextArrival: number,
 	nextId: number,
@@ -99,6 +106,8 @@ type Session = {
 	version: number,
 	-- Set once the player is leaving (or the server closing): no more intents are accepted.
 	leaving: boolean?,
+	-- A purchase or perk choice is being saved (one at a time; the next shift waits for it).
+	writing: boolean?,
 	-- Studio test hook (TestStore.forceTip): each served order's coins are forced to this, so
 	-- the tutorial bonus can be seen firing. Ignored on a shift bound to the production store.
 	devForcedTip: number?,
@@ -131,12 +140,19 @@ local function isTutorial(player: Player): boolean
 	return profile ~= nil and profile.data.shiftsCompleted == 0
 end
 
--- One customer on a save's first shift (the tutorial), the full count after it.
-local function customerCountFor(player: Player): number
+-- The pizzeria's upgrades and perks on this player's save.
+local function business(player: Player): Progression.Business?
+	local profile = SaveService.profiles[player]
+	return if profile then profile.data.pizzeria else nil
+end
+
+-- One customer on a save's first shift (the tutorial), the full count after it, plus the
+-- awning and Lunch rush; never more than Config.Shift.arrivals has times for.
+local function customerCountFor(player: Player, effects: Progression.Effects): number
 	if isTutorial(player) then
 		return Config.Shift.tutorialCustomers
 	end
-	return Config.Shift.customerCount
+	return math.min(Config.Shift.customerCount + effects.guests, #Config.Shift.arrivals)
 end
 
 -- Coins that top the tutorial's first completed order up to the guarantee.
@@ -149,11 +165,14 @@ function ShiftService.newShift(player: Player): Shift
 	SaveService.adoptRecovered(player)
 	local menu = menuFor(player)
 	local profile = SaveService.profiles[player]
+	local effects = Progression.effects(business(player))
 	return {
 		id = HttpService:GenerateGUID(false),
 		menu = menu,
 		ingredients = Recipes.ingredientsFor(menu),
-		customerCount = customerCountFor(player),
+		customerCount = customerCountFor(player, effects),
+		effects = effects,
+		patience = Config.Patience.seconds + effects.patience,
 		startedAt = now(),
 		nextArrival = 1,
 		nextId = 1,
@@ -255,6 +274,7 @@ function ShiftService.tick(session: Session): boolean
 			label = look.name,
 			order = order,
 			arrivedAt = math.max(shift.startedAt + Config.Shift.arrivals[i], t - 1),
+			patience = shift.patience,
 			status = "waiting",
 		})
 		shift.nextId += 1
@@ -746,7 +766,7 @@ function Actions.serve(shift: Shift, args: any, session: Session): (boolean, str
 	end
 	local order = customer.order
 	local recipe = Recipes.ById[order.recipe]
-	local wait = Scoring.wait(Scoring.patienceFraction(customer.arrivedAt, now()))
+	local wait = Scoring.wait(Scoring.patienceFraction(customer.arrivedAt, now(), customer.patience))
 	local make = Scoring.make(recipe, pizza.make, pizza.toppings)
 	local bake = Scoring.bake(order.bake, pizza.bakeSeconds :: number)
 	-- Graded on the stored (shown) paths, assisted or not (CutStroke.pizzaGrade).
@@ -798,7 +818,12 @@ function Actions.serve(shift: Shift, args: any, session: Session): (boolean, str
 		tip = tip,
 		tutorialBonus = tutorialBonus,
 	}
-	shift.tips += tip
+	-- The tip jar and Bigger tips: certain coins on every pizza served, on top of the order's
+	-- own coins and kept apart from them (the grade and its pay are unchanged).
+	local effects = shift.effects or Progression.effects(nil)
+	customer.result.jarCoins = effects.jarCoins
+	customer.result.perkCoins = effects.perkCoins
+	shift.tips += tip + effects.extraCoins
 	shift.xp += order_.xp
 	finishIfDone(session)
 	return true, nil
@@ -814,9 +839,94 @@ function Actions.newShift(shift: Shift, _args: any, session: Session): (boolean,
 		return false, "progress still saving"
 	elseif shift.settlement ~= "saved" and shift.settlement ~= "session" then
 		return false, "progress not saved yet"
+	elseif session.writing then
+		return false, "progress still saving"
+	end
+	-- A level reached asks for its perk before the next shift (the level-up card).
+	local profile = SaveService.profiles[session.player]
+	if profile and Progression.pendingPerkLevel(profile.data.pizzeria, Progression.levelAt(profile.data.xp)) then
+		return false, "choose a perk first"
 	end
 	session.shift = ShiftService.newShift(session.player)
 	return true, nil
+end
+
+-- Purchases and perk choices happen between shifts: once the finished shift's coins and XP
+-- are in the save, so the shop spends what the player sees and a level-up is the save's own.
+local function betweenShifts(shift: Shift, session: Session): string?
+	if not shift.finished then
+		return "shift still running"
+	elseif shift.settlement ~= "saved" and shift.settlement ~= "session" then
+		return "progress not saved yet"
+	elseif session.writing then
+		return "progress still saving"
+	end
+	return nil
+end
+
+-- One save change at a time. Sets the session's save message from a failure.
+local function saveChange(session: Session, change: (SaveService.Data) -> string): (boolean, string?)
+	session.writing = true
+	local ok, outcome = pcall(SaveService.change, session.player, change)
+	session.writing = false
+	if not ok then
+		return false, tostring(outcome)
+	end
+	if outcome.state == "saved" or outcome.state == "session" then
+		return true, nil
+	end
+	return false, outcome.message or outcome.state
+end
+
+-- Buys one of the coin shop's upgrades (Progression.Upgrades) with the save's coins.
+function Actions.buyUpgrade(shift: Shift, args: any, session: Session): (boolean, string?)
+	local refusal = betweenShifts(shift, session)
+	if refusal then
+		return false, refusal
+	end
+	local upgrade = type(args.id) == "string" and Progression.UpgradeById[args.id] or nil
+	if not upgrade then
+		return false, "unknown upgrade"
+	end
+	return saveChange(session, function(data)
+		if Progression.owns(data.pizzeria, upgrade.id) then
+			return "unchanged"
+		elseif data.tips < upgrade.price then
+			return "not enough coins"
+		end
+		data.tips -= upgrade.price
+		table.insert(data.pizzeria.upgrades, upgrade.id)
+		return "changed"
+	end)
+end
+
+-- Chooses the perk for a level reached (args.level, the level the card was shown for, so a
+-- repeated press never takes a second level's choice).
+function Actions.choosePerk(shift: Shift, args: any, session: Session): (boolean, string?)
+	local refusal = betweenShifts(shift, session)
+	if refusal then
+		return false, refusal
+	end
+	local perk = type(args.id) == "string" and Progression.PerkById[args.id] or nil
+	if not perk then
+		return false, "unknown perk"
+	elseif not isId(args.level) then
+		return false, "bad level"
+	end
+	return saveChange(session, function(data)
+		for _, p in data.pizzeria.perks do
+			if p.level == args.level then
+				return "unchanged"
+			end
+		end
+		if Progression.pendingPerkLevel(data.pizzeria, Progression.levelAt(data.xp)) ~= args.level then
+			return "no perk choice for that level"
+		elseif not table.find(Progression.perkOffer(data.pizzeria), perk.id) then
+			return "perk not offered"
+		end
+		table.insert(data.pizzeria.perks, { level = args.level, id = perk.id })
+		return "changed"
+	end)
 end
 
 -- Commits a finished shift's receipt again after a failed save.
@@ -863,6 +973,9 @@ local function takeToken(session: Session): boolean
 	return true
 end
 
+-- The actions a finished shift still takes.
+local BETWEEN_SHIFTS = { newShift = true, retrySave = true, buyUpgrade = true, choosePerk = true }
+
 -- Entry point for every client intent. seq must strictly increase per session, which
 -- rejects replayed or duplicated requests.
 function ShiftService.handle(player: Player, seq: any, action: any, args: any): (boolean, string?)
@@ -893,7 +1006,7 @@ function ShiftService.handle(player: Player, seq: any, action: any, args: any): 
 	if type(args) ~= "table" then
 		return reject("bad arguments")
 	end
-	if session.shift.finished and action ~= "newShift" and action ~= "retrySave" then
+	if session.shift.finished and not BETWEEN_SHIFTS[action] then
 		return reject("shift is over")
 	end
 	local ok, reason = Actions[action](session.shift, args, session)
@@ -902,6 +1015,32 @@ function ShiftService.handle(player: Player, seq: any, action: any, args: any): 
 		return reject(reason or "rejected")
 	end
 	return true, nil
+end
+
+-- The progress part of the snapshot: level and its XP span, upgrades owned, perk counts, the
+-- perk choice owed (its level, that level's unlock and the perks offered) and whether a change
+-- is still saving.
+function ShiftService.progress(data: SaveService.Data, session: Session?): any
+	local b = data.pizzeria
+	local level = Progression.levelAt(data.xp)
+	local owned = {}
+	for _, u in Progression.Upgrades do
+		owned[u.id] = Progression.owns(b, u.id)
+	end
+	local perks = {}
+	for _, p in Progression.Perks do
+		perks[p.id] = Progression.perkCount(b, p.id)
+	end
+	local pending = Progression.pendingPerkLevel(b, level)
+	return {
+		level = level,
+		levelStart = Progression.levelStart(level),
+		nextLevelAt = Progression.levelStart(level + 1),
+		upgrades = owned,
+		perks = perks,
+		perkChoice = if pending then { level = pending, offer = Progression.perkOffer(b) } else nil,
+		writing = session ~= nil and session.writing == true,
+	}
 end
 
 -- seen: the newest snapshot version the client has applied, sent with each action. With it,
@@ -963,6 +1102,9 @@ function ShiftService.snapshot(player: Player, seen: number?): any
 				shiftsCompleted = profile.data.shiftsCompleted,
 			}
 			else nil,
+		-- The pizzeria's progress (Progression): what the coin shop and the level-up card show.
+		-- The client never decides any of it.
+		progress = if profile then ShiftService.progress(profile.data, session) else nil,
 	}
 end
 

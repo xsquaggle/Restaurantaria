@@ -59,6 +59,9 @@ Recipes.List = {
 		{ ingredient = "pepperoni", count = 6, region = "whole" },
 		{ ingredient = "basil", count = 4, region = "whole" },
 	} },
+	-- Basil alone on sauce and cheese, given the moment basil unlocks (Lawson, 1 Dec). Five
+	-- leaves is a proposal.
+	{ id = "margherita", name = "Margherita", toppings = { { ingredient = "basil", count = 5, region = "whole" } } },
 } :: { Recipe }
 
 Recipes.ById = {} :: { [string]: Recipe }
@@ -125,11 +128,29 @@ function Recipes.ingredientsFor(recipeIds: { string }): { string }
 end
 
 -- The i-th order of a shift whose menu is `menu` (recipe ids). The order keeps its doneness
--- and slices from ShiftOrders, and its recipe while that is on the menu; otherwise the menu's
--- recipes take turns.
+-- and slices from ShiftOrders, and its recipe while that is on the menu. A recipe that is not
+-- on the menu is replaced by the newest menu recipe this shift has not asked for yet (the menu
+-- is in Recipes.List order, so the newest unlocks are last), so a fresh unlock shows up in the
+-- very next shift; once every menu recipe has been asked for, the menu's recipes take turns.
 function Recipes.menuOrder(menu: { string }, i: number): { recipe: string, bake: string, slices: number }
+	local used: { [string]: boolean } = {}
+	local recipe = menu[1]
+	for j = 1, i do
+		local def = Recipes.ShiftOrders[((j - 1) % #Recipes.ShiftOrders) + 1]
+		if table.find(menu, def.recipe) then
+			recipe = def.recipe
+		else
+			recipe = menu[((j - 1) % #menu) + 1]
+			for k = #menu, 1, -1 do
+				if not used[menu[k]] then
+					recipe = menu[k]
+					break
+				end
+			end
+		end
+		used[recipe] = true
+	end
 	local def = Recipes.ShiftOrders[((i - 1) % #Recipes.ShiftOrders) + 1]
-	local recipe = if table.find(menu, def.recipe) then def.recipe else menu[((i - 1) % #menu) + 1]
 	return { recipe = recipe, bake = def.bake, slices = def.slices }
 end
 

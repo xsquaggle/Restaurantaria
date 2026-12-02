@@ -15,8 +15,10 @@ local Art = require(Shared.Art)
 local Assets = require(Shared.Assets)
 local Config = require(Shared.Config)
 local MakeCheese = require(Shared.MakeCheese)
+local Progression = require(Shared.Progression)
 local Scoring = require(Shared.Scoring)
 local CheeseAdvice = require(script.Parent.CheeseAdvice)
+local LevelUpCard = require(script.Parent.LevelUpCard)
 local Remote = require(script.Parent.Remote)
 local Motion = require(script.Parent.Motion)
 local ResultLines = require(script.Parent.ResultLines)
@@ -169,6 +171,8 @@ local ctx: any = {
 	-- Shop beside Next Day. Nil until then, so the summary never shows a Shop that leads
 	-- nowhere (no dead buttons).
 	openShop = nil :: (() -> ())?,
+	-- The level-up card on screen (LevelUpCard), if any.
+	levelCard = nil :: any,
 }
 
 function ctx.send(action: string, args: any, done: any)
@@ -1168,10 +1172,10 @@ local function refreshSummary(snap: any)
 	-- while the save runs); the save's acceptance locks it in once without replaying it; a
 	-- resize, correction or late notification shows the final state at once. The save line's
 	-- landing ("Saved!") plays once too, timed on the motion clock.
-	local cue = SummaryLines.presentation(ctx.presented, snap, Config.Rewards.xpPerRank, Motion.now())
+	local cue = SummaryLines.presentation(ctx.presented, snap, Progression.curve, Motion.now())
 	-- Values from SummaryLines, layout from SummaryCard (V25-01..03); the XP bar uses the
 	-- server's own per-rank threshold (Astra r12 rule), never a number of the UI's own.
-	local model = SummaryLines.model(snap, Config.Rewards.xpPerRank)
+	local model = SummaryLines.model(snap, Progression.curve)
 	-- A save result or a corrected amount for the card already on screen updates it in place,
 	-- so a count or fill in progress carries on; anything that changes the card's rows or
 	-- size rebuilds it (on final values, never replayed).
@@ -1239,6 +1243,31 @@ local function refreshSummary(snap: any)
 		else nil)
 	ctx.summaryShape = shape
 	ctx.summaryShow = SummaryCard.show(view, model, cue)
+end
+
+-- The level-up card: over the summary once the shift's XP is saved and a perk choice is owed,
+-- after the summary's reward motion has played (or been skipped). Gone once the choice is
+-- saved; a second owed level (a save that jumped two) gets its own card next.
+local function refreshLevelUp(snap: any)
+	local choice = snap.progress and snap.progress.perkChoice
+	local want = snap.finished == true
+		and choice ~= nil
+		and ui.summary.Visible
+		and SummaryLines.settled(snap)
+		and not (ctx.summaryShow and SummaryCard.playing(ctx.summaryShow))
+	local card = ctx.levelCard
+	if card and (not want or card.level ~= choice.level or card.holder.Parent ~= ui.summary) then
+		card:destroy()
+		ctx.levelCard = nil
+		card = nil
+	end
+	if want and not card then
+		ctx.levelCard = LevelUpCard.show(ui.summary, ui.root.AbsoluteSize, ctx.compact, choice, function(id: string, done: (boolean) -> ())
+			ctx.send("choosePerk", { id = id, level = choice.level }, function(ok: boolean)
+				done(ok)
+			end)
+		end)
+	end
 end
 
 function ctx.showResult(ticketId: number, reopen: boolean?)
@@ -1725,6 +1754,7 @@ function ctx.refresh()
 	showDiagnostic(if profile and profile.status ~= "ok" then profile.message else nil)
 	refreshViewReceipt(snap)
 	refreshSummary(snap)
+	refreshLevelUp(snap)
 end
 
 Remote.onSnapshot = function(snap: any)
@@ -1773,11 +1803,11 @@ RunService.RenderStepped:Connect(function()
 	local now = workspace:GetServerTimeNow()
 	local shown = ui.ticket.customer
 	if shown then
-		local f = Scoring.patienceFraction(shown.arrivedAt, now)
+		local f = Scoring.patienceFraction(shown.arrivedAt, now, shown.patience)
 		ui.ticket:setPatience(f, Scoring.patienceBand(f))
 	end
 	for _, tab in ui.railTabs do
-		local f = Scoring.patienceFraction(tab.customer.arrivedAt, now)
+		local f = Scoring.patienceFraction(tab.customer.arrivedAt, now, tab.customer.patience)
 		tab:setPatience(f, Scoring.patienceBand(f))
 	end
 	local alert = false
@@ -1828,6 +1858,10 @@ RunService.RenderStepped:Connect(function()
 	-- Anything shown again (the strip, the summary, a station) gets back art freed while hidden.
 	Art.restore(Players.LocalPlayer.PlayerGui)
 	ui.stations.Order.tick(now)
+	-- The level-up card waits for the summary's reward motion to end.
+	if snap.finished then
+		refreshLevelUp(snap)
+	end
 end)
 
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
