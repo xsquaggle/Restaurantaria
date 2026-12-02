@@ -720,6 +720,7 @@ function Make.new(ctx: any, container: Frame)
 	local pinHome: (glide: boolean) -> ()
 	local pinTick: () -> ()
 	local readyPulse: () -> ()
+	local autoExcellent: () -> ()
 	local queues: { [number]: { inFlight: any?, waiting: { any } } } = {}
 	local live: any = nil -- the held drag: { kind = "flour" | "roll" | "ball" | "ladle" | "pot" | "cheese", input, mouse, button, ... }
 	local finishing: number? = nil -- the pizza whose Next is on its way
@@ -1703,21 +1704,16 @@ function Make.new(ctx: any, container: Frame)
 		return false
 	end
 	local NEXT = { dough = "finishDough", sauce = "finishSauce", cheese = "finishCheese" }
-	local nextButton = Widgets.button("Next: sauce", function()
-		dropStale()
-		if live or not current or finishing == current.id then
-			return
+	-- A step finished well gets the "Excellent" chip (Praise; Lawson 2026-12-01, laid out by
+	-- Astra Reply 23) in the feedback slot under the step strip: the board stays clear. A phone
+	-- has no slot to spare, so it sits on the step cell for its 1.1 s. The step's own grade from
+	-- the same record the server grades (memoised on the record's signature: the tick asks).
+	local worthyMemo: { sig: string, worthy: boolean }? = nil
+	local function stepWorthy(m: any): boolean
+		local sig = m.step .. "|" .. signature(m)
+		if worthyMemo and worthyMemo.sig == sig then
+			return worthyMemo.worthy
 		end
-		local m = shown(current)
-		if not NEXT[m.step] or not canFinish(m) then
-			return
-		end
-		finishing, finishingFrom = current.id, m.step
-		push(NEXT[m.step], { from = m.step })
-		-- A step finished well gets the "Excellent" chip (Praise; Lawson 2026-12-01, laid out by
-		-- Astra Reply 23) in the feedback slot under the step strip, where the flour gauge sat:
-		-- the board stays clear. A phone has no slot to spare, so it sits on the step cell for
-		-- its 1.1 s. The step's own grade from the same record the server grades.
 		local score, saved = 0, false
 		if m.step == "dough" then
 			score = MakeDough.grade(m).score
@@ -1727,10 +1723,36 @@ function Make.new(ctx: any, container: Frame)
 		elseif m.step == "cheese" then
 			score = MakeCheese.grade(m.cheese).score
 		end
-		if Praise.worthy(score, saved) then
-			local slotY = if gaugeReplaces then stepsY + cellH / 2 else stepsY + stripH + (cellH - stripH) / 2
-			Praise.show(frame, Vector2.new(stepsX + gridW / 2, slotY), compact)
+		local w = Praise.worthy(score, saved)
+		worthyMemo = { sig = sig, worthy = w }
+		return w
+	end
+	local function showPraise()
+		local slotY = if gaugeReplaces then stepsY + cellH / 2 else stepsY + stripH + (cellH - stripH) / 2
+		Praise.show(frame, Vector2.new(stepsX + gridW / 2, slotY), compact)
+	end
+	-- The step whose chip already showed by itself (pizza id | step), so Next never shows it twice.
+	local praisedKey: string? = nil
+
+	-- On to the next step: the rail's Next, or by itself once the step reaches "Excellent".
+	local function goNext(): boolean
+		dropStale()
+		if live or not current or finishing == current.id then
+			return false
 		end
+		local m = shown(current)
+		if not NEXT[m.step] or not canFinish(m) then
+			return false
+		end
+		finishing, finishingFrom = current.id, m.step
+		push(NEXT[m.step], { from = m.step })
+		if praisedKey ~= current.id .. "|" .. m.step and stepWorthy(m) then
+			showPraise()
+		end
+		return true
+	end
+	local nextButton = Widgets.button("Next: sauce", function()
+		goNext()
 	end)
 	nextButton.frame.Size = UDim2.fromScale(1, 1)
 	nextButton.frame.Visible = false
@@ -1740,6 +1762,7 @@ function Make.new(ctx: any, container: Frame)
 
 	local station = { frame = frame }
 	local stepsKey = ""
+	local lastBoardStep: string? = nil
 
 	function station.refresh(snap: any)
 		toppings.refresh(snap)
@@ -1801,6 +1824,20 @@ function Make.new(ctx: any, container: Frame)
 				end
 			end
 			pot.Visible, bowl.Visible = not inDough, not inDough
+			-- A step change (Next, or Excellent moving on by itself) settles the step's own tools
+			-- in: up 8 px over the default 0.22 s transition. Reduced motion: no movement.
+			local boardStep = current.id .. "|" .. step
+			if boardStep ~= lastBoardStep then
+				local first = lastBoardStep == nil
+				lastBoardStep = boardStep
+				if not first and not Motion.reduced() then
+					for _, tool in { crock, tub, pot, bowl } do
+						if tool.Visible then
+							Motion.settle(tool, 8, Motion.T.stateFade)
+						end
+					end
+				end
+			end
 			undo:setEnabled(canUndo(m))
 			local busy = finishing ~= nil
 			nextButton:setEnabled(not busy and ON_BOARD[step] == true and canFinish(m))
@@ -1834,6 +1871,40 @@ function Make.new(ctx: any, container: Frame)
 		pulsed[current.id] = isReady
 	end
 
+	-- "Excellent" moves on by itself (Lawson 2026-12-02: "once it reaches excellent, the
+	-- excellent thing can pop up, and it can automatically then move you on to the next step in
+	-- a smooth transition"). Once the hand is off the tools and the step's own grade is
+	-- Excellent (Praise.worthy: saved sauce or a step score of 95+), the chip shows, and as it
+	-- finishes its hold (Praise.ENTER + Praise.HOLD) the step moves on as Next would. A new
+	-- press in that time, an Undo below Excellent, or another ticket cancels it.
+	local autoKey = {}
+	function autoExcellent()
+		if live or not current or finishing then
+			return
+		end
+		local m = shown(current)
+		if not NEXT[m.step] or not canFinish(m) then
+			return
+		end
+		local key = current.id .. "|" .. m.step
+		if praisedKey == key or not stepWorthy(m) then
+			return
+		end
+		praisedKey = key
+		showPraise()
+		Motion.after(autoKey, Praise.ENTER + Praise.HOLD, function()
+			local now = if current then shown(current) else nil
+			if live or not now or current.id .. "|" .. now.step ~= key or not stepWorthy(now) or not canFinish(now) then
+				-- Not this time: it may show again once the step is Excellent with the hand off.
+				if praisedKey == key and not (now and current and current.id .. "|" .. now.step ~= key) then
+					praisedKey = nil
+				end
+				return
+			end
+			goNext()
+		end)
+	end
+
 	function station.tick(now: number)
 		toppings.tick(now)
 		pinTick()
@@ -1842,6 +1913,7 @@ function Make.new(ctx: any, container: Frame)
 			redraw()
 		end
 		readyPulse()
+		autoExcellent()
 		-- A base key drawn before its picture loaded: draw again once it has (drawDough).
 		if waitKey and waitKey.IsLoaded then
 			waitKey = nil
