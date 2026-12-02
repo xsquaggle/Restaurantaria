@@ -21,6 +21,7 @@ local Remote = require(script.Parent.Remote)
 local Motion = require(script.Parent.Motion)
 local ResultLines = require(script.Parent.ResultLines)
 local ResultReceipt = require(script.Parent.ResultReceipt)
+local ServeReaction = require(script.Parent.ServeReaction)
 local ServeSequence = require(script.Parent.ServeSequence)
 local Sounds = require(script.Parent.Sounds)
 local StationLayout = require(script.Parent.StationLayout)
@@ -1493,7 +1494,30 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 	ctx.resultCard = toast
 	ctx.resultMode = if reopen then "reopened" else "played"
 	local T = Motion.T
+	local reduced = Motion.reduced()
 	local fader = if receipt then nil else Motion.fader(toast)
+	-- Lawson 2026-12-02: "The customer should have a reaction on their face, with the dialogue
+	-- that pops up over their head with their reaction". A fresh serve: the customer reacts in
+	-- the room first; the receipt follows shortly, or once the line has been read where the
+	-- receipt would cover it (ServeReaction's lead). A reopened receipt replays nothing.
+	local lead = 0
+	if not reopen then
+		local order = ui.stations.Order
+		if order.react then
+			local rect: Rect
+			if receipt and receiptSize then
+				local right = ui.root.AbsolutePosition.X + ui.root.AbsoluteSize.X - 17
+				local top = ui.toastHolder.AbsolutePosition.Y
+				rect = Rect.new(right - receiptSize.X, top, right, top + receiptSize.Y)
+			else
+				rect = Rect.new(toast.AbsolutePosition, toast.AbsolutePosition + toast.AbsoluteSize)
+			end
+			local reaction = ServeReaction.pick(customer.result, model, customer.cast, customer.id)
+			lead = order.react(customer, reaction, rect, reduced)
+		end
+	end
+	-- Until its entry the card is not there to tap, cover the tickets or be filed.
+	local entered = lead <= 0
 	-- The card takes the ticket area once it has faded in (so the rail never shows bare
 	-- behind a half-faded card) and gives it back as its exit starts, so the ticket shows
 	-- through the leaving card instead of popping in after it.
@@ -1505,19 +1529,24 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 		end
 		ctx.refresh()
 	end
-	if Motion.reduced() or wasCovered or reopen then
+	if wasCovered or reopen or (reduced and lead <= 0) then
 		cover(true)
 	else
-		Motion.after(Motion.keyOf(toast, "cover"), T.cardEnter * 0.6, function()
+		Motion.after(Motion.keyOf(toast, "cover"), lead + (if reduced then 0 else T.cardEnter * 0.6), function()
 			if toast.Parent then
 				cover(true)
 			end
 		end)
 	end
+	if not entered then
+		Motion.after(Motion.keyOf(toast, "entered"), lead, function()
+			entered = true
+		end)
+	end
 	-- Played after a serve, it files itself once it has held (ServeSequence: proposals); a
 	-- reopened one stays until the player closes it. A tap on it, a station switch or the next
 	-- serve closes either.
-	local tl = ServeSequence.timeline(#ServeSequence.rows(model), model.coins, Motion.reduced(), 0)
+	local tl = ServeSequence.timeline(#ServeSequence.rows(model), model.coins, reduced, lead)
 	local leaving = false
 	local function leave()
 		if leaving or not toast.Parent then
@@ -1529,6 +1558,11 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 			ctx.resultMode = nil
 		end
 		cover(false)
+		if not entered then
+			-- Closed before it came in (a station switch during the reaction): it just goes.
+			toast:Destroy()
+			return
+		end
 		if receipt then
 			receipt:leave()
 			return
@@ -1559,7 +1593,11 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 	else
 		-- The plain card: settles in with one small overshoot, then the coin lands.
 		local f = fader :: Motion.Fader
-		if not Motion.reduced() then
+		local function enter()
+			if reduced then
+				f:rest()
+				return
+			end
 			local cardScale = Motion.scale(toast)
 			Motion.pop(cardScale, T.cardFrom, T.cardPeak, T.cardEnter)
 			Motion.settle(toast, T.cardRise, T.cardEnter)
@@ -1573,6 +1611,16 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 					Motion.hook("clink", 1, 1)
 				end
 			end)
+		end
+		if lead > 0 then
+			f:hide()
+			Motion.after(Motion.keyOf(toast, "lead"), lead, function()
+				if toast.Parent then
+					enter()
+				end
+			end)
+		else
+			enter()
 		end
 	end
 	if not reopen then
@@ -1588,6 +1636,12 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 		Parent = toast,
 	})
 	dismiss.Activated:Connect(leave)
+	if not entered then
+		dismiss.Visible = false
+		Motion.after(Motion.keyOf(dismiss, "entered"), lead, function()
+			dismiss.Visible = true
+		end)
+	end
 	ctx.closeResult = leave
 end
 

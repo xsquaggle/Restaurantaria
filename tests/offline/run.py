@@ -48,6 +48,7 @@ DEFAULT_CHECKS = [
     "tests/scoring_check.luau",
     "tests/serve_gate_check.luau",
     "tests/serve_sequence_check.luau",
+    "tests/serve_reaction_check.luau",
     "tests/order_crowd_check.luau",
     # Last: it starts CustomerLooks, after which arrivals in any later check would find looks.
     "tests/looks_folder_check.luau",

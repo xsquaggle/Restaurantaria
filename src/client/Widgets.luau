@@ -1405,19 +1405,41 @@ end
 -- body, overlaps its lower border by 26 source px (its open cream top covers the border),
 -- points down and stays on the straight part of the bottom edge. Nothing here clips, and the
 -- container has no fill. Live text wraps at the width given and the body grows to fit it.
+-- opts: icon, an art name shown before the line (a customer's mood face); textSize, the
+-- line's size (16 by default, the phone's floor).
 
 export type SpeechBubble = {
 	frame: Frame,
 	set: (SpeechBubble, string, number?) -> (),
 	tip: (SpeechBubble) -> Vector2,
 }
+export type SpeechOptions = { icon: string?, textSize: number? }
 
-function Widgets.speechBubble(maxWidth: number, compact: boolean): SpeechBubble
-	local bm, tm = Assets.Meta.speechBubble, Assets.Meta.speechTail
-	Art.preload({ "ui_speech_bubble", "ui_speech_tail" })
+local function speechMetrics(compact: boolean, opts: SpeechOptions?): (number, number, number, number, number)
+	local o = opts or {}
 	-- Manifest's recommended content padding (phone 16 / 12, desktop 24 / 18).
 	local padX, padY = if compact then 16 else 24, if compact then 12 else 18
-	local textSize = 16
+	local textSize = o.textSize or 16
+	local iconSize = if o.icon then (if compact then 24 else 32) else 0
+	local iconGap = if o.icon then (if compact then 6 else 10) else 0
+	return padX, padY, textSize, iconSize, iconGap
+end
+
+-- A bubble's likely height for `lines` lines at `width`, and how close to its sides the tail's
+-- point can come (for placing it before its line is measured).
+function Widgets.speechBubbleEstimate(width: number, lines: number, compact: boolean, opts: SpeechOptions?): (number, number)
+	local bm, tm = Assets.Meta.speechBubble, Assets.Meta.speechTail
+	local _, padY, textSize, iconSize = speechMetrics(compact, opts)
+	local h = math.max(lines * math.ceil(textSize * 1.4), iconSize) + padY * 2
+	local sc = math.min(width / bm.width, h / bm.height)
+	return math.ceil(h - tm.overlap * sc + tm.height * sc), bm.slice.Min.X * sc + (tm.width / 2 - 8) * sc
+end
+
+function Widgets.speechBubble(maxWidth: number, compact: boolean, opts: SpeechOptions?): SpeechBubble
+	local bm, tm = Assets.Meta.speechBubble, Assets.Meta.speechTail
+	Art.preload({ "ui_speech_bubble", "ui_speech_tail" })
+	local padX, padY, textSize, iconSize, iconGap = speechMetrics(compact, opts)
+	local lead = iconSize + iconGap
 	local frame = Ui.new("Frame", { Name = "Speech", BackgroundTransparency = 1, Size = UDim2.fromOffset(maxWidth, 0) })
 	local body = Ui.new("ImageLabel", {
 		Name = "Body",
@@ -1442,24 +1464,43 @@ function Widgets.speechBubble(maxWidth: number, compact: boolean): SpeechBubble
 		TextSize = textSize,
 		TextWrapped = true,
 		TextColor3 = C.ink,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Position = UDim2.fromOffset(padX, padY),
+		TextXAlignment = if lead > 0 then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(padX + lead, padY),
 		ZIndex = 3,
 		Parent = body,
 	})
+	local icon: ImageLabel? = nil
+	if opts and opts.icon then
+		icon = Ui.new("ImageLabel", {
+			Name = "Icon",
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			Size = UDim2.fromOffset(iconSize, iconSize),
+			Position = UDim2.fromOffset(padX, padY),
+			ZIndex = 3,
+			Parent = body,
+		})
+		Art.apply(icon :: ImageLabel, opts.icon)
+	end
 	local tipAt = Vector2.zero
 	local shown = ""
 	local bubble: SpeechBubble
 	-- along: the tail's place on the bottom edge, 0 (left) to 1 (right); default the middle.
 	local function fit(text: string, along: number)
 		local key = text .. "|" .. along
-		local bounds = measure(text, Theme.Font.bodySemi, textSize, maxWidth - padX * 2)
+		local bounds = measure(text, Theme.Font.bodySemi, textSize, maxWidth - padX * 2 - lead)
 		if key ~= shown then
 			return
 		end
 		label.Text = text
 		local tw, th = math.ceil(bounds.X), math.ceil(bounds.Y)
-		local w, h = tw + padX * 2, th + padY * 2
+		local inner = math.max(th, iconSize)
+		local w, h = tw + lead + padX * 2, inner + padY * 2
+		-- The line and the face both centred on the body's height.
+		label.Position = UDim2.fromOffset(padX + lead, padY + math.floor((inner - th) / 2))
+		if icon then
+			icon.Position = UDim2.fromOffset(padX, padY + math.floor((inner - iconSize) / 2))
+		end
 		local sc = math.min(w / bm.width, h / bm.height)
 		body.Size = UDim2.fromOffset(w, h)
 		body.SliceScale = sc

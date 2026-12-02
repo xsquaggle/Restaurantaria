@@ -4,7 +4,9 @@
 -- counter they are native avatars (OrderCrowd) that walk in and out, each with a name tag
 -- over their head that grows a little when chosen; without it they are the generated
 -- characters (G10), who step forward when chosen and whose expression follows their
--- patience band.
+-- patience band. A served customer reacts here (react(): Lawson 2026-12-02, "the dialogue
+-- that pops up over their head with their reaction"): Astra's dialogue bubble over their
+-- head, their mood face and their line (ServeReaction), clear of the receipt where it can be.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -19,8 +21,10 @@ local Parent = script.Parent.Parent
 local Theme = require(Parent.Theme)
 local Ui = require(Parent.Ui)
 local Widgets = require(Parent.Widgets)
+local Motion = require(Parent.Motion)
 local OrderRoom = require(Parent.OrderRoom)
 local OrderCrowd = require(Parent.OrderCrowd)
+local ServeReaction = require(Parent.ServeReaction)
 
 local C = Theme.Colour
 local Order = {}
@@ -46,6 +50,15 @@ local TAG = {
 -- The chosen customer's tag grows by tag.chosen; tags are narrowed until neighbours, one of
 -- them chosen, keep at least tag.space px between them. Phones grow it less, so the three
 -- tags keep the 72 px track at the iPhone 7's counter spacing.
+
+-- The reaction's bubble: its widest, the line's size (the phone's 16 px floor; larger on wide
+-- screens, like the tags' names), the gap between the head and the tail's point, and the
+-- pop it comes in with. Proposals.
+local BUBBLE = {
+	compact = { width = 210, text = 16, gap = 4 },
+	wide = { width = 340, text = 22, gap = 8 },
+}
+local BUBBLE_FROM, BUBBLE_PEAK = 0.6, 1.06
 
 -- Full-screen art behind the station (Assets.Meta.backgrounds). The 3D counter view hides
 -- it (Main turns the backdrop off for world3D stations) and hangs the same art in the world.
@@ -101,6 +114,7 @@ function Order.new(ctx: any, container: Frame)
 		})
 	end
 	local tag = if ctx.compact then TAG.compact else TAG.wide
+	local bubbleSpec = if ctx.compact then BUBBLE.compact else BUBBLE.wide
 	local tagH = if tag.column
 		then tag.padY * 2 + math.max(tag.face, tag.line + tag.nameGap + tag.track)
 		else tag.padY * 2 + tag.line + tag.nameGap + math.max(tag.face, tag.track)
@@ -306,6 +320,15 @@ function Order.new(ctx: any, container: Frame)
 	-- Customers already waiting when the station is built stand in place; later ones walk in.
 	local built = false
 
+	-- The served customer's reaction showing now (one at a time), and where its tail points.
+	local reaction: { id: number, bubble: Widgets.SpeechBubble, tipX: number, tipY: number, due: boolean }? = nil
+	local function dropReaction()
+		if reaction then
+			reaction.bubble.frame:Destroy()
+			reaction = nil
+		end
+	end
+
 	function station.refresh(snap: any)
 		local seen = {}
 		local waiting: { any } = {}
@@ -357,7 +380,9 @@ function Order.new(ctx: any, container: Frame)
 			end
 		end
 		if crowd then
-			crowd.sync(waiting, not built)
+			-- Everyone with their status: waiting at the counter, waiting for their pizza a pace
+			-- back, or served and about to react.
+			crowd.sync(snap.customers, not built)
 		end
 		built = true
 		local active = 0
@@ -387,6 +412,24 @@ function Order.new(ctx: any, container: Frame)
 		if crowd then
 			crowd.tick(dt)
 			tagW = math.min(tag.width, math.floor(crowd.spacing() / tag.chosen) - tag.space)
+		end
+		if reaction then
+			-- The bubble's tail on the head's top centre, the bubble kept inside the station
+			-- (its size is known once its line is measured).
+			local b = reaction.bubble
+			local box = b.frame.Size
+			local w, h = box.X.Offset, box.Y.Offset
+			if h > 0 then
+				local tip = b:tip()
+				local lo, hi = tip.X + 4, area.X - 4 - (w - tip.X)
+				b.frame.AnchorPoint = Vector2.new(tip.X / w, tip.Y / h)
+				b.frame.Position = UDim2.fromOffset(
+					math.round(if hi >= lo then math.clamp(reaction.tipX, lo, hi) else lo),
+					math.round(math.max(reaction.tipY, tip.Y + 4))
+				)
+			end
+			-- Shown from its time on, once it has its size and place.
+			b.frame.Visible = reaction.due and h > 0
 		end
 		for id, p in people do
 			local f = Scoring.patienceFraction(p.customer.arrivedAt, now)
@@ -435,6 +478,65 @@ function Order.new(ctx: any, container: Frame)
 			end
 			room.destroy()
 		end)
+	end
+
+	-- The served customer reacts (r: ServeReaction.pick). receipt: where the receipt will show,
+	-- in screen px, so the bubble keeps clear of it or is read before it comes. Returns how long
+	-- the receipt waits (ServeReaction.timeline's lead); 0 when nobody is there to react.
+	function station.react(customer: any, r: ServeReaction.Reaction, receipt: Rect?, reduced: boolean): number
+		dropReaction()
+		if not crowd then
+			return 0
+		end
+		local x0, y0, x1, y1 = crowd.head(customer.id, true)
+		if x0 == nil or y0 == nil or x1 == nil or y1 == nil then
+			return 0
+		end
+		local head = { x0 = x0, y0 = y0, x1 = x1, y1 = y1 }
+		local avoid: ServeReaction.Box? = nil
+		if receipt then
+			local at = frame.AbsolutePosition
+			avoid = { x0 = receipt.Min.X - at.X, y0 = receipt.Min.Y - at.Y, x1 = receipt.Max.X - at.X, y1 = receipt.Max.Y - at.Y }
+		end
+		local opts = { icon = r.face, textSize = bubbleSpec.text }
+		local w = bubbleSpec.width
+		local h, inset = Widgets.speechBubbleEstimate(w, 2, ctx.compact, opts)
+		local along, _, covered = ServeReaction.place(head, w, h, inset, area.X, bubbleSpec.gap, avoid)
+		local tl = ServeReaction.timeline(covered, r.cheer, reduced)
+		if not crowd.react(customer.id, r.mood, r.gesture, tl) then
+			return 0
+		end
+		local bubble = Widgets.speechBubble(w, ctx.compact, opts)
+		bubble.frame.Name = "Reaction"
+		bubble.frame.ZIndex = 6
+		bubble.frame.Visible = false
+		bubble.frame.Parent = frame
+		bubble:set(r.line, along)
+		local mine = { id = customer.id, bubble = bubble, tipX = (x0 + x1) / 2, tipY = y0 - bubbleSpec.gap, due = false }
+		reaction = mine
+		local fader = Motion.fader(bubble.frame)
+		local scale = Motion.scale(bubble.frame)
+		local function gone()
+			if reaction == mine then
+				dropReaction()
+			end
+		end
+		-- Pops in from its tail, holds, fades; the bubble never outstays the reaction.
+		Motion.after(Motion.keyOf(bubble.frame, "in"), tl.bubbleAt, function()
+			if reaction ~= mine then
+				return
+			end
+			mine.due = true
+			if tl.bubbleIn > 0 then
+				Motion.pop(scale, BUBBLE_FROM, BUBBLE_PEAK, tl.bubbleIn)
+			end
+		end)
+		Motion.after(Motion.keyOf(bubble.frame, "out"), tl.bubbleEnd, function()
+			if reaction == mine then
+				fader:out(tl.bubbleGone - tl.bubbleEnd, gone)
+			end
+		end)
+		return tl.receiptLead
 	end
 
 	-- The avatar this customer was shown as, for their face on the order's receipt.
