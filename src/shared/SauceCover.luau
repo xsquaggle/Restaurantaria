@@ -44,7 +44,7 @@ SauceCover.DOUGH = 0.95 -- cells out to here are drawn as material
 -- the deep-red tint of a thick layer (its 5x5 mean) starts at DEEP_FROM even layers and is full
 -- DEEP_SPAN later.
 SauceCover.BARE = 0.03
-SauceCover.SOLID = 0.5
+SauceCover.SOLID = MakeSauce.PICTURE_SOLID -- 0.5; the saved-sauce rule reads the same line
 SauceCover.AREA = 2 / math.sqrt(math.pi)
 SauceCover.FULL = 1.6
 SauceCover.DEEP_FROM = 1.3

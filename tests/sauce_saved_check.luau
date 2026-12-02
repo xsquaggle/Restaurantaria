@@ -4,7 +4,9 @@
 -- coverage, against half an even layer of the sauce poured, reaches savedCover with no spill
 -- note count as the full amount (no "Not enough sauce", no amount ceiling) and add savedBonus to
 -- the order grade (Scoring.order, capped at 100, never past a hold). Prints the before / after table the hand-off quotes, with
--- the earlier rule computed by switching saving off (savedCover above 1). Proposals only.
+-- the earlier rule computed by switching saving off (savedCover above 1). Lawson 2026-12-02
+-- (option B): a pass saves only when the picture draws at least savedSolid of the pizza as solid
+-- sauce, so two ladles that still show dotted patches are graded as two ladles.
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config = require(Shared.Config)
@@ -58,6 +60,7 @@ end
 local cfg = Config.Sauce
 check("proposal: savedCover 0.9 (bareBelow)", cfg.savedCover, cfg.bareBelow)
 check("proposal: savedBonus 2", cfg.savedBonus, 2)
+check("Lawson's option B: the picture must show 90% solid", cfg.savedSolid, 0.9)
 check("unchanged: targetPours 3", cfg.targetPours, 3)
 
 -- Clean Make parts around the sauce (grade_check's fixtures): a floured dough rolled 90/0/90
@@ -129,8 +132,8 @@ local function pinned(sauce: any): (any, any)
 	Config.Cheese.coverageFull = keep
 	return o0, o
 end
-table.insert(report, "| Sauce record | Ladles | Coverage | Saved | Sauce before > after | Notes after | Order before > after | Order, cheese credit pinned full |")
-table.insert(report, "|---|---|---|---|---|---|---|---|")
+table.insert(report, "| Sauce record | Ladles | Coverage | Picture solid | Saved | Sauce before > after | Notes after | Order before > after | Order, cheese credit pinned full |")
+table.insert(report, "|---|---|---|---|---|---|---|---|---|")
 local savedAny = false
 for _, rec in records do
 	local name, sauce = rec[1], rec[2]
@@ -140,7 +143,9 @@ for _, rec in records do
 	cfg.savedCover = keep
 	local g1, m1, o1 = run(sauce)
 	local saved = g1.detail.saved
+	local solid = MakeSauce.pictureSolid((MakeSauce.replay(sauce)))
 	if saved then
+		check(name .. ": saved only when the picture shows it covered", solid >= cfg.savedSolid, true)
 		savedAny = true
 		check(name .. ": counts as the full amount", g1.detail.amount, 1)
 		check(name .. ": no 'Not enough sauce'", table.find(g1.notes, "Not enough sauce"), nil)
@@ -162,7 +167,7 @@ for _, rec in records do
 	check(name .. ": saving never lowers a grade", o1.grade >= o0.grade, true)
 	local p0, p1 = pinned(sauce)
 	check(name .. ": pinned, saving never lowers a grade", p1.grade >= p0.grade, true)
-	table.insert(report, string.format("| %s | %d | %.3f | %s | %d > %d | %s | %d > %d%s | %d > %d%s |", name, g1.detail.pours, g1.detail.coverage, if saved then "yes" else "no", g0.score, g1.score, if #g1.notes > 0 then table.concat(g1.notes, "; ") else "none", o0.grade, o1.grade, if o1.held then " (held)" else "", p0.grade, p1.grade, if p1.held then " (held)" else ""))
+	table.insert(report, string.format("| %s | %d | %.3f | %.2f | %s | %d > %d | %s | %d > %d%s | %d > %d%s |", name, g1.detail.pours, g1.detail.coverage, solid, if saved then "yes" else "no", g0.score, g1.score, if #g1.notes > 0 then table.concat(g1.notes, "; ") else "none", o0.grade, o1.grade, if o1.held then " (held)" else "", p0.grade, p1.grade, if p1.held then " (held)" else ""))
 end
 check("at least one two-ladle record saves sauce", savedAny, true)
 check("one ladle never saves", MakeSauce.isSaved(records[#records][2]), false)

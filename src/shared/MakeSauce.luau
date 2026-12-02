@@ -475,13 +475,29 @@ end
 -- (sauce on the crust still costs its clean part and its note), the pass saved sauce: it is the full amount (no "Not enough sauce", no amount
 -- ceiling), its coverage is that measure, and the order grade gets Config.Sauce.savedBonus
 -- (Scoring.order). Returns whether it saved, and the coverage to grade with. Proposals.
+-- The credit at which the picture draws a cell as solid sauce (SauceCover.SOLID reads this):
+-- half of HALF, so a patch at half an even three-ladle layer reads as covered.
+MakeSauce.PICTURE_SOLID = 0.5
+
+-- The share of the edible area the picture draws as solid sauce (not specks or bare).
+function MakeSauce.pictureSolid(field: Field): number
+	local solid = 0
+	for i = 1, #rs do
+		if rs[i] <= EDGE and field[i] / MakeSauce.HALF >= MakeSauce.PICTURE_SOLID then
+			solid += 1
+		end
+	end
+	return solid / edible
+end
+
 function MakeSauce.saved(field: Field, pours: number): (boolean, number?)
 	local cfg = Config.Sauce
 	if pours <= 0 or pours >= cfg.targetPours then
 		return false, nil
 	end
 	local coverage, _, off = MakeSauce.measure(field, MakeSauce.HALF * pours / cfg.targetPours)
-	if coverage >= cfg.savedCover and off <= cfg.spillAbove then
+	-- Option B (Lawson 2026-12-02): and the picture shows it covered (savedSolid).
+	if coverage >= cfg.savedCover and off <= cfg.spillAbove and MakeSauce.pictureSolid(field) >= cfg.savedSolid then
 		return true, coverage
 	end
 	return false, nil

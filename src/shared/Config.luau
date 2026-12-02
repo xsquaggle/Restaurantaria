@@ -151,6 +151,10 @@ Config.Sauce = {
 	-- savedCover (bareBelow's line: no bare spots), with no spill note, counts as the full
 	-- amount, and the order grade gets savedBonus points (capped at 100, still under any hold).
 	savedCover = 0.9,
+	-- Lawson 2026-12-02 (option B, "what you see is what is graded"): a pass also saves only
+	-- when the picture itself draws at least this share of the pizza as solid sauce
+	-- (MakeSauce.pictureSolid; the cells drawn as specks are the dotted patches). Adjustable.
+	savedSolid = 0.9,
 	savedBonus = 2,
 	-- Severe-coverage safeguard (plan rev 6, 5.3d): the Make score is held to ceilingFloor at
 	-- coverage ceilingFrom or less, not held at all from ceilingTo, evenly between.
