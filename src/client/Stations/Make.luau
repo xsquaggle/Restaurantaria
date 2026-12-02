@@ -541,82 +541,176 @@ function Make.new(ctx: any, container: Frame)
 	local stripH = stepCell.stripH
 	flourGauge.frame.Position = UDim2.fromOffset(stepsX + (if gaugeReplaces then (gridW - stepCell.gaugeW) / 2 else 0), stepsY + stepCell.gaugeY)
 	local stepsBox = Ui.new("Frame", { Name = "Steps", BackgroundTransparency = 1, Position = UDim2.fromOffset(stepsX, stepsY), Size = UDim2.fromOffset(gridW, stripH), ZIndex = 5, Parent = dough })
-	-- The step strip (Astra Reply 23: every step a picture, a check on the finished ones, a
-	-- readable label in every state, 4.5:1). With the node and icon art uploaded (Batch 1
-	-- ui_step_node_*, the icon_step_* family; Dough uses the dough ball): one row of round
-	-- nodes with the label under each. Until then the word chips below, with finished steps at
-	-- full ink (the faded "1 Flour" measured 2.8:1).
+	-- The step strip, revision 2 (Lawson 2026-12-02: the top-left steps "just doesn't look
+	-- polished yet"; Astra's make-step-strip-v2.png and hand-off section 1): one connected
+	-- teal plate, 186 x 60 at 667 x 375 and scaled with the cell elsewhere, with the current
+	-- verb ("Roll the dough") and "3 of 5" across the top and the steps as five medallions on
+	-- one connector below. Current: the medallion raised inside a coral ring; done: a teal
+	-- check on it; upcoming: smaller and quieter. Distinct without colour (ring, check, size).
+	-- Read-only. Built from supplied art: the plate is the ticket rail's own teal panel
+	-- (ui_rail_panel, nine-sliced), the medallions the step nodes (ui_step_node_next cream face,
+	-- ui_step_node_current coral ring), the icons icon_step_* (Dough: the dough ball) and the
+	-- r19 check, tinted teal. The connector is a 3 px cream line (a code-drawn UI mark,
+	-- declared); a dedicated strip plate with its connector channel and gold accent is
+	-- requested in ART-REQUESTS-PENDING.md. On a step change the ring and verb change together
+	-- and the current medallion settles over 0.14 s; the strip never moves during a drag.
 	local STEP_ICON = { flour = "icon_step_flour", dough = "food_dough_ball", roll = "icon_step_roll", sauce = "icon_step_sauce", cheese = "icon_step_cheese", toppings = "icon_step_toppings" }
+	local STEP_VERB = { flour = "Flour the board", dough = "Add the dough", roll = "Roll the dough", sauce = "Spread the sauce", cheese = "Add the cheese", toppings = "Add the toppings" }
+	-- A narrow plate (a phone's 161 px column) keeps the type at 16 px with shorter words.
+	local STEP_VERB_SHORT = { flour = "Flour board", dough = "Add dough", roll = "Roll dough", sauce = "Spread sauce", cheese = "Add cheese", toppings = "Toppings" }
+	local CREAM = Color3.fromHex("#FFF6E3")
+	local CHECK_TEAL = Color3.fromHex("#1E7A6E")
+	local STRIP_SETTLE = 0.14
+	local stripStep: string? = nil
 	local function nodeStrip(list: { string }, index: number): boolean
-		if compact or not (Art.has("ui_step_node_current") and Art.has("ui_step_node_done") and Art.has("ui_step_node_next")) then
+		if not (Art.has("ui_rail_panel") and Art.has("ui_step_node_current") and Art.has("ui_step_node_next")) then
 			return false
 		end
 		local n = #list
-		local colW = gridW / n
-		local labelSize = if stripH < 72 then 14 else 18
-		local d = math.floor(math.min(colW - 10, stripH - labelSize - 8, 64))
-		local top = math.max(0, (stripH - d - labelSize - 6) / 2)
+		-- Astra's 186 x 60 proportion, as large as the cell allows (at most 1.9 times).
+		local h = math.min(stripH, 60 * 1.9)
+		local w = math.min(gridW, h * 186 / 60)
+		h = math.min(h, w * 60 / 186 * 1.15)
+		local k = h / 60
+		local plate = Ui.new("ImageLabel", {
+			Name = "Strip",
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Slice,
+			SliceCenter = Assets.Meta.railPanel.slice,
+			SliceScale = math.clamp(12 * k / 64, 0.05, 1),
+			Size = UDim2.fromOffset(w, h),
+			ZIndex = 6,
+			Parent = stepsBox,
+		})
+		Art.apply(plate, "ui_rail_panel")
+		local pad = math.floor(7 * k)
+		local headH = math.floor(h * 0.4)
+		local verbSize = math.max(16, math.floor(15 * k))
+		local countSize = math.max(14, math.floor(12 * k))
+		local current = list[index]
+		local narrow = w < 220
+		local count = Ui.text({
+			Name = "Count",
+			Text = if narrow then string.format("%d/%d", index, n) else string.format("%d of %d", index, n),
+			FontFace = Theme.Font.bodyBold,
+			TextSize = countSize,
+			TextColor3 = CREAM,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextWrapped = false,
+			AutomaticSize = Enum.AutomaticSize.X,
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -pad, 0, math.floor(pad * 0.6)),
+			Size = UDim2.fromOffset(0, headH),
+			ZIndex = 7,
+			Parent = plate,
+		})
+		local verb = Ui.text({
+			Name = "Verb",
+			Text = (if narrow then STEP_VERB_SHORT[current] else STEP_VERB[current]) or STEP_NAMES[current] or "",
+			FontFace = Theme.Font.display,
+			TextSize = verbSize,
+			TextColor3 = CREAM,
+			TextWrapped = false,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(pad, math.floor(pad * 0.6)),
+			Size = UDim2.new(1, -(pad * 2 + 4 + countSize * (if narrow then 1.8 else 3.2)), 0, headH),
+			ZIndex = 7,
+			Parent = plate,
+		})
+		-- The medallion row: n slots across, the connector through their centres.
+		local rowTop = math.floor(pad * 0.6) + headH
+		local rowH = h - rowTop - math.floor(pad * 0.7)
+		local slotW = (w - pad * 2) / n
+		local d = math.floor(math.min(rowH, slotW * 0.92))
+		local cy = rowTop + rowH / 2
+		Ui.new("Frame", {
+			Name = "Connector",
+			BackgroundColor3 = CREAM,
+			BackgroundTransparency = 0.15,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromOffset(pad + slotW / 2, cy),
+			Size = UDim2.fromOffset(slotW * (n - 1), math.max(2, math.floor(3 * k))),
+			ZIndex = 7,
+			Parent = plate,
+		})
+		local currentNode: GuiObject? = nil
 		for i, step in list do
-			local col = Ui.new("Frame", {
+			local state = if i == index then "current" elseif i < index then "done" else "next"
+			local size = if state == "current" then d else math.floor(d * 0.82)
+			local slot = Ui.new("Frame", {
 				Name = "Step_" .. step,
 				BackgroundTransparency = 1,
-				Position = UDim2.fromOffset((i - 1) * colW, top),
-				Size = UDim2.fromOffset(colW, d + labelSize + 6),
-				ZIndex = 6,
-				Parent = stepsBox,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromOffset(pad + slotW * (i - 0.5), cy),
+				Size = UDim2.fromOffset(size, size),
+				ZIndex = 8,
+				Parent = plate,
 			})
-			local state = if i == index then "current" elseif i < index then "done" else "next"
-			local node = Ui.new("ImageLabel", {
-				Name = "Node",
+			if state == "current" then
+				-- The coral ring: the current node's coral disc just behind the cream face.
+				local ring = Ui.new("ImageLabel", {
+					Name = "Ring",
+					BackgroundTransparency = 1,
+					ScaleType = Enum.ScaleType.Fit,
+					Size = UDim2.fromScale(1, 1),
+					ZIndex = 8,
+					Parent = slot,
+				})
+				Art.apply(ring, "ui_step_node_current")
+				currentNode = slot
+			end
+			local face = Ui.new("ImageLabel", {
+				Name = "Face",
 				BackgroundTransparency = 1,
-				AnchorPoint = Vector2.new(0.5, 0),
-				Position = UDim2.new(0.5, 0, 0, 0),
-				Size = UDim2.fromOffset(d, d),
-				ZIndex = 6,
-				Parent = col,
+				ScaleType = Enum.ScaleType.Fit,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(if state == "current" then 0.8 else 1, if state == "current" then 0.8 else 1),
+				ZIndex = 9,
+				Parent = slot,
 			})
-			Art.apply(node, "ui_step_node_" .. state)
+			Art.apply(face, "ui_step_node_next")
 			local icon = Ui.new("ImageLabel", {
 				Name = "Icon",
 				BackgroundTransparency = 1,
 				ScaleType = Enum.ScaleType.Fit,
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(0.5, 0.5),
-				Size = UDim2.fromScale(0.66, 0.66),
-				ZIndex = 7,
-				Parent = node,
+				Size = UDim2.fromScale(0.62, 0.62),
+				-- Upcoming steps sit quieter.
+				ImageTransparency = if state == "next" then 0.35 else 0,
+				ZIndex = 10,
+				Parent = face,
 			})
 			if Art.has(STEP_ICON[step]) then
 				Art.apply(icon, STEP_ICON[step])
 			end
 			if state == "done" and Art.has("icon_save_check_mark") then
-				-- The finished mark: Astra's r19 check, on the node's lower right.
 				local check = Ui.new("ImageLabel", {
 					Name = "Check",
 					BackgroundTransparency = 1,
 					ScaleType = Enum.ScaleType.Fit,
 					AnchorPoint = Vector2.new(0.5, 0.5),
-					Position = UDim2.fromScale(0.85, 0.85),
-					Size = UDim2.fromScale(0.42, 0.42),
-					ZIndex = 8,
-					Parent = node,
+					Position = UDim2.fromScale(0.82, 0.82),
+					Size = UDim2.fromScale(0.5, 0.5),
+					ImageColor3 = CHECK_TEAL,
+					ZIndex = 11,
+					Parent = slot,
 				})
 				Art.apply(check, "icon_save_check_mark")
 			end
-			Ui.text({
-				Name = "Label",
-				Text = STEP_NAMES[step],
-				FontFace = if state == "current" then Theme.Font.display else Theme.Font.bodyBold,
-				TextSize = labelSize,
-				TextColor3 = C.ink,
-				TextXAlignment = Enum.TextXAlignment.Center,
-				TextWrapped = false,
-				Position = UDim2.fromOffset(0, d + 4),
-				Size = UDim2.new(1, 0, 0, labelSize + 2),
-				ZIndex = 6,
-				Parent = col,
-			})
 		end
+		-- An actual step change: the verb and the ring arrive together with one short settle.
+		if stripStep and stripStep ~= current and currentNode and not Motion.reduced() then
+			local sc = Motion.scale(currentNode)
+			Motion.pop(sc, 0.86, 1.04, STRIP_SETTLE)
+			verb.TextTransparency = 1
+			Motion.run(verb, STRIP_SETTLE, function(t: number)
+				verb.TextTransparency = 1 - MotionPlan.easeOut(t)
+			end)
+		end
+		stripStep = current
 		return true
 	end
 	local function renderSteps(list: { string }, currentStep: string)
