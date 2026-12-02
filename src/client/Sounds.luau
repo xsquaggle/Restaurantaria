@@ -19,8 +19,9 @@ Sounds.IDS = {
 	stamp = "",
 }
 Sounds.VOLUME = { clink = 0.45, stamp = 0.5 }
--- Each later clink of one payout plays this much higher (at most four beats: +12 %).
-Sounds.PITCH_STEP = 0.04
+-- Each later clink of one payout plays this much higher, reset with the next payout (at most
+-- four beats: +9 %, "very small bounded pitch steps"). A starting value to tune in audition.
+Sounds.PITCH_STEP = 0.03
 
 local installed = false
 
