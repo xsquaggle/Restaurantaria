@@ -1255,8 +1255,11 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 			return
 		end
 		-- Lawson 2026-12-02: "Once you serve a pizza, it should take you back to the main
-		-- lobby." The receipt plays over the Order room.
-		if ctx.station ~= "Order" then
+		-- lobby." The receipt plays over the Order room. Only from Cut, where Serve is: a player
+		-- who moved on while the reply was on its way (to Make for the next pizza, say) stays
+		-- where they went, so the return never drops a tool from their hand; the receipt then
+		-- plays there without the room's reaction.
+		if ctx.station == "Cut" then
 			ctx.autoReturnAt = os.clock()
 			ctx.switchTo("Order")
 		end
@@ -1514,9 +1517,11 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 	-- Lawson 2026-12-02: "The customer should have a reaction on their face, with the dialogue
 	-- that pops up over their head with their reaction". A fresh serve: the customer reacts in
 	-- the room first; the receipt follows shortly, or once the line has been read where the
-	-- receipt would cover it (ServeReaction's lead). A reopened receipt replays nothing.
+	-- receipt would cover it (ServeReaction's lead). A reopened receipt replays nothing, and
+	-- nor does a serve whose player is elsewhere: the customer leaves after a moment
+	-- (OrderCrowd's servedWait) and the receipt plays at once.
 	local lead = 0
-	if not reopen then
+	if not reopen and ctx.station == "Order" then
 		local order = ui.stations.Order
 		if order.react then
 			local rect: Rect
