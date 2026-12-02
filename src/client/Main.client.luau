@@ -165,6 +165,10 @@ local ctx: any = {
 	serving = 0,
 	-- When the game last took the player back to Order by itself (after a serve).
 	autoReturnAt = -math.huge,
+	-- The coin shop's entry, set by the shop once it exists: the shift summary then offers
+	-- Shop beside Next Day. Nil until then, so the summary never shows a Shop that leads
+	-- nowhere (no dead buttons).
+	openShop = nil :: (() -> ())?,
 }
 
 function ctx.send(action: string, args: any, done: any)
@@ -1221,7 +1225,18 @@ local function refreshSummary(snap: any)
 		if ctx.summaryShow and SummaryCard.playing(ctx.summaryShow) then
 			SummaryCard.finish(ctx.summaryShow)
 		end
-	end)
+	end, if ctx.openShop
+		then function()
+			-- Shop (Astra's hand-off r24): settles the reveal and opens the shop once, with the
+			-- payout recorded; the summary stays behind it with settled totals.
+			if ctx.summaryShow then
+				SummaryCard.finish(ctx.summaryShow)
+			end
+			if SummaryLines.settled(ctx.summarySnap) and ctx.openShop then
+				ctx.openShop()
+			end
+		end
+		else nil)
 	ctx.summaryShape = shape
 	ctx.summaryShow = SummaryCard.show(view, model, cue)
 end

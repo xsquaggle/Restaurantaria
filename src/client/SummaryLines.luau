@@ -63,6 +63,9 @@ export type Model = {
 	status: string,
 	tone: string, -- "saved" | "pending" | "warn"
 	action: { label: string, mode: string }, -- mode "ready" | "standby" | "retry"
+	-- The coin shop can open: only with the shift's payout recorded (Astra's hand-off r24,
+	-- "enter the shop with the shift payout already recorded").
+	shopOpen: boolean,
 }
 
 function SummaryLines.bar(xp: number?, earned: number, counted: boolean, xpPerRank: number?): XpBar?
@@ -159,10 +162,12 @@ function SummaryLines.model(snap: any, xpPerRank: number?): Model
 		xpCaption = caption,
 		status = SummaryLines.build(snap)[3],
 		tone = tone,
+		-- Astra's hand-off r24: "Next Day" (the card names the completed day), the coral primary.
 		action = if snap.settlement == "retry" then { label = "Retry save", mode = "retry" }
-			elseif settled then { label = "Next shift", mode = "ready" }
+			elseif settled then { label = "Next Day", mode = "ready" }
 			-- Astra r15 QA 2: the standby says it is a wait while the status line says Saving.
 			else { label = "Please wait", mode = "standby" },
+		shopOpen = settled,
 	}
 end
 
