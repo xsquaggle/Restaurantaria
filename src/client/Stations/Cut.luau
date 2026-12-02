@@ -24,7 +24,12 @@ local Cut = {}
 
 -- Full-screen art behind the station (Assets.Meta.backgrounds): Astra's clean ivory cutting
 -- worktop (r13). The old bg_cut had a plant and shakers baked in that the board covered.
-Cut.background = "bg_cut_clean_ivory"
+-- Astra Reply 23: Cut takes its own counter once uploaded (bg_cut_station, batch 7: a top-down
+-- seafoam satin counter, light from the upper left, a thin cream trim along the top edge);
+-- until then the ivory sheet. Centred: a 16:9 screen crops the top and bottom 5.5%, which takes
+-- the trim (the top 1.2%) off, and on a squarer screen it sits under the HUD bar. Board, wheel
+-- and controls stay separate art over it.
+Cut.background = if Art.has("bg_cut_station") then "bg_cut_station" else "bg_cut_clean_ivory"
 -- Studio play tests only, through attributes on the local player (set from the Client command
 -- bar): RestaurantariaCutTrace = "" records each stroke (begin, send, reply, cancel, refusals)
 -- into that attribute; RestaurantariaCutButton2 = true lets a driver whose injected primary

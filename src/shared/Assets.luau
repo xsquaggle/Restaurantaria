@@ -407,6 +407,8 @@ Assets.Meta = {
 		bg_cut_clean_ivory = { width = 1024, height = 576, cols = 1, rows = 1, align = Vector2.new(0.5, 0.5) },
 		-- Astra Reply 23: Make's own backdrop, one 3:2 image, centred (uploaded at 1024 x 683).
 		bg_make_station = { width = 1536, height = 1024, cols = 1, rows = 1, align = Vector2.new(0.5, 0.5) },
+		-- Astra Reply 23 / batch 7: Cut's seafoam counter, one 3:2 image, centred (not uploaded yet).
+		bg_cut_station = { width = 1536, height = 1024, cols = 1, rows = 1, align = Vector2.new(0.5, 0.5) },
 	},
 	-- Sprite sizes for art whose proportions drive layout.
 	trayAspect = 384 / 313,
