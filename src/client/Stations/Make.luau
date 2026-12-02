@@ -81,7 +81,10 @@ local LADLE_SHARE_Y = 0.859375 -- tool_ladle_loaded / _empty alpha height / canv
 local ROLLS = { "food_dough_roll_01", "food_dough_roll_02", "food_dough_roll_03", "food_dough_roll_04", "food_dough_roll_05", "food_dough_roll_06" }
 -- Proposals for how the tools sit (live layout, not balance): the pin's drawn length and the
 -- scoop's drawn height as shares of the pizza frame F; the dust stamps' opacity.
-local PIN_LENGTH = 0.6
+-- True to size (Lawson 2026-12-02: "make it accurate to size. It can be half peeking in from the
+-- side since it would have to be big"): a rolling pin with its handles is about 1.25 times a
+-- 12-inch pizza across (proposal), so it rests half off the station's left edge.
+local PIN_LENGTH = 1.25
 local SCOOP_HEIGHT = 0.32
 local LADLE_HEIGHT = 0.5
 local DUST_OPACITY = 0.55
@@ -94,7 +97,8 @@ local HANDOFF = TweenInfo.new(0.1, Enum.EasingStyle.Linear) -- ball out, rolled 
 local ART_TOL = 1
 local PIN_EASE = 0.045
 local PIN_HOME = 0.26
-local PIN_REST_TURN = -12
+local PIN_REST_TURN = 0 -- lies level, peeking in from the left
+local PIN_SLIDE = 0.22 -- s, the pin sliding in from the edge as the roll begins (220 ms system)
 -- The drawn dough eases onto its shape with time constant DOUGH_EASE s while it grows (a held pass
 -- shows only once the server would keep it, minStroke long, so it takes up its growth here
 -- instead of jumping). Shrinking (Undo) and a new pizza snap. Proposal.
@@ -382,8 +386,9 @@ function Make.new(ctx: any, container: Frame)
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.45),
-		Size = UDim2.fromScale(0.4, 0.4),
-		SizeConstraint = Enum.SizeConstraint.RelativeYY,
+		-- True to size (Lawson 2026-12-02): the same size as the ball carried and set on the
+		-- board (G.BALL), even where it fills the tub.
+		Size = UDim2.fromOffset(G.BALL * F / DOUGH_BODY.alphaX, G.BALL * F / DOUGH_BODY.alphaX),
 		ZIndex = 6,
 		Parent = tub,
 	})
@@ -391,23 +396,46 @@ function Make.new(ctx: any, container: Frame)
 	-- The sauce and cheese steps' tools take the same two cells.
 	local pot = toolButton("SaucePot", "tool_sauce_pot", 0, 1)
 	local bowl = toolButton("CheeseBowl", "tool_cheese_bowl", 1, 1)
+	-- The resting pin (Lawson 2026-12-02: click and grab it to pick it up, like every other tool;
+	-- true to size). It appears once the dough is on the board, where the crock and tub were
+	-- (row 1, which the roll no longer needs), lying level with its right end at the tool
+	-- column's right edge and the rest off the station's left edge. It slides in from the edge
+	-- (PIN_SLIDE). PinGrab is its hit area: the bar itself, at least 48 px tall.
 	local pinRest: ImageLabel
+	local pinGrab: TextButton
+	local restX, restY
 	do
-		local x, y = cell(0, 2)
+		local x, y = cell(0, 1)
+		restX, restY = x + gridW - pinLen / 2, y + cellH / 2
 		local rest = Ui.new("ImageLabel", {
 			Name = "PinRest",
 			BackgroundTransparency = 1,
 			ScaleType = Enum.ScaleType.Fit,
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(x + cellW / 2, y + cellH / 2),
-			Size = UDim2.fromOffset(cellW * 1.05, cellW * 1.05),
+			Position = UDim2.fromOffset(restX, restY),
+			Size = UDim2.fromOffset(pinLen / PIN_SHARE, pinLen / PIN_SHARE),
 			Rotation = PIN_REST_TURN,
 			ZIndex = 5,
+			Visible = false,
 			Parent = dough,
 		})
 		Art.apply(rest, "tool_rolling_pin")
 		pinRest = rest
+		pinGrab = Ui.new("TextButton", {
+			Name = "PinGrab",
+			BackgroundTransparency = 1,
+			Text = "",
+			AutoButtonColor = false,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(restX, restY),
+			Size = UDim2.fromOffset(pinLen, math.max(48, pinLen * 0.18)),
+			ZIndex = 6,
+			Visible = false,
+			Parent = dough,
+		})
 	end
+	local pinShown = false -- the roll phase's pin is on show (it slid in)
+	local pinSlideKey = {}
 
 	-- Remaining cheese (Lawson 2026-10-29 15:53; Astra r21's track and fill): the shaker's
 	-- supply for this pizza, remaining = the server's cap (PrepFood.MAX_PINCHES) less the
@@ -925,7 +953,7 @@ function Make.new(ctx: any, container: Frame)
 	-- would keep it (MakeDough.preview). It only grows while a pass is held, and the release
 	-- commits exactly what was shown, so nothing snaps back. Also true when that pass shows.
 	local function shownShape(m: any): (any, boolean)
-		local open = if live and live.kind == "roll" then live.drag.line() else nil
+		local open = if live and live.kind == "roll" and live.drag then live.drag.line() else nil
 		return MakeDough.preview(m, open), MakeDough.keptPass(m, open) ~= nil
 	end
 
@@ -1053,14 +1081,6 @@ function Make.new(ctx: any, container: Frame)
 		return { kind = kind, input = input, mouse = isMouseButton(input), button = input.UserInputType, began = os.clock() }
 	end
 
-	local function beginFlour(input: InputObject)
-		live = hold("flour", input)
-		live.drag = MakeDough.flourDrag()
-		showScoop(input.Position)
-		flourAt(toLocal(input.Position))
-		redraw()
-	end
-
 	local function placeBall()
 		if current and phaseOf() == "dough" then
 			push("placeDough", {})
@@ -1093,6 +1113,7 @@ function Make.new(ctx: any, container: Frame)
 		if not pinOut then
 			pinOut = true
 			pinRest.Visible = false
+			pinGrab.Visible = false
 			pinAngle, pinTarget = PIN_REST_TURN, PIN_REST_TURN
 			if not Motion.reduced() then
 				Motion.pop(pinScale, 0.9, 1.06, 0.22)
@@ -1107,7 +1128,9 @@ function Make.new(ctx: any, container: Frame)
 		Motion.stop(pinScale)
 		pinScale.Scale = 1
 		pinOut = false
-		pinRest.Visible = current ~= nil and shown(current).step == "dough"
+		local away = current ~= nil and MakeDough.phase(shown(current)) == "roll"
+		pinRest.Visible = away
+		pinGrab.Visible = away
 	end
 	function pinHome(glide: boolean)
 		if not pinOut or (live and live.kind == "roll") then
@@ -1343,7 +1366,8 @@ function Make.new(ctx: any, container: Frame)
 				sendFlour(batch)
 			end
 		elseif st.kind == "roll" then
-			local last = st.drag.close()
+			-- A pin carried but never brought onto the dough rolled nothing.
+			local last = if st.drag then st.drag.close() else nil
 			if commit and last then
 				commitPass(last)
 			end
@@ -1399,6 +1423,16 @@ function Make.new(ctx: any, container: Frame)
 			return
 		end
 		local p = toLocal(position)
+		local o = dough.AbsolutePosition
+		pin.Position = UDim2.fromOffset(position.X - o.X, position.Y - o.Y)
+		pin.Visible = true
+		if not st.drag then
+			-- Carried from its rest: the first pass starts where it first comes over the board.
+			if p.Magnitude > 1 / 0.9 then
+				return
+			end
+			st.drag = MakeDough.rollDrag({ x = p.X, y = p.Y })
+		end
 		p = Vector2.new(math.clamp(p.X, -Config.Make.strokeReach, Config.Make.strokeReach), math.clamp(p.Y, -Config.Make.strokeReach, Config.Make.strokeReach))
 		local ended = st.drag.move({ x = p.X, y = p.Y })
 		if ended then
@@ -1411,9 +1445,6 @@ function Make.new(ctx: any, container: Frame)
 			-- its turn (MakeDough.pinTurn). The tick eases it there.
 			pinTarget = MakeDough.pinTurn(axis, pinTarget)
 		end
-		local o = dough.AbsolutePosition
-		pin.Position = UDim2.fromOffset(position.X - o.X, position.Y - o.Y)
-		pin.Visible = true
 		redraw()
 	end
 
@@ -1475,17 +1506,9 @@ function Make.new(ctx: any, container: Frame)
 		if p.Magnitude > 1 / 0.9 then
 			return
 		end
-		local phase = phaseOf()
-		if phase == "flour" or (phase == "dough" and flourAllowed()) then
-			if flourAllowed() then
-				beginFlour(input)
-			end
-		elseif phase == "roll" then
-			live = hold("roll", input)
-			live.drag = MakeDough.rollDrag({ x = p.X, y = p.Y })
-			pinPickUp()
-			rollAt(input.Position)
-		elseif shown(current).step == "sauce" then
+		-- Flour and the roll start from their tools (the crock, the resting pin), never from a
+		-- press on the board (Lawson 2026-12-02: pick up every tool, then drag it over).
+		if shown(current).step == "sauce" then
 			-- Undecided until it moves tapPixels (a spread) or ends (a pour).
 			live = hold("ladle", input)
 			live.start = Vector2.new(input.Position.X, input.Position.Y)
@@ -1536,6 +1559,17 @@ function Make.new(ctx: any, container: Frame)
 			live = hold("flour", input)
 			live.drag = MakeDough.flourDrag()
 			showScoop(input.Position)
+		end
+	end)
+	pinGrab.InputBegan:Connect(function(input: InputObject)
+		if isPress(input) then
+			dropStale(input)
+		end
+		if isPress(input) and not live and phaseOf() == "roll" then
+			-- Picked up: it follows the pointer and rolls once it is over the dough.
+			live = hold("roll", input)
+			pinPickUp()
+			rollAt(input.Position)
 		end
 	end)
 	tub.InputBegan:Connect(function(input: InputObject)
@@ -1747,9 +1781,25 @@ function Make.new(ctx: any, container: Frame)
 		if onBoard and m then
 			-- Each step's own tools in the two tool cells.
 			local inDough = step == "dough"
-			crock.Visible, tub.Visible = inDough, inDough
+			-- Once the dough is on the board the crock and tub make way for the pin.
+			local rolling = inDough and phase == "roll"
+			crock.Visible, tub.Visible = inDough and not rolling, inDough and not rolling
 			-- The resting pin is away while it is in the hand or gliding back.
-			pinRest.Visible = inDough and not pinOut
+			pinRest.Visible = rolling and not pinOut
+			pinGrab.Visible = rolling and not pinOut
+			if rolling ~= pinShown then
+				pinShown = rolling
+				if rolling and not pinOut and not Motion.reduced() then
+					-- In from the station's left edge, along the ease-out.
+					Motion.run(pinSlideKey, PIN_SLIDE, function(t: number)
+						local e = MotionPlan.easeOut(t)
+						pinRest.Position = UDim2.fromOffset(restX - (restX + pinLen / 2) * (1 - e), restY)
+					end)
+				else
+					Motion.stop(pinSlideKey)
+					pinRest.Position = UDim2.fromOffset(restX, restY)
+				end
+			end
 			pot.Visible, bowl.Visible = not inDough, not inDough
 			undo:setEnabled(canUndo(m))
 			local busy = finishing ~= nil
@@ -1891,14 +1941,14 @@ function Make.new(ctx: any, container: Frame)
 		elseif phase == "dough" then
 			return { text = "Drag the dough from the tub onto the board" }
 		elseif phase == "roll" and #shown(current).strokes == 0 then
-			return { text = "Drag across the dough to roll it out" }
+			return { text = "Pick up the rolling pin and roll it across the dough" }
 		end
 		return nil
 	end
 
 	-- First-shift pointer, one lesson per part of the dough step, then Topping's own. The
 	-- glove keeps clear of the tool column, the step label and Undo (Tutorial's hint.clear).
-	local keepClear = { stepsBox, crock, tub, pot, bowl, pinRest, undo.frame, gauge, flourGauge.frame }
+	local keepClear = { stepsBox, crock, tub, pot, bowl, pinGrab, undo.frame, gauge, flourGauge.frame }
 	local hintFor: (any) -> any
 	function station.hint(snap: any): any
 		local h = hintFor(snap)
@@ -1978,7 +2028,7 @@ function Make.new(ctx: any, container: Frame)
 		elseif phase == "roll" then
 			local m = shown(current)
 			if #m.strokes == 0 and not ctx.learned["Make.roll"] then
-				return { target = ball, text = "Drag across the dough to roll it out", from = "below" }
+				return { target = pinGrab, text = "Pick up the rolling pin and roll it across the dough", from = "below" }
 			end
 			-- Next works from the first roll, so until the first Next the pointer says what the
 			-- dough still needs and points at Next only when size and roundness get full marks.
