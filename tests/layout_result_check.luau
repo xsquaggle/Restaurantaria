@@ -120,9 +120,11 @@ local function result(over: { [string]: any }): any
 	return r
 end
 
--- The card stays until dismissed (Astra Reply 23): no timer.
-check("result card: stays until dismissed", ResultLines.STAYS_UNTIL_DISMISSED, true)
-check("result card: no hold timer left", (ResultLines :: any).holdSeconds, nil)
+-- Lawson 2026-12-02: the receipt plays and files itself (ServeSequence), and View receipt
+-- brings it back to read until closed.
+check("result card: files itself after playing", ResultLines.STAYS_UNTIL_DISMISSED, false)
+check("result card: reopens", ResultLines.REOPENS, true)
+check("result card: no hold timer here", (ResultLines :: any).holdSeconds, nil)
 local m = ResultLines.model(result({}), "Bo")
 check("title", m.title, "Bo · 100%")
 check("split: three grade parts", #m.parts, 3)
@@ -131,6 +133,7 @@ check("split: service not a grade part", m.parts[4], nil)
 check("split: pay row", m.pay, "+12 coins · Service 100")
 check("split: pay lines", table.concat(m.payLines, "|"), "+12 coins|Service 100")
 check("split: receipt Service value", m.service, 100)
+check("receipt coins: the server's tip", m.coins, 12)
 check("perfect: no notes", #m.notes, 0)
 
 m = ResultLines.model(result({ tip = 1, wait = part(62, { "Waited longer than they liked" }) }), "Ana")

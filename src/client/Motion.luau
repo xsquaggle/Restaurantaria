@@ -66,6 +66,10 @@ export type Hooks = {
 	impact: ((name: string) -> ())?,
 	complete: ((name: string) -> ())?,
 	press: (() -> ())?,
+	-- The serve payoff (ServeSequence, Sounds): one coin clink per beat (beat, of beats) and
+	-- the Done stamp landing.
+	clink: ((beat: number, beats: number) -> ())?,
+	stamp: (() -> ())?,
 }
 Motion.hooks = {} :: Hooks
 

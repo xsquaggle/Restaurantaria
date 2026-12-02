@@ -107,7 +107,15 @@ function Order.new(ctx: any, container: Frame)
 	local statusText: string? = nil
 	local selected: number? = nil
 	-- Take order is the rail's action, like Send to oven and Serve.
-	local takeButton = Widgets.button("Take order", function()
+	local takeButton: Widgets.Button
+	takeButton = Widgets.button("Take order", function()
+		-- Just brought back here by a serve: Serve sat in this same place on the rail, so a
+		-- press this soon was a second tap on Serve, not an order (invisible, like Serve's own
+		-- settle). The next press counts.
+		if ctx.justReturned and ctx.justReturned() then
+			takeButton:forgive()
+			return
+		end
 		if selected then
 			local id = selected
 			selected = nil
@@ -427,6 +435,11 @@ function Order.new(ctx: any, container: Frame)
 			end
 			room.destroy()
 		end)
+	end
+
+	-- The avatar this customer was shown as, for their face on the order's receipt.
+	function station.avatarOf(customer: any): Model?
+		return if crowd then crowd.avatar(customer.id, customer.look) else nil
 	end
 
 	function station.status(_snap: any): any

@@ -113,6 +113,9 @@ function OrderCrowd.new(room: any)
 	local pending: { [number]: { look: string, since: number, instant: boolean } } = {}
 	local failed: { [Instance]: boolean } = {}
 	local spots: { [number]: number } = {}
+	-- The look each customer's figure was built from, kept after they leave: their face on the
+	-- order's receipt is the avatar the player saw.
+	local used: { [number]: Model } = {}
 	local clock = 0
 
 	local function build(id: number, model: Model): Figure
@@ -261,6 +264,7 @@ function OrderCrowd.new(room: any)
 				if f then
 					pending[id] = nil
 					figures[id] = f
+					used[id] = template
 					seat(f)
 					if p.instant and f.spot then
 						f.pos = f.path[#f.path]
@@ -359,6 +363,21 @@ function OrderCrowd.new(room: any)
 		end
 		local crown = room.project(Vector3.new(head.Position.X, top + HEAD_PAD, head.Position.Z))
 		return x0, math.min(y0, crown.Y), x1, y1
+	end
+
+	-- The avatar a customer was shown as (their figure's look), or their own look while they
+	-- have not been shown; nil when neither is there.
+	function crowd.avatar(id: number, look: string?): Model?
+		local shown = used[id]
+		if shown and shown.Parent then
+			return shown
+		end
+		local looks = container()
+		local own = if looks and look then looks:FindFirstChild(look) else nil
+		if own and OrderCrowd.complete(own) then
+			return own :: Model
+		end
+		return nil
 	end
 
 	function crowd.destroy()
