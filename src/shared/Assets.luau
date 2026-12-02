@@ -305,6 +305,9 @@ local Assets = {
 	icon_service_small = "rbxassetid://140031168279960",
 	-- Make backdrop (batch-03-31-45), whole at 1024 x 683, opaque.
 	bg_make_station = "rbxassetid://72512311128093",
+	-- Batch 7 Cut counter, uploaded 2026-12-02 from Lawson's own copy (sha256 = batch-07 INVENTORY),
+	-- whole at 1024 x 683, opaque.
+	bg_cut_station = "rbxassetid://98281174490934",
 	-- Batch 1 pouring art: the tilted bowl framed as tool_cheese_bowl (512 px, bowl 0.93); the strands
 	-- column on a square canvas (512 px, column 0.98 high), as the code shows it in a square box.
 	tool_cheese_bowl_tilted = "rbxassetid://102991276834727",
@@ -407,7 +410,7 @@ Assets.Meta = {
 		bg_cut_clean_ivory = { width = 1024, height = 576, cols = 1, rows = 1, align = Vector2.new(0.5, 0.5) },
 		-- Astra Reply 23: Make's own backdrop, one 3:2 image, centred (uploaded at 1024 x 683).
 		bg_make_station = { width = 1536, height = 1024, cols = 1, rows = 1, align = Vector2.new(0.5, 0.5) },
-		-- Astra Reply 23 / batch 7: Cut's seafoam counter, one 3:2 image, centred (not uploaded yet).
+		-- Astra Reply 23 / batch 7: Cut's seafoam counter, one 3:2 image, centred (uploaded at 1024 x 683).
 		bg_cut_station = { width = 1536, height = 1024, cols = 1, rows = 1, align = Vector2.new(0.5, 0.5) },
 	},
 	-- Sprite sizes for art whose proportions drive layout.
