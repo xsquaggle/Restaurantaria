@@ -310,7 +310,7 @@ function Topping.new(ctx: any, container: Frame)
 	local sending: number? = nil
 
 	-- Send to oven: the rail's action for this station.
-	local send = Widgets.button("Send to oven", function()
+	local function sendNow()
 		if current and not ctx.pending[current.id] then
 			local id = current.id
 			ctx.pending[id] = true
@@ -330,7 +330,8 @@ function Topping.new(ctx: any, container: Frame)
 				ctx.refresh()
 			end)
 		end
-	end)
+	end
+	local send = Widgets.button("Send to oven", sendNow)
 	send:setIcon("icon_oven_white")
 	send.frame.Size = UDim2.fromScale(1, 1)
 	send.frame.Parent = ctx.actionHost("Topping")
@@ -465,7 +466,8 @@ function Topping.new(ctx: any, container: Frame)
 
 	local shownId: number? = nil
 	local decorPlaced = false
-	local station = { frame = frame, sendButton = send }
+	-- sendNow: Make's "Send to oven" shortcut sends the pizza the moment its cheese is done.
+	local station = { frame = frame, sendButton = send, sendNow = sendNow }
 
 	function station.refresh(snap: any)
 		local list = snap.ingredients or Recipes.IngredientOrder

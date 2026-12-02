@@ -1758,6 +1758,73 @@ function Make.new(ctx: any, container: Frame)
 	nextButton.frame.Visible = false
 	nextButton.frame.Parent = ctx.actionHost("Topping")
 
+	-- "Send to oven" straight from the cheese step (Lawson 2026-12-02: "whenever you hover over
+	-- the button, a second option should pop up that says 'Send Oven'"), for a pizza with no
+	-- toppings to add: it finishes the cheese and sends the pizza to the oven in one press.
+	-- With a mouse it rises above Next while the pointer is over either button. A touch screen
+	-- has no hover, so there Next and Send to oven share the slot side by side whenever it
+	-- applies. With both ovens busy it still shows, disabled, saying "Ovens full" (never a dead
+	-- button).
+	local ovenAfter: number? = nil -- the pizza whose finished cheese goes straight to the oven
+	local ovenEligible = false
+	local ovenFree = false
+	local hovering = false
+	local hoverKey = {}
+	local touchFirst = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+	local ovenButton = Widgets.button("Send to oven", function()
+		if not ovenEligible or not ovenFree or not current then
+			return
+		end
+		local id = current.id
+		if goNext() then
+			ovenAfter = id
+		end
+	end)
+	ovenButton:setIcon("icon_oven_white")
+	ovenButton.frame.Name = "SendToOvenShortcut"
+	ovenButton.frame.Visible = false
+	ovenButton.frame.Parent = ctx.actionHost("Topping")
+	local function layoutOven()
+		local split = touchFirst and ovenEligible
+		local show = ovenEligible and nextButton.frame.Visible and (touchFirst or hovering)
+		nextButton.frame.Size = if split then UDim2.new(0.5, -3, 1, 0) else UDim2.fromScale(1, 1)
+		if split then
+			ovenButton.frame.Position = UDim2.new(0.5, 3, 0, 0)
+			ovenButton.frame.Size = UDim2.new(0.5, -3, 1, 0)
+		else
+			ovenButton.frame.Position = UDim2.new(0, 0, -1, -8)
+			ovenButton.frame.Size = UDim2.fromScale(1, 1)
+		end
+		if show and not ovenButton.frame.Visible and not split and not Motion.reduced() then
+			ovenButton.frame.Visible = true
+			Motion.settle(ovenButton.frame, 6, Motion.T.stateFade)
+		end
+		ovenButton.frame.Visible = show
+	end
+	local function hover(on: boolean)
+		if on then
+			Motion.stop(hoverKey)
+			if not hovering then
+				hovering = true
+				layoutOven()
+			end
+		else
+			-- A short grace so the pointer can travel from Next up to the option.
+			Motion.after(hoverKey, 0.3, function()
+				hovering = false
+				layoutOven()
+			end)
+		end
+	end
+	for _, f in { nextButton.frame, ovenButton.frame } do
+		f.MouseEnter:Connect(function()
+			hover(true)
+		end)
+		f.MouseLeave:Connect(function()
+			hover(false)
+		end)
+	end
+
 	------------------------------------------------------------------------------------------
 
 	local station = { frame = frame }
@@ -1780,9 +1847,23 @@ function Make.new(ctx: any, container: Frame)
 		if finishing and (not current or current.id ~= finishing or current.make.step ~= finishingFrom) then
 			finishing = nil
 		end
+		-- A pizza sent from the cheese step goes on to the oven once its cheese is done.
+		if ovenAfter then
+			if not current or current.id ~= ovenAfter then
+				ovenAfter = nil
+			elseif current.make.step == "toppings" then
+				ovenAfter = nil
+				toppings.sendNow()
+			elseif current.make.step == "cheese" and finishing == nil then
+				ovenAfter = nil -- the finish was refused
+			end
+		end
 		dough.Visible = onBoard
 		toppingHolder.Visible = not onBoard
 		nextButton.frame.Visible = onBoard
+		if not onBoard then
+			ovenEligible = false
+		end
 		toppings.sendButton.frame.Visible = not onBoard
 		local customer = current and ctx.customer(snap, current.ticketId)
 		local recipe = customer and Recipes.ById[customer.order.recipe]
@@ -1846,12 +1927,17 @@ function Make.new(ctx: any, container: Frame)
 				elseif recipe and #recipe.toppings > 0 then "Next: toppings"
 				else "Next: finish"
 			nextButton:setLabel(if busy then "Adding..." elseif compact then "Next" else nextLabel)
+			ovenEligible = not busy and step == "cheese" and not (recipe and #recipe.toppings > 0) and canFinish(m)
+			ovenFree = ctx.freeOvenSlot(snap) == true
+			ovenButton:setEnabled(ovenFree)
+			ovenButton:setLabel(if not ovenFree then "Ovens full" elseif touchFirst or compact then "To oven" else "Send to oven")
 			crock.ImageTransparency = if flourAllowed() then 0 else 0.45
 			tub.ImageTransparency = if phase == "dough" then 0 else 0.45
 			pot.ImageTransparency = if step == "sauce" then 0 else 0.45
 			bowl.ImageTransparency = if step == "cheese" then 0 else 0.45
 			redraw()
 		end
+		layoutOven()
 	end
 
 	-- One modest pulse of Next the moment the dough shows ready (Astra r19), on every shift; it
