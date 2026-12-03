@@ -148,6 +148,71 @@ for _, sz in sizes do
 	check(name .. ": arrow under the crock", q.arrowX >= L.margin and q.arrowX <= L.margin + L.cellW, true)
 end
 
+-- The whole verb always fits its label (Studio check of 5298f46: "Flour the...", "Add
+-- the...", "Roll the...", "Spread the..." at 1680 x 605, a 179 px label at 31 px). At every
+-- size and every step the chosen verb, at the chosen size, is no wider than the label by the
+-- width guess, never under 16 px; the full words are used wherever they fit.
+do
+	local HudPlan = require(Client.HudPlan)
+	local VERBS = {
+		{ full = "Flour the board", short = "Flour board" },
+		{ full = "Add the dough", short = "Add dough" },
+		{ full = "Roll the dough", short = "Roll dough" },
+		{ full = "Spread the sauce", short = "Add sauce" },
+		{ full = "Add the cheese", short = "Add cheese" },
+		{ full = "Add the toppings", short = "Toppings" },
+	}
+	local verbSizes = table.clone(sizes)
+	table.insert(verbSizes, { 1680, 605, 0, "the Studio check's viewport" })
+	table.insert(verbSizes, { 1680, 547, 0, "the Studio check's game area under the top bar" })
+	for _, sz in verbSizes do
+		local L, c = cellFor(sz[1], sz[2], sz[3])
+		for _, n in { 5, 6 } do
+			for index = 1, n do
+				for _, meter in { false, true } do
+					if meter and not (c.mode == "inline" and index <= 2) then
+						continue
+					end
+					local v = VERBS[index]
+					local S = StationLayout.stepStrip(L.gridW, c.stripH, n, index, meter, v)
+					local name = string.format("verb %dx%d top %d step %d/%d%s", sz[1], sz[2], sz[3], index, n, if meter then " with meter" else "")
+					local room = S.verbW - math.max(6, math.floor(6 * S.k))
+					check(name .. ": a verb is chosen", S.verbText == v.full or S.verbText == v.short, true)
+					check(name .. ": at least 16 px", S.verbSize >= 16, true)
+					check(name .. ": the whole verb fits its label", HudPlan.textWidth(S.verbText, S.verbSize) <= room, true)
+					check(name .. ": reported as fitting", S.verbFits, true)
+					check(name .. ": label band still holds the type", S.bandH >= S.verbSize + 4, true)
+					local plain = StationLayout.stepStrip(L.gridW, c.stripH, n, index, meter)
+					check(name .. ": never larger than the plate's type", S.verbSize <= plain.verbSize, true)
+					-- The full words wherever they fit at two thirds of the plate's size or more.
+					local floor = math.max(16, math.ceil(plain.verbSize * 0.66))
+					if HudPlan.textWidth(v.full, floor) <= room then
+						check(name .. ": full words where they fit", S.verbText, v.full)
+						check(name .. ": at the largest size that fits", S.verbSize == plain.verbSize or HudPlan.textWidth(v.full, S.verbSize + 1) > room, true)
+					else
+						check(name .. ": short words where the full would be too small", S.verbText, v.short)
+					end
+				end
+			end
+		end
+	end
+	-- The Studio case in numbers: before the fix the label showed the full verb at the plate's
+	-- size whatever its width.
+	-- A 1680 x 547 game area (the 605 px viewport less Roblox's 58 px top bar) gives the
+	-- measured strip: 31 px type and a 179 px label, the meter in the strip's row.
+	local L, c = cellFor(1680, 547, 0)
+	local before = StationLayout.stepStrip(L.gridW, c.stripH, 5, 1, c.mode == "inline")
+	local after = StationLayout.stepStrip(L.gridW, c.stripH, 5, 1, c.mode == "inline", VERBS[1])
+	check("1680x605: the measured 31 px type", before.verbSize, 31)
+	check("1680x605: the measured label, about 179 px", math.abs(before.verbW - math.max(6, math.floor(6 * before.k)) - 179) <= 3, true)
+	local room = before.verbW - math.max(6, math.floor(6 * before.k))
+	check("1680x605: the full verb at the plate's size did not fit (the defect)", HudPlan.textWidth("Flour the board", before.verbSize) > room, true)
+	check("1680x605: the verb shown now fits", HudPlan.textWidth(after.verbText, after.verbSize) <= room, true)
+	check("1680x605: the full words", after.verbText, "Flour the board")
+	check("1680x605: well over the 16 px floor", after.verbSize >= 20, true)
+	print(string.format("  1680x605: label room %.0f px; \"Flour the board\" at %d px needs %d (cut off before); now \"%s\" at %d px needs %d", room, before.verbSize, HudPlan.textWidth("Flour the board", before.verbSize), after.verbText, after.verbSize, HudPlan.textWidth(after.verbText, after.verbSize)))
+end
+
 local summary = string.format("make strip checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(summary .. "\n" .. table.concat(failures, "\n"))

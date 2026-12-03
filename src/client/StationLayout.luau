@@ -4,6 +4,8 @@
 -- without a client. Nothing here changes food, input meaning or grades: these are where
 -- things are drawn.
 
+local HudPlan = require(script.Parent.HudPlan)
+
 local StationLayout = {}
 
 -- The reserved hint strip between the work surface and the tab bar. Phones use 31 px (34
@@ -207,6 +209,8 @@ export type StepStrip = {
 	capsuleW: number,
 	verbW: number,
 	narrow: boolean,
+	verbText: string, -- the verb as it fits the label ("" when no verbs were given)
+	verbFits: boolean, -- false: even the short verb at 16 px is wider than the label (by the guess)
 	cy: number,
 	rowTop: number,
 	rowH: number,
@@ -216,7 +220,13 @@ export type StepStrip = {
 	nodes: { StripNode },
 	meter: { x: number, y: number, w: number, h: number }?,
 }
-function StationLayout.stepStrip(gridW: number, stripH: number, n: number, index: number, meter: boolean): StepStrip
+-- verbs: the current step's verb in full and short ("Flour the board", "Flour board"). The
+-- label takes the full verb at the largest type size that fits, down to two thirds of the
+-- plate's size; under that the short verb at its largest fit. Never under 16 px (the Studio
+-- check of 5298f46 found every verb cut off at 1680 x 605: "Flour the..." in a 179 px label
+-- at 31 px). Widths are HudPlan.textWidth guesses, wide on purpose; the label itself also
+-- shrinks to fit at run time, to the same 16 px floor.
+function StationLayout.stepStrip(gridW: number, stripH: number, n: number, index: number, meter: boolean, verbs: { full: string, short: string }?): StepStrip
 	local h = math.min(stripH, 60 * StationLayout.STRIP_MAX)
 	local w = math.min(gridW, h * 186 / 60)
 	h = math.min(h, w * 60 / 186 * 1.25)
@@ -231,6 +241,27 @@ function StationLayout.stepStrip(gridW: number, stripH: number, n: number, index
 	-- characters at about 0.56 of the size, the widest pair of digits allowed for).
 	local capsuleW = math.ceil(countSize * (if narrow then 1.7 else 3.4)) + math.floor(8 * k)
 	local verbW = w - pad * 2 - capsuleW - math.floor(6 * k)
+	-- The verb's own room: the label starts max(6, 6k) px inside the band.
+	local verbRoom = verbW - math.max(6, math.floor(6 * k))
+	local verbText, verbFits = "", true
+	if verbs then
+		local function largest(text: string): number
+			local size = verbSize
+			while size > 16 and HudPlan.textWidth(text, size) > verbRoom do
+				size -= 1
+			end
+			return size
+		end
+		-- The full words down to two thirds of the plate's type size; under that the short
+		-- words read better large than the full words small.
+		local fullSize = largest(verbs.full)
+		if HudPlan.textWidth(verbs.full, fullSize) <= verbRoom and fullSize >= math.max(16, math.ceil(verbSize * 0.66)) then
+			verbText, verbSize = verbs.full, fullSize
+		else
+			verbText, verbSize = verbs.short, largest(verbs.short)
+			verbFits = HudPlan.textWidth(verbText, verbSize) <= verbRoom
+		end
+	end
 	local rowTop = bandY + bandH + math.max(2, math.floor(2 * k))
 	local rowH = h - rowTop - math.max(3, math.floor(3 * k))
 	local inner = w - pad * 2
@@ -283,6 +314,8 @@ function StationLayout.stepStrip(gridW: number, stripH: number, n: number, index
 		capsuleW = capsuleW,
 		verbW = verbW,
 		narrow = narrow,
+		verbText = verbText,
+		verbFits = verbFits,
 		cy = rowTop + rowH / 2,
 		rowTop = rowTop,
 		rowH = rowH,

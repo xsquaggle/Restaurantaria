@@ -168,6 +168,51 @@ do
 	print(string.format("  1920: chef pill %d px with \"%s\" and \"%s\", %d px to spare", plan.chef.width, chef.levelText, chef.fraction, plan.spare))
 end
 
+-- A HUD row that a layout rebuild has destroyed still gets late calls (Studio check of
+-- 5298f46: "attempt to index nil with 'PaddingLeft'" 12 times at start-up). A destroyed pill
+-- has lost its children: styling must change nothing, say so, and never error.
+do
+	local function pillOf(parts: { [string]: any })
+		return {
+			FindFirstChild = function(_self: any, name: string): any
+				return parts[name]
+			end,
+		}
+	end
+	local function whole()
+		local parts = { Pad = {}, Row = {}, Icon = {} }
+		return pillOf(parts), parts
+	end
+	local style = { pad = 7, icon = 18, gap = 4 }
+	local a, aParts = whole()
+	local b, bParts = whole()
+	check("live row: styled", HudPlan.stylePills({ a, b }, style), true)
+	check("live row: padding set", aParts.Pad.PaddingLeft.Offset, 7)
+	check("live row: both sides", bParts.Pad.PaddingRight.Offset, 7)
+	check("live row: gap set", aParts.Row.Padding.Offset, 4)
+	check("live row: icon set", bParts.Icon.Size.X.Offset, 18)
+	-- The defect's state: the row's pills destroyed, their children gone.
+	local gone = pillOf({})
+	local ok, result = pcall(HudPlan.stylePills, { gone, gone, gone }, style)
+	check("destroyed row: no error", ok, true)
+	check("destroyed row: reported", result, false)
+	-- What the old code did with the same pill, to show the check reproduces the error.
+	local reproduced = not pcall(function()
+		local padding = gone:FindFirstChild("Pad")
+		padding.PaddingLeft = 1
+	end)
+	check("destroyed row: the unguarded code errors as in Studio", reproduced, true)
+	-- All or none: one pill gone leaves the others untouched.
+	local c, cParts = whole()
+	check("half-destroyed row: reported", HudPlan.stylePills({ c, gone }, { pad = 12, icon = 28, gap = 8 }), false)
+	check("half-destroyed row: nothing changed", cParts.Pad.PaddingLeft, nil)
+	for _, missing in { "Pad", "Row", "Icon" } do
+		local parts = { Pad = {}, Row = {}, Icon = {} }
+		parts[missing] = nil
+		check("pill without " .. missing .. ": reported, no error", select(2, pcall(HudPlan.stylePills, { pillOf(parts) }, style)), false)
+	end
+end
+
 local summary = string.format("hud plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(summary .. "\n" .. table.concat(failures, "\n"))

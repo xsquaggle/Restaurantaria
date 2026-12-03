@@ -125,8 +125,8 @@ function ChefPill.new(parent: Instance, pillH: number, compact: boolean, order: 
 	})
 	local meta, fillMeta = Assets.Meta.xpTrack, Assets.Meta.xpFill
 	-- The track art is 128 px tall with its well 68 px inside; drawn so the well is about 9 px
-	-- on a phone and 12 px on a wide screen.
-	local trackH = if compact then 16 else 22
+	-- on a phone and 10 px on a wide screen.
+	local trackH = if compact then 16 else 18
 	local s = trackH / meta.height
 	local insetX, insetY = math.round(meta.insetX * s), math.round(meta.insetY * s)
 	local fillH = trackH - insetY * 2

@@ -580,7 +580,8 @@ function Make.new(ctx: any, container: Frame)
 	-- the current medallion settles over 0.14 s; the strip never changes during a drag.
 	local STEP_ICON = { flour = "icon_step_flour", dough = "food_dough_ball", roll = "icon_step_roll", sauce = "icon_step_sauce", cheese = "icon_step_cheese", toppings = "icon_step_toppings" }
 	local STEP_VERB = { flour = "Flour the board", dough = "Add the dough", roll = "Roll the dough", sauce = "Spread the sauce", cheese = "Add the cheese", toppings = "Add the toppings" }
-	-- A narrow plate (a phone's 161 px column) keeps the type at 16 px with shorter words.
+	-- Where the full verb does not fit the label beside the count (StationLayout.stepStrip
+	-- decides), the shorter words keep the type large; a phone's 161 px column holds them at 16 px.
 	local STEP_VERB_SHORT = { flour = "Flour board", dough = "Add dough", roll = "Roll dough", sauce = "Add sauce", cheese = "Add cheese", toppings = "Toppings" }
 	local CREAM = Color3.fromHex("#FFF6E3")
 	local GOLD = Color3.fromHex("#F2B84B")
@@ -593,7 +594,11 @@ function Make.new(ctx: any, container: Frame)
 			return false
 		end
 		local n = #list
-		local S = StationLayout.stepStrip(gridW, stripH, n, index, meter)
+		local current = list[index]
+		local S = StationLayout.stepStrip(gridW, stripH, n, index, meter, {
+			full = STEP_VERB[current] or STEP_NAMES[current] or "",
+			short = STEP_VERB_SHORT[current] or STEP_NAMES[current] or "",
+		})
 		local w, h, k, pad = S.w, S.h, S.k, S.pad
 		local plate = Ui.new("ImageLabel", {
 			Name = "Strip",
@@ -606,7 +611,6 @@ function Make.new(ctx: any, container: Frame)
 			Parent = stepsBox,
 		})
 		Art.apply(plate, "ui_rail_panel")
-		local current = list[index]
 		-- The cream label band: the verb at the left, the count's capsule at the right.
 		local band = Ui.new("ImageLabel", {
 			Name = "Label",
@@ -623,17 +627,21 @@ function Make.new(ctx: any, container: Frame)
 		local inset = math.max(6, math.floor(6 * k))
 		local verb = Ui.text({
 			Name = "Verb",
-			Text = (if S.narrow then STEP_VERB_SHORT[current] else STEP_VERB[current]) or STEP_NAMES[current] or "",
+			-- The whole verb, chosen and sized to fit by StationLayout.stepStrip. Should the real
+			-- face run wider than the guess, the label shrinks the type to fit (never under
+			-- 16 px) rather than cut the verb off.
+			Text = S.verbText,
 			FontFace = Theme.Font.display,
 			TextSize = S.verbSize,
+			TextScaled = true,
 			TextColor3 = C.ink,
 			TextWrapped = false,
-			TextTruncate = Enum.TextTruncate.AtEnd,
 			Position = UDim2.fromOffset(inset, 0),
 			Size = UDim2.new(0, S.verbW - inset, 1, 0),
 			ZIndex = 8,
 			Parent = band,
 		})
+		Ui.new("UITextSizeConstraint", { MinTextSize = 16, MaxTextSize = S.verbSize, Parent = verb })
 		local capsuleH = S.bandH - math.max(4, math.floor(4 * k))
 		local capsule = Ui.new("Frame", {
 			Name = "CountPlate",

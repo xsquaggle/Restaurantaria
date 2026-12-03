@@ -639,6 +639,14 @@ local function buildLayout()
 	end
 	local chefShown: HudPlan.Chef = HudPlan.chef(0, Progression.curve)
 	local function fitHud()
+		-- A build that has been torn down still has calls on their way to it (the deferred first
+		-- fit below, and TextBounds signals queued before the rebuild destroyed its labels): the
+		-- Studio check of 5298f46 logged "index nil with PaddingLeft" 12 times at start-up, six
+		-- per early rebuild (five TextBounds signals and the deferred call). A destroyed row has
+		-- no parent and its pills have lost their children; it is left alone.
+		if hud.Parent == nil or left.Parent == nil then
+			return
+		end
 		local plan = HudPlan.fit({
 			width = hudW,
 			hudH = hudH,
@@ -651,15 +659,12 @@ local function buildLayout()
 			ovenWordW = HudPlan.textWidth(if compact then "Cooking" else "Cooking 12s", if compact then 16 else math.clamp(math.floor(ringSize * 0.4), 16, 22)),
 			bannerW = if banner.Visible then widthOf(bannerText) else nil,
 		})
-		leftList.Padding = UDim.new(0, plan.groupGap)
-		for _, holder in { dayPill, coinPill, banner } do
-			local padding = holder:FindFirstChild("Pad") :: UIPadding
-			padding.PaddingLeft, padding.PaddingRight = UDim.new(0, plan.style.pad), UDim.new(0, plan.style.pad)
-			local row = holder:FindFirstChild("Row") :: UIListLayout
-			row.Padding = UDim.new(0, plan.style.gap)
-			local icon = holder:FindFirstChild("Icon") :: ImageLabel
-			icon.Size = UDim2.fromOffset(plan.style.icon, plan.style.icon)
+		-- All three pills or none (HudPlan.stylePills): a pill missing a part means the row is
+		-- gone, and nothing else is touched.
+		if not HudPlan.stylePills({ dayPill, coinPill, banner }, plan.style) then
+			return
 		end
+		leftList.Padding = UDim.new(0, plan.groupGap)
 		chef:layout(plan.chef)
 		local w = plan.ovenW
 		for i, oven in ovenRings do
@@ -672,10 +677,11 @@ local function buildLayout()
 			bannerText.Visible = plan.bannerWords
 		end
 	end
+	-- Through ctx.connect, so a rebuild disconnects them before it destroys the row.
 	for _, label in { day, coins, bannerText, chef.level, chef.fraction } do
-		label:GetPropertyChangedSignal("TextBounds"):Connect(fitHud)
+		ctx.connect(label:GetPropertyChangedSignal("TextBounds"), fitHud)
 	end
-	banner:GetPropertyChangedSignal("Visible"):Connect(fitHud)
+	ctx.connect(banner:GetPropertyChangedSignal("Visible"), fitHud)
 	local function setChef(c: HudPlan.Chef)
 		if c.level == chefShown.level and c.into == chefShown.into and c.span == chefShown.span then
 			return

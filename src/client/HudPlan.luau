@@ -125,6 +125,29 @@ HudPlan.RIGHT = 4
 HudPlan.BAR_MIN = 60 -- the XP bar's shortest length in the normal chef pill
 HudPlan.BAR_MINI = 36
 
+-- Sets the day, wallet and warning pills to a style: each pill's padding ("Pad"), the gap of
+-- its row ("Row") and its icon's size ("Icon"). All of them or none: when any pill has lost a
+-- part (a HUD row that a layout rebuild has destroyed still gets late calls), nothing is
+-- changed and the answer is false, so the caller stops there. Never errors.
+function HudPlan.stylePills(holders: { any }, style: Style): boolean
+	local parts = {}
+	for _, holder in holders do
+		local padding = holder:FindFirstChild("Pad")
+		local row = holder:FindFirstChild("Row")
+		local icon = holder:FindFirstChild("Icon")
+		if not (padding and row and icon) then
+			return false
+		end
+		table.insert(parts, { padding = padding, row = row, icon = icon })
+	end
+	for _, p in parts do
+		p.padding.PaddingLeft, p.padding.PaddingRight = UDim.new(0, style.pad), UDim.new(0, style.pad)
+		p.row.Padding = UDim.new(0, style.gap)
+		p.icon.Size = UDim2.fromOffset(style.icon, style.icon)
+	end
+	return true
+end
+
 function HudPlan.pillHeight(hudH: number, compact: boolean): number
 	return math.min(if compact then 36 else 44, hudH - 4)
 end
