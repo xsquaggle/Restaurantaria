@@ -314,28 +314,44 @@ end
 -- is one rank's part: rank, fraction at its start and at its end, and its share of the fill.
 export type Segment = { rank: number, from: number, to: number, share: number }
 
-function MotionPlan.xpSegments(fromXp: number, toXp: number, perRank: number): { Segment }
+-- perRank: XP per rank (an even curve), or a curve table { levelAt, start, span } (uneven
+-- levels: Progression.curve).
+function MotionPlan.xpSegments(fromXp: number, toXp: number, perRank: any): { Segment }
 	local segments: { Segment } = {}
-	if perRank <= 0 then
+	local levelAt: (number) -> number, start: (number) -> number, span: (number) -> number
+	if type(perRank) == "table" then
+		levelAt, start, span = perRank.levelAt, perRank.start, perRank.span
+	elseif type(perRank) == "number" and perRank > 0 then
+		levelAt = function(xp: number): number
+			return 1 + xp // perRank
+		end
+		start = function(level: number): number
+			return (level - 1) * perRank
+		end
+		span = function(_level: number): number
+			return perRank
+		end
+	else
 		return segments
 	end
 	toXp = math.max(toXp, fromXp)
 	local total = toXp - fromXp
 	local at = fromXp
 	while true do
-		local rank = 1 + at // perRank
-		local base = (rank - 1) * perRank
-		local stop = math.min(toXp, base + perRank)
+		local rank = levelAt(at)
+		local base = start(rank)
+		local size = span(rank)
+		local stop = math.min(toXp, base + size)
 		table.insert(segments, {
 			rank = rank,
-			from = (at - base) / perRank,
-			to = (stop - base) / perRank,
+			from = (at - base) / size,
+			to = (stop - base) / size,
 			share = if total > 0 then (stop - at) / total else 1,
 		})
 		at = stop
 		if at >= toXp then
 			-- A total that ends exactly on a threshold rests on the new rank at zero.
-			if total > 0 and at == base + perRank then
+			if total > 0 and at == base + size then
 				table.insert(segments, { rank = rank + 1, from = 0, to = 0, share = 0 })
 			end
 			break

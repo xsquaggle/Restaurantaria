@@ -27,6 +27,14 @@ local COUNTER = "prop3d_order_counter"
 -- otherwise the clean, restored counter is. Until restoration purchases exist the attribute
 -- is set by hand in Studio.
 local WORN_COUNTER = "prop3d_order_counter_worn"
+-- The coin shop's room upgrades (Progression.Upgrades), each its own piece so each purchase
+-- shows on its own (roadmap 2026-12-01, section 7). Each is a MeshPart in Models3D, built in
+-- Blender from Lawson's references (roadmap/progression-references-v1), with a "RoomOffset"
+-- attribute (Vector3, studs from the middle of the counter's top) set in Studio when it is
+-- imported. Not built yet: until a model is there, an owned upgrade has no piece in the room
+-- (its benefit still works); nothing is drawn in its place.
+OrderRoom.UPGRADE_MODELS = { tipJar = "prop3d_tip_jar", bench = "prop3d_bench", awning = "prop3d_awning" }
+
 -- Far from the baseplate and spawn so nothing else is in shot.
 local ORIGIN = Vector3.new(0, 400, 0)
 -- Camera height above the counter top and distance in front of its staff-side edge, in
@@ -76,6 +84,25 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 	local top = ORIGIN.Y + size.Y
 	local front = ORIGIN.Z - size.Z / 2
 	local back = ORIGIN.Z + size.Z / 2
+
+	-- The upgrades this save owns, at their measured places.
+	local owned = ctx.snapshot and ctx.snapshot.progress and ctx.snapshot.progress.upgrades or {}
+	for id, modelName in OrderRoom.UPGRADE_MODELS do
+		if owned[id] and Model3D.has(modelName) then
+			local piece = Model3D.build(modelName)
+			local source = ReplicatedStorage:FindFirstChild("Models3D")
+			local template = source and source:FindFirstChild(modelName)
+			local offset = template and template:GetAttribute("RoomOffset")
+			if piece and typeof(offset) == "Vector3" then
+				piece.Name = modelName
+				piece.CFrame = CFrame.new(ORIGIN + Vector3.new(0, size.Y, 0) + offset) * piece.CFrame.Rotation
+				piece.Parent = folder
+			elseif piece then
+				piece:Destroy()
+				warn("[OrderRoom] " .. modelName .. " has no RoomOffset attribute; not placed")
+			end
+		end
+	end
 
 	-- Warm key light from the upper left, the direction the painted stations are lit from
 	-- (the camera looks along +Z, so screen left is +X). The sun comes from the same side.

@@ -432,7 +432,7 @@ function Order.new(ctx: any, container: Frame)
 			b.frame.Visible = reaction.due and h > 0
 		end
 		for id, p in people do
-			local f = Scoring.patienceFraction(p.customer.arrivedAt, now)
+			local f = Scoring.patienceFraction(p.customer.arrivedAt, now, p.customer.patience)
 			local band = Scoring.patienceBand(f)
 			p.meter:set(f, band)
 			setBand(p, band)

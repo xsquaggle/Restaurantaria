@@ -1,0 +1,225 @@
+-- Checks for the first progression cycle: save format v2 (version number, unknown fields kept,
+-- numbers checked, version 1 saves migrate with their coins and XP, a newer save is never
+-- written over), the level curve and its free unlocks, the coin shop's purchases and the perk
+-- choice (each saved exactly once, also after a lost reply), and what upgrades and perks do to
+-- the next shift. Every save goes to an in-memory FakeStore; mock results only.
+-- Run offline with tests/offline/run.py, or from the Studio command bar after a sync.
+
+local ServerScriptService = game:GetService("ServerScriptService")
+local Server = ServerScriptService.Server
+local Shared = game:GetService("ReplicatedStorage").Shared
+local Config = require(Shared.Config)
+local Progression = require(Shared.Progression)
+local Recipes = require(Shared.Recipes)
+local FakeStore = require(Server.FakeStore)
+local SaveService = require(Server.SaveService)
+local ShiftService = require(Server.ShiftService)
+
+local failures = {}
+local passed = 0
+local function check(name: string, got: any, want: any)
+	if got == want then
+		passed += 1
+	else
+		table.insert(failures, string.format("%s: got %s, want %s", name, tostring(got), tostring(want)))
+	end
+end
+
+local KEY = "p_-5151"
+local players = {} :: { any }
+local store: any
+local savedStore = SaveService.store
+local savedProduction = SaveService.productionStore
+
+local function newPlayer(raw: any?): any
+	store = FakeStore.new()
+	store.data[KEY] = raw
+	SaveService.store = store
+	local player = { UserId = -5151, Name = "ProgressionTest" }
+	table.insert(players, player)
+	SaveService.load(player :: any)
+	return player
+end
+
+local function finish(session: any, tips: number, xp: number)
+	local shift = session.shift
+	shift.nextArrival = shift.customerCount + 1
+	shift.tips, shift.xp = tips, xp
+	if shift.tutorial then
+		shift.tutorialBonus = ShiftService.tutorialBonusFor(tips)
+	end
+	ShiftService.finishIfDone(session)
+	local t = os.clock()
+	while session.shift.settlement == "pending" and os.clock() - t < 10 do
+		task.wait(0.05)
+	end
+end
+
+local function act(session: any, action: string, args: any?): (boolean, string?)
+	return ShiftService.apply(session, action, args or {})
+end
+
+local function run()
+	SaveService.retryWait = function() end
+	SaveService.productionStore = FakeStore.new()
+
+	-- 1. Level curve (Lawson 00:48 UTC 2 Dec): L2 at 60, L3 at 160, then every 100.
+	for _, case in { { 0, 1 }, { 59, 1 }, { 60, 2 }, { 159, 2 }, { 160, 3 }, { 259, 3 }, { 260, 4 }, { 1000, 11 }, { -5, 1 }, { 0 / 0, 1 } } do
+		check("level at " .. tostring(case[1]), Progression.levelAt(case[1]), case[2])
+	end
+	check("level 2 starts at 60", Progression.levelStart(2), 60)
+	check("level 4 starts at 260", Progression.levelStart(4), 260)
+	check("span of level 1", Progression.levelSpan(1), 60)
+	check("span of level 2", Progression.levelSpan(2), 100)
+	check("span of level 5", Progression.levelSpan(5), 100)
+
+	-- 2. A version 1 save migrates: coins, XP, shifts and recipes kept; reached levels unlock.
+	local p = newPlayer({ tips = 87, xp = 170, shiftsCompleted = 9, recentShiftIds = { "a" }, unlockedRecipes = { "cheese" }, tutorialBonusPaid = true, futureThing = { x = 1 } })
+	local profile = SaveService.profiles[p]
+	check("v1: loads ok", profile.status, "ok")
+	check("v1: coins kept", profile.data.tips, 87)
+	check("v1: xp kept", profile.data.xp, 170)
+	check("v1: shifts kept", profile.data.shiftsCompleted, 9)
+	check("v1: level 3 recipes", table.concat(profile.data.unlockedRecipes, ","), "cheese,pepperoni,pepbasil,margherita")
+	check("v1: nothing written on load", store.writes, 0)
+	local s = ShiftService.start(p)
+	check("v1: basil tray at level 3", table.concat(s.shift.ingredients, ","), "pepperoni,basil")
+	-- The new recipes reach the next shift's orders (newest first for the replaced slots).
+	local orders = {}
+	for i = 1, 3 do
+		table.insert(orders, Recipes.menuOrder(s.shift.menu, i).recipe)
+	end
+	check("v1: first three orders", table.concat(orders, ","), "pepperoni,margherita,pepbasil")
+	-- Two perk choices owed (levels 2 and 3), the lowest first.
+	local snap = ShiftService.snapshot(p)
+	check("v1: snapshot level", snap.progress.level, 3)
+	check("v1: perk owed for level 2", snap.progress.perkChoice and snap.progress.perkChoice.level, 2)
+	check("v1: three perks offered", snap.progress.perkChoice and #snap.progress.perkChoice.offer, 3)
+	check("v1: rank is the level", snap.profile.rank, 3)
+
+	-- The first write turns it into version 2, keeping the unknown field.
+	finish(s, 10, 20)
+	check("v1 -> v2: saved", s.shift.settlement, "saved")
+	local stored = store.data[KEY]
+	check("v2: version", stored.version, 2)
+	check("v2: coins", stored.tips, 97)
+	check("v2: xp", stored.xp, 190)
+	check("v2: unknown field kept", type(stored.futureThing) == "table" and stored.futureThing.x, 1)
+	check("v2: pizzeria present", type(stored.businesses) == "table" and type(stored.businesses.pizzeria) == "table", true)
+
+	-- 3. Perk choice: only the owed level, only offered perks, exactly once.
+	local ok, why = act(s, "choosePerk", { id = "biggerTips", level = 3 })
+	check("perk: wrong level refused", ok, false)
+	check("perk: wrong level reason", why, "no perk choice for that level")
+	ok, why = act(s, "choosePerk", { id = "nope", level = 2 })
+	check("perk: unknown refused", why, "unknown perk")
+	ok = act(s, "choosePerk", { id = "biggerTips", level = 2 })
+	check("perk: level 2 chosen", ok, true)
+	check("perk: saved", #store.data[KEY].businesses.pizzeria.perks, 1)
+	ok = act(s, "choosePerk", { id = "lunchRush", level = 2 })
+	check("perk: a repeat for level 2 changes nothing", ok, true)
+	check("perk: still one", #store.data[KEY].businesses.pizzeria.perks, 1)
+	check("perk: still bigger tips", store.data[KEY].businesses.pizzeria.perks[1].id, "biggerTips")
+	check("perk: level 3 owed next", ShiftService.snapshot(p).progress.perkChoice.level, 3)
+	-- A lost reply: the write landed, the retry sees it done and writes nothing more.
+	store.loseAckNext = 1
+	local writes = store.writes
+	ok = act(s, "choosePerk", { id = "morePatience", level = 3 })
+	check("perk: lost reply still chosen", ok, true)
+	check("perk: lost reply wrote once", store.writes, writes + 1)
+	check("perk: two chosen", #store.data[KEY].businesses.pizzeria.perks, 2)
+	check("perk: none owed", ShiftService.snapshot(p).progress.perkChoice, nil)
+
+	-- 4. Shop: needs the coins, charges once, owned once.
+	ok, why = act(s, "buyUpgrade", { id = "awning" })
+	check("buy: awning refused (97 < 120)", why, "not enough coins")
+	check("buy: coins untouched", store.data[KEY].tips, 97)
+	ok = act(s, "buyUpgrade", { id = "tipJar" })
+	check("buy: tip jar", ok, true)
+	check("buy: charged 20", store.data[KEY].tips, 77)
+	ok = act(s, "buyUpgrade", { id = "tipJar" })
+	check("buy: second press changes nothing", ok, true)
+	check("buy: charged once", store.data[KEY].tips, 77)
+	store.loseAckNext = 1
+	ok = act(s, "buyUpgrade", { id = "bench" })
+	check("buy: bench through a lost reply", ok, true)
+	check("buy: bench charged once", store.data[KEY].tips, 17)
+	check("buy: profile follows the save", SaveService.profiles[p].data.tips, 17)
+	ok, why = act(s, "buyUpgrade", { id = "rocket" })
+	check("buy: unknown refused", why, "unknown upgrade")
+	-- A failing store: nothing paid, nothing owned, the next try works.
+	store.failNext = 3
+	ok = act(s, "buyUpgrade", { id = "awning" })
+	check("buy: failed write refused", ok, false)
+
+	-- 5. The next shift: patience +10 bench +10 perk, +1 coin jar, +1 coin perk, guests 3.
+	ok = act(s, "newShift")
+	check("next shift starts", ok, true)
+	check("effects: patience", s.shift.patience, Config.Patience.seconds + 20)
+	check("effects: coins per pizza", s.shift.effects.extraCoins, 2)
+	check("effects: guests (no awning)", s.shift.customerCount, Config.Shift.customerCount)
+	-- Nothing to buy or choose while a shift runs.
+	ok, why = act(s, "buyUpgrade", { id = "awning" })
+	check("buy: refused mid-shift", why, "shift still running")
+
+	-- 6. Effects and caps, pure.
+	local e = Progression.effects({ upgrades = { "awning" }, perks = { { level = 2, id = "lunchRush" }, { level = 3, id = "lunchRush" } } })
+	check("effects: awning + two rushes", e.guests, 3)
+	check("offer: rush capped at 2", table.find(Progression.perkOffer({ upgrades = {}, perks = { { level = 2, id = "lunchRush" }, { level = 3, id = "lunchRush" } } }), "lunchRush"), nil)
+	check("guests never past the arrival list", Config.Shift.customerCount + 3 <= #Config.Shift.arrivals, true)
+
+	-- 7. Number checks and unknown fields on a damaged save.
+	p = newPlayer({ version = 2, tips = -5, xp = 0 / 0, shiftsCompleted = 3.7, recentShiftIds = {}, unlockedRecipes = { "cheese", "pizza-of-the-future" }, businesses = { pizzeria = { upgrades = { "tipJar", "tipJar", "spaceship" }, perks = { { level = 2, id = "biggerTips" }, { level = 2, id = "lunchRush" }, { level = 1, id = "biggerTips" } }, futureCounter = 4 }, lemonade = { cups = 2 } } })
+	local d = SaveService.profiles[p].data
+	check("damaged: negative coins -> 0", d.tips, 0)
+	check("damaged: NaN xp -> 0", d.xp, 0)
+	check("damaged: fraction rounds down", d.shiftsCompleted, 3)
+	check("damaged: upgrades once, known only", table.concat(d.pizzeria.upgrades, ","), "tipJar")
+	check("damaged: one perk per level from 2", #d.pizzeria.perks, 1)
+	local encoded = SaveService.encode(d)
+	check("damaged: other business kept", encoded.businesses.lemonade.cups, 2)
+	check("damaged: pizzeria unknown kept", encoded.businesses.pizzeria.futureCounter, 4)
+
+	-- 8. A save from a newer version is played without saving.
+	p = newPlayer({ version = 3, tips = 50, xp = 70, shiftsCompleted = 4, recentShiftIds = {}, unlockedRecipes = { "cheese" } })
+	check("newer: not written", SaveService.profiles[p].status, "newer")
+	s = ShiftService.start(p)
+	finish(s, 5, 5)
+	check("newer: shift kept for the session", s.shift.settlement, "session")
+	check("newer: store untouched", store.writes, 0)
+	check("newer: store version untouched", store.data[KEY].version, 3)
+
+	-- 9. Level-up through a shift: 50 XP + 10 crosses 60 and unlocks pepperoni in the same write.
+	p = newPlayer({ tips = 0, xp = 50, shiftsCompleted = 2, recentShiftIds = {}, unlockedRecipes = { "cheese" } })
+	s = ShiftService.start(p)
+	check("pre level-up: cheese only", table.concat(s.shift.menu, ","), "cheese")
+	finish(s, 12, 10)
+	check("level-up: saved", s.shift.settlement, "saved")
+	check("level-up: pepperoni stored", table.concat(store.data[KEY].unlockedRecipes, ","), "cheese,pepperoni")
+	check("level-up: perk owed", ShiftService.snapshot(p).progress.perkChoice.level, 2)
+	local refused, reason = act(s, "newShift")
+	check("level-up: next shift waits for the perk", refused, false)
+	check("level-up: reason", reason, "choose a perk first")
+	check("level-up: perk", (act(s, "choosePerk", { id = "lunchRush", level = 2 })), true)
+	check("level-up: next shift now", (act(s, "newShift")), true)
+	check("level-up: lunch rush adds a guest", s.shift.customerCount, Config.Shift.customerCount + 1)
+	check("level-up: pepperoni on the next menu", table.concat(s.shift.menu, ","), "cheese,pepperoni")
+	check("level-up: pepperoni tray", table.concat(s.shift.ingredients, ","), "pepperoni")
+end
+
+local ok, err = pcall(run)
+SaveService.store = savedStore
+SaveService.productionStore = savedProduction
+SaveService.retryWait = task.wait
+for _, player in players do
+	ShiftService.sessions[player] = nil
+	SaveService.profiles[player] = nil
+end
+if not ok then
+	error("progression checks stopped: " .. tostring(err))
+end
+local report = string.format("progression checks: %d passed, %d failed", passed, #failures)
+if #failures > 0 then
+	error(report .. "\n" .. table.concat(failures, "\n"))
+end
+return report

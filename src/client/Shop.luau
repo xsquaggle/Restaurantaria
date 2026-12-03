@@ -1,0 +1,291 @@
+--!strict
+-- The coin shop (Astra Reply 24, 2 Dec 2026): opened from the shift summary's Shop once the
+-- shift's coins are saved. One panel (ui_panel_summary) with Back at upper left, the title, the
+-- wallet at upper right, and one row of three cards in a fixed order (Tip jar, Waiting bench,
+-- Striped awning): picture well, name, one benefit line written from the configured effect,
+-- and a footer whose state is, in her order of precedence, Owned (check), locked (lock and the
+-- named requirement), short ("Need N more" over a neutral price) or Buy (coral, coin, price).
+-- The server decides every purchase (ShiftService buyUpgrade); this screen only shows the
+-- snapshot. Back returns to the same summary; it never starts the next day.
+--
+-- Supplied art: ui_panel_summary, ui_scrim, ui_hud_pill, icon_coin, ui_button_primary_* (Buy),
+-- ui_button_secondary_* (Back and the unavailable price), icon_save_check_mark (Owned).
+-- Declared stand-ins: the three card pictures (shop_tip_jar, shop_waiting_bench,
+-- shop_striped_awning) are crops of Lawson's prop sheets until thumbnails rendered from the
+-- finished models replace them (ART-REQUESTS-PENDING AR-46); until they are uploaded the well
+-- shows its cream fill only. The lock is a live glyph. Functional pass: a 220 ms fade in and
+-- out, no other motion and no sound (the polish pass adds the wallet count and the Owned pop).
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Shared = ReplicatedStorage.Shared
+local Art = require(Shared.Art)
+local Assets = require(Shared.Assets)
+local Progression = require(Shared.Progression)
+local Motion = require(script.Parent.Motion)
+local ShopLines = require(script.Parent.ShopLines)
+local Theme = require(script.Parent.Theme)
+local Ui = require(script.Parent.Ui)
+local Widgets = require(script.Parent.Widgets)
+
+local C = Theme.Colour
+local FADE = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+-- Owned text: the success green on cream (Theme.Colour.success).
+local OWNED = C.success
+
+local Shop = {}
+
+export type View = {
+	root: GuiObject,
+	refresh: (View, any) -> (),
+	close: (View) -> (),
+}
+
+-- parent: the summary layer; area: its size; snap: the current snapshot; send(id, done) asks the
+-- server to buy; onBack: called after the shop has faded out.
+function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any, send: (string, (boolean) -> ()) -> (), onBack: () -> ()): View
+	local root = Ui.new("CanvasGroup", {
+		Name = "Shop",
+		BackgroundTransparency = 1,
+		GroupTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 45,
+		Parent = parent,
+	})
+	-- Takes every input meant for the summary behind it.
+	Ui.new("TextButton", { Name = "Block", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = root })
+	-- One scrim behind the panel, part visible (Reply 24: about 30 to 40 %).
+	local scrim = Ui.new("ImageLabel", { Name = "Scrim", BackgroundTransparency = 1, ImageTransparency = 0.65, ScaleType = Enum.ScaleType.Stretch, Size = UDim2.fromScale(1, 1), Parent = root })
+	Art.apply(scrim, "ui_scrim")
+
+	-- Panel: phone keeps 44 px at the sides, 12 at the top and 22 at the bottom (Reply 24);
+	-- desktop is at most 1534 x 956.
+	local w = if compact then area.X - 88 else math.min(1534, area.X - 120)
+	local h = if compact then area.Y - 34 else math.min(956, area.Y - 80)
+	local meta = Assets.Meta.panelSummary
+	local panel = Ui.new("ImageLabel", {
+		Name = "Panel",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, if compact then 12 else (area.Y - h) / 2),
+		Size = UDim2.fromOffset(w, h),
+		ScaleType = Enum.ScaleType.Slice,
+		SliceCenter = meta.slice,
+		SliceScale = math.min(w / meta.width, h / meta.height, 1),
+		Parent = root,
+	})
+	Art.apply(panel, "ui_panel_summary")
+
+	local pad = if compact then 14 else 40
+	local headH = if compact then 48 else 84
+	local textMain = if compact then 18 else 32
+	local textSub = if compact then 15 else 24
+	local textStatus = if compact then 14 else 22
+
+	-- Header: Back (secondary), title, wallet pill.
+	local back = Widgets.button("Back", function()
+		root:SetAttribute("Closing", true)
+		if Motion.reduced() then
+			root:Destroy()
+			onBack()
+			return
+		end
+		local t = TweenService:Create(root, FADE, { GroupTransparency = 1 })
+		t.Completed:Connect(function()
+			root:Destroy()
+			onBack()
+		end)
+		t:Play()
+	end, "secondary")
+	back.frame.Size = UDim2.fromOffset(if compact then 93 else 180, headH)
+	back.frame.Position = UDim2.fromOffset(pad, pad)
+	back.frame.Parent = panel
+	back:setLabel("< Back")
+
+	Ui.text({
+		Name = "Title",
+		Text = "Coin shop",
+		FontFace = Theme.Font.display,
+		TextSize = if compact then 26 else 52,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, pad),
+		Size = UDim2.new(0.5, 0, 0, headH),
+		Parent = panel,
+	})
+
+	local pillMeta = Assets.Meta.hudPill
+	local wallet = Ui.new("ImageLabel", {
+		Name = "Wallet",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -pad, 0, pad),
+		Size = UDim2.fromOffset(if compact then 132 else 260, headH),
+		ScaleType = Enum.ScaleType.Slice,
+		SliceCenter = pillMeta.slice,
+		SliceScale = headH / pillMeta.height,
+		Parent = panel,
+	}, {
+		Ui.new("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 6),
+		}),
+	})
+	Art.apply(wallet, "ui_hud_pill")
+	Ui.text({ Name = "Label", LayoutOrder = 1, Text = "Wallet", TextSize = textStatus, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, headH), TextWrapped = false, Parent = wallet })
+	local walletIcon = Ui.new("ImageLabel", { Name = "Coin", LayoutOrder = 2, BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, Size = UDim2.fromOffset(headH * 0.5, headH * 0.5), Parent = wallet })
+	Art.apply(walletIcon, "icon_coin")
+	local walletValue = Ui.text({ Name = "Value", LayoutOrder = 3, Text = "0", FontFace = Theme.Font.display, TextSize = textMain, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, headH), TextWrapped = false, Parent = wallet })
+
+	-- The row of cards.
+	local gap = if compact then 8 else 24
+	local rowTop = pad + headH + (if compact then 8 else 24)
+	local rowH = h - rowTop - pad
+	local cardW = math.floor((w - pad * 2 - gap * 2) / 3)
+	local footerH = if compact then 48 else 72
+	local statusH = if compact then 18 else 32
+
+	type Card = { buy: Widgets.Button, price: Widgets.Button, status: TextLabel, owned: Frame, well: ImageLabel, picture: ImageLabel, pending: boolean }
+	local cards: { [string]: Card } = {}
+
+	-- Coin and price inside a button's body, beside an optional word ("Buy").
+	local function priceContent(button: Widgets.Button, word: string?, ink: Color3, price: string)
+		button:setLabel("")
+		local row = Ui.new("Frame", { Name = "Price", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 5, Parent = button.body }, {
+			Ui.new("UIListLayout", {
+				FillDirection = Enum.FillDirection.Horizontal,
+				HorizontalAlignment = Enum.HorizontalAlignment.Center,
+				VerticalAlignment = Enum.VerticalAlignment.Center,
+				SortOrder = Enum.SortOrder.LayoutOrder,
+				Padding = UDim.new(0, 8),
+			}),
+		})
+		if word then
+			Ui.text({ Name = "Word", LayoutOrder = 1, Text = word, FontFace = Theme.Font.display, TextSize = textMain, TextColor3 = ink, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), TextWrapped = false, ZIndex = 5, Parent = row })
+		end
+		local coin = Ui.new("ImageLabel", { Name = "Coin", LayoutOrder = 2, BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, Size = UDim2.fromOffset(footerH * 0.5, footerH * 0.5), ZIndex = 5, Parent = row })
+		Art.apply(coin, "icon_coin")
+		Ui.text({ Name = "Amount", LayoutOrder = 3, Text = price, FontFace = Theme.Font.display, TextSize = textMain, TextColor3 = ink, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), TextWrapped = false, ZIndex = 5, Parent = row })
+	end
+
+	for i, upgrade in Progression.Upgrades do
+		local card = Ui.new("Frame", {
+			Name = upgrade.id,
+			BackgroundColor3 = C.paper,
+			BorderSizePixel = 0,
+			Position = UDim2.fromOffset(pad + (i - 1) * (cardW + gap), rowTop),
+			Size = UDim2.fromOffset(cardW, rowH),
+			Parent = panel,
+		}, { Ui.corner(if compact then 10 else 18), Ui.stroke(C.dough, 2) })
+		local inner = cardW - (if compact then 12 else 24)
+		-- Picture well: what is left of the card above the name, benefit, status and footer.
+		local wellH = rowH - footerH - statusH - (textMain + 6) - (textSub + 6) - (if compact then 24 else 56)
+		local well = Ui.new("ImageLabel", {
+			Name = "Well",
+			BackgroundColor3 = Color3.fromRGB(253, 245, 230),
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, if compact then 6 else 12),
+			Size = UDim2.fromOffset(inner, wellH),
+			Image = "",
+			Parent = card,
+		}, { Ui.corner(if compact then 8 else 14) })
+		local picture = Ui.new("ImageLabel", { Name = "Picture", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, Size = UDim2.fromScale(1, 1), Parent = well })
+		if Art.has(upgrade.art) then
+			Art.apply(picture, upgrade.art)
+		end
+		local y = (if compact then 6 else 12) + wellH + (if compact then 4 else 12)
+		Ui.text({ Name = "Name", Text = upgrade.name, FontFace = Theme.Font.display, TextSize = textMain, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, textMain + 6), Parent = card })
+		y += textMain + 6
+		Ui.text({ Name = "Benefit", Text = Progression.benefit(upgrade.effect), TextSize = textSub, TextColor3 = C.action, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, textSub + 6), Parent = card })
+		y += textSub + 6 + (if compact then 2 else 8)
+		local status = Ui.text({ Name = "Status", Text = "", TextSize = textStatus, TextColor3 = C.mutedInk, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, statusH), Parent = card })
+
+		local footer = Ui.new("Frame", {
+			Name = "Footer",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.new(0.5, 0, 1, if compact then -6 else -14),
+			Size = UDim2.fromOffset(inner, footerH),
+			Parent = card,
+		})
+		local entry: Card
+		local buy = Widgets.button("Buy", function()
+			if entry.pending or not entry.buy.enabled then
+				return
+			end
+			-- Reserved against a second activation while the server decides (Reply 24).
+			entry.pending = true
+			entry.buy:setEnabled(false)
+			send(upgrade.id, function(_ok: boolean)
+				entry.pending = false
+				-- The reply's snapshot has already refreshed the shop (owned, or the wallet as it
+				-- really is); a refused purchase gets its Buy back.
+				if root.Parent then
+					entry.buy:setEnabled(true)
+				end
+			end)
+		end, "primary")
+		buy.frame.Size = UDim2.fromScale(1, 1)
+		buy.frame.Parent = footer
+		priceContent(buy, "Buy", C.label, tostring(upgrade.price))
+		-- The neutral cream control for a price that can't be paid yet (short or locked).
+		local price = Widgets.button("", function() end, "secondary")
+		price.frame.Size = UDim2.fromScale(1, 1)
+		price.frame.Parent = footer
+		price:setEnabled(false)
+		priceContent(price, nil, C.mutedInk, tostring(upgrade.price))
+		local owned = Ui.new("Frame", { Name = "Owned", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = footer }, {
+			Ui.new("UIListLayout", {
+				FillDirection = Enum.FillDirection.Horizontal,
+				HorizontalAlignment = Enum.HorizontalAlignment.Center,
+				VerticalAlignment = Enum.VerticalAlignment.Center,
+				SortOrder = Enum.SortOrder.LayoutOrder,
+				Padding = UDim.new(0, 8),
+			}),
+		})
+		local check = Ui.new("ImageLabel", { Name = "Check", LayoutOrder = 1, BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, ImageColor3 = OWNED, Size = UDim2.fromOffset(footerH * 0.6, footerH * 0.6), Parent = owned })
+		Art.apply(check, "icon_save_check_mark")
+		Ui.text({ Name = "Word", LayoutOrder = 2, Text = "Owned", FontFace = Theme.Font.display, TextSize = textMain, TextColor3 = OWNED, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), TextWrapped = false, Parent = owned })
+		entry = { buy = buy, price = price, status = status, owned = owned, well = well, picture = picture, pending = false }
+		cards[upgrade.id] = entry
+	end
+
+	local view: View
+	view = {
+		root = root,
+		refresh = function(_v: View, s: any)
+			local coins, b = ShopLines.fromSnapshot(s)
+			walletValue.Text = tostring(coins)
+			for _, upgrade in Progression.Upgrades do
+				local entry = cards[upgrade.id]
+				local cv = ShopLines.cardView(b, coins, upgrade)
+				entry.buy.frame.Visible = cv.state == "buy"
+				if not entry.pending then
+					entry.buy:setEnabled(cv.canBuy and not ((s.progress or {}).writing == true))
+				end
+				entry.price.frame.Visible = cv.state == "short" or cv.state == "locked"
+				entry.owned.Visible = cv.state == "owned"
+				entry.status.Text = if cv.state == "locked" then "Locked: " .. (cv.status or "") else (cv.status or "")
+				-- Locked items are modestly subdued; everything else stays full colour.
+				entry.picture.ImageTransparency = if cv.state == "locked" then 0.45 else 0
+			end
+		end,
+		close = function(v: View)
+			v.root:Destroy()
+		end,
+	}
+	view:refresh(snap)
+	if Motion.reduced() then
+		root.GroupTransparency = 0
+	else
+		TweenService:Create(root, FADE, { GroupTransparency = 0 }):Play()
+	end
+	return view
+end
+
+return Shop

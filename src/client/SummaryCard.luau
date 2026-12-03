@@ -681,7 +681,7 @@ local function writeBar(view: View, model: any)
 		writeRank(view, SummaryLines.rankText(bar, bar.rank, true, view.tight))
 		setFill(view, bar.solidFraction, bar.fraction)
 	else
-		writeRank(view, if model.rank then string.format("Rank %d", model.rank) else "", false)
+		writeRank(view, if model.rank then string.format("Level %d", model.rank) else "", false)
 	end
 	if view.caption then
 		view.caption.Text = model.xpCaption or ""
@@ -1238,7 +1238,7 @@ local function fill(show: Show, duration: number)
 		writeBar(view, show.model)
 	end)
 	Motion.trace("phase", "xpFill")
-	local segments = MotionPlan.xpSegments(bar.fromXp, bar.toXp, bar.need)
+	local segments = MotionPlan.xpSegments(bar.fromXp, bar.toXp, bar.curve or bar.need)
 	local lastRank = if segments[1] then segments[1].rank else bar.baseRank
 	local light = nil
 	if show.light then
@@ -1462,7 +1462,7 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 	view.xpEarned.Text = "+0 XP" .. xpSuffix(model)
 	-- The XP arrives on the real pre-shift progress and fills from there.
 	if fillBar and model.bar then
-		fillAt(show, MotionPlan.xpSegments(model.bar.fromXp, model.bar.toXp, model.bar.need), 0)
+		fillAt(show, MotionPlan.xpSegments(model.bar.fromXp, model.bar.toXp, model.bar.curve or model.bar.need), 0)
 	end
 
 	-- Panel: lands from 0.9 through one overshoot, rising and fading in, as light rays and a

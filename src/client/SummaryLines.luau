@@ -19,8 +19,8 @@ function SummaryLines.build(snap: any): { string }
 		-- The lifetime count comes from the save, which doesn't hold this shift until it
 		-- settles, so it is left out while saving or after a failed save.
 		if SummaryLines.settled(snap)
-			then string.format("Rank %d · %d shift%s completed", profile.rank or 1, count, if count == 1 then "" else "s")
-			else string.format("Rank %d", profile.rank or 1),
+			then string.format("Level %d · %d shift%s completed", profile.rank or 1, count, if count == 1 then "" else "s")
+			else string.format("Level %d", profile.rank or 1),
 		-- Lawson 2026-10-28: the save line lands on "Saved!" (it fades away after a moment).
 		if snap.settlement == "saved" then "Saved!"
 			elseif snap.settlement == "retry" then "Save not confirmed. Please retry."
@@ -32,7 +32,8 @@ end
 export type XpBar = {
 	rank: number, -- rank at the shown endpoint (the server's rule: 1 + xp // xpPerRank)
 	into: number, -- XP inside that rank
-	need: number, -- XP per rank (Config.Rewards.xpPerRank), never a decorative number
+	need: number, -- XP from this level to the next (the server's curve), never a decorative number
+	curve: Curve?, -- the uneven level curve the bar was worked out on (nil: even, `need` per level)
 	fraction: number, -- into / need, 0..1
 	-- counted: the save has this shift's XP (snap.recorded), so the profile already holds it.
 	-- Before that the bar still shows where the award takes the player, as a labelled
@@ -68,22 +69,52 @@ export type Model = {
 	shopOpen: boolean,
 }
 
-function SummaryLines.bar(xp: number?, earned: number, counted: boolean, xpPerRank: number?): XpBar?
-	if type(xp) ~= "number" or type(xpPerRank) ~= "number" or xpPerRank <= 0 then
+-- A level curve: levelAt(xp), start(level) (total XP where it begins) and span(level) (XP to
+-- the next). A number is the old even curve (one rank every that many XP); a table is a curve
+-- (Progression.curve: L2 at 60 XP, L3 at 160, then every 100).
+export type Curve = { levelAt: (number) -> number, start: (number) -> number, span: (number) -> number }
+function SummaryLines.curveOf(x: any): Curve?
+	if type(x) == "number" then
+		if x <= 0 then
+			return nil
+		end
+		return {
+			levelAt = function(xp: number): number
+				return 1 + xp // x
+			end,
+			start = function(level: number): number
+				return (level - 1) * x
+			end,
+			span = function(_level: number): number
+				return x
+			end,
+		}
+	elseif type(x) == "table" then
+		return x :: Curve
+	end
+	return nil
+end
+
+function SummaryLines.bar(xp: number?, earned: number, counted: boolean, xpPerRank: any): XpBar?
+	local curve = SummaryLines.curveOf(xpPerRank)
+	if type(xp) ~= "number" or not curve then
 		return nil
 	end
+	local c = curve :: Curve
 	local fromXp = if counted then math.max(0, xp - earned) else xp
 	local toXp = if counted then xp else xp + math.max(earned, 0)
-	local rank = 1 + toXp // xpPerRank
-	local into = toXp - (rank - 1) * xpPerRank
-	local fraction = math.clamp(into / xpPerRank, 0, 1)
-	local baseRank = 1 + fromXp // xpPerRank
-	local baseFraction = math.clamp((fromXp - (baseRank - 1) * xpPerRank) / xpPerRank, 0, 1)
+	local rank = c.levelAt(toXp)
+	local need = c.span(rank)
+	local into = toXp - c.start(rank)
+	local fraction = math.clamp(into / need, 0, 1)
+	local baseRank = c.levelAt(fromXp)
+	local baseFraction = math.clamp((fromXp - c.start(baseRank)) / c.span(baseRank), 0, 1)
 	local projected = not counted and toXp > fromXp
 	return {
 		rank = rank,
 		into = into,
-		need = xpPerRank,
+		need = need,
+		curve = if type(xpPerRank) == "table" then c else nil,
 		fraction = fraction,
 		counted = counted,
 		projected = projected,
@@ -109,7 +140,8 @@ end
 -- The bar's caption at `rank` and `fraction` (any point of its fill). The XP inside the rank
 -- rounds down like the counting award label, so the two always add up. A projection says so.
 function SummaryLines.caption(bar: XpBar, rank: number, fraction: number): string
-	local text = string.format("%d / %d XP to Rank %d", math.floor(fraction * bar.need + 1e-6), bar.need, rank + 1)
+	local need = if bar.curve then bar.curve.span(rank) else bar.need
+	local text = string.format("%d / %d XP to Level %d", math.floor(fraction * need + 1e-6), need, rank + 1)
 	return if bar.projected then "Projected: " .. text else text
 end
 
@@ -119,15 +151,15 @@ end
 -- for an accepted award, on the final value.
 function SummaryLines.rankText(bar: XpBar, rank: number, final: boolean, tight: boolean): (string, boolean)
 	if bar.projected and (rank > bar.baseRank or tight) then
-		return string.format("Projected Rank %d", rank), true
+		return string.format("Projected Level %d", rank), true
 	end
 	if final and bar.counted and bar.rankUp then
-		return string.format("Rank %d · Rank up!", rank), false
+		return string.format("Level %d · Level up!", rank), false
 	end
-	return string.format("Rank %d", rank), false
+	return string.format("Level %d", rank), false
 end
 
-function SummaryLines.model(snap: any, xpPerRank: number?): Model
+function SummaryLines.model(snap: any, xpPerRank: any): Model
 	local profile = snap.profile or {}
 	local served = 0
 	for _, c in snap.customers or {} do
@@ -212,7 +244,7 @@ export type Cue = {
 	saveFresh: boolean,
 }
 
-function SummaryLines.presentation(state: { [string]: any }, snap: any, xpPerRank: number?, now: number?): Cue
+function SummaryLines.presentation(state: { [string]: any }, snap: any, xpPerRank: any, now: number?): Cue
 	local key = tostring(snap.shiftId)
 	local seen = state[key]
 	local bar = SummaryLines.bar((snap.profile or {}).xp, snap.xp or 0, snap.recorded == true, xpPerRank)

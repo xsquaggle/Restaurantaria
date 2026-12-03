@@ -11,11 +11,24 @@
 
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config = require(Shared.Config)
+local Progression = require(Shared.Progression)
 local Recipes = require(Shared.Recipes)
 local SaveBackend = require(script.Parent.SaveBackend)
 
 local RECENT_SHIFT_LIMIT = 30
 local RETRIES = 3
+
+-- Save format (code audit 2026-11-30 item 3). Version 1 had no version number. Version 2 adds
+-- `version`, keeps every field it does not know (top level, inside `businesses` and inside the
+-- pizzeria) so a newer server's additions survive an older server's write, checks every number
+-- (not a number, NaN, infinite or negative counts as 0; fractions round down), and holds the
+-- pizzeria's own progress under businesses.pizzeria (upgrades bought, perks chosen). Coins
+-- (`tips`) and `xp` stay at the top level, where version 1 kept them, so nothing moves; they
+-- belong to the pizzeria while it is the only business. A save written by a newer version
+-- than this server knows is played without saving (status "newer"), never written over.
+local VERSION = 2
+local KNOWN_FIELDS = { version = true, tips = true, xp = true, shiftsCompleted = true, recentShiftIds = true, unlockedRecipes = true, tutorialBonusPaid = true, tutorialBonusReceipt = true, businesses = true }
+local KNOWN_BUSINESS_FIELDS = { upgrades = true, perks = true }
 
 -- tutorialBonusReceipt records which shift the one-time bonus was paid to and how much, so a
 -- retry after a lost reply reports the same payment instead of guessing.
@@ -27,6 +40,15 @@ export type Data = {
 	unlockedRecipes: { string },
 	tutorialBonusPaid: boolean,
 	tutorialBonusReceipt: { shiftId: string, coins: number }?,
+	-- The pizzeria's progress (Progression.Business), format v2.
+	pizzeria: Progression.Business,
+	-- Fields this version does not know, written back unchanged (format v2): top-level ones,
+	-- other businesses, and the pizzeria's own.
+	unknown: { [string]: any },
+	otherBusinesses: { [string]: any },
+	pizzeriaUnknown: { [string]: any },
+	-- The version the save was written with, when newer than SaveService.VERSION.
+	newer: number?,
 }
 -- store: where this profile was loaded from; every write for it goes there (nil: no store).
 -- recovered: after a failed load, the save a later background load read (retryFailedLoad);
@@ -39,6 +61,7 @@ export type Receipt = { shiftId: string, tips: number, xp: number, tutorialBonus
 export type Outcome = { state: string, bonusPaid: number?, message: string? }
 
 local SaveService = {}
+SaveService.VERSION = VERSION
 SaveService.profiles = {} :: { [Player]: Profile }
 
 -- Test hook: when true, loads fail as if the DataStore were down (test and memory stores only).
@@ -72,20 +95,101 @@ function SaveService.kindOf(store: any): string
 end
 
 local function defaultData(): Data
-	return { tips = 0, xp = 0, shiftsCompleted = 0, recentShiftIds = {}, unlockedRecipes = table.clone(Recipes.Starting), tutorialBonusPaid = false }
+	return {
+		tips = 0,
+		xp = 0,
+		shiftsCompleted = 0,
+		recentShiftIds = {},
+		unlockedRecipes = table.clone(Recipes.Starting),
+		tutorialBonusPaid = false,
+		pizzeria = { upgrades = {}, perks = {} },
+		unknown = {},
+		otherBusinesses = {},
+		pizzeriaUnknown = {},
+	}
 end
+
+-- A count read from a save: a whole number from 0 up; anything else (missing, NaN, infinite,
+-- negative) is 0, and a fraction rounds down.
+local function count(v: any): number
+	if type(v) ~= "number" or v ~= v or v == math.huge or v < 0 then
+		return 0
+	end
+	return math.floor(v)
+end
+SaveService.count = count
+
+-- The pizzeria's progress from a save: known upgrade ids once each; one known perk per level
+-- (from 2), the first one listed winning.
+local function readBusiness(raw: any, data: Data)
+	if type(raw) ~= "table" then
+		return
+	end
+	for k, v in raw do
+		if not KNOWN_BUSINESS_FIELDS[k] then
+			data.pizzeriaUnknown[k] = v
+		end
+	end
+	if type(raw.upgrades) == "table" then
+		for _, id in raw.upgrades do
+			if type(id) == "string" and Progression.UpgradeById[id] and not table.find(data.pizzeria.upgrades, id) then
+				table.insert(data.pizzeria.upgrades, id)
+			end
+		end
+	end
+	if type(raw.perks) == "table" then
+		local seen = {}
+		for _, p in raw.perks do
+			if type(p) == "table" and type(p.id) == "string" and Progression.PerkById[p.id] then
+				local level = count(p.level)
+				if level >= 2 and not seen[level] then
+					seen[level] = true
+					table.insert(data.pizzeria.perks, { level = level, id = p.id })
+				end
+			end
+		end
+	end
+end
+
+-- Levels reached give their recipes (Progression.Unlocks), whatever the save listed: a version
+-- 1 save that already has the XP gets them on its first load.
+local function grantLevelUnlocks(data: Data)
+	local ids = table.clone(data.unlockedRecipes)
+	for _, id in Progression.recipesThrough(Progression.levelAt(data.xp)) do
+		table.insert(ids, id)
+	end
+	data.unlockedRecipes = Recipes.known(ids)
+end
+SaveService.grantLevelUnlocks = grantLevelUnlocks
 
 local function sanitize(raw: any): Data
 	local data = defaultData()
 	if type(raw) == "table" then
-		data.tips = if type(raw.tips) == "number" then raw.tips else 0
-		data.xp = if type(raw.xp) == "number" then raw.xp else 0
-		data.shiftsCompleted = if type(raw.shiftsCompleted) == "number" then raw.shiftsCompleted else 0
+		for k, v in raw do
+			if type(k) ~= "string" or not KNOWN_FIELDS[k] then
+				data.unknown[k] = v
+			end
+		end
+		local version = count(raw.version)
+		if version > SaveService.VERSION then
+			data.newer = version
+		end
+		if type(raw.businesses) == "table" then
+			for k, v in raw.businesses do
+				if k ~= "pizzeria" then
+					data.otherBusinesses[k] = v
+				end
+			end
+			readBusiness(raw.businesses.pizzeria, data)
+		end
+		data.tips = count(raw.tips)
+		data.xp = count(raw.xp)
+		data.shiftsCompleted = count(raw.shiftsCompleted)
 		-- Saves from before the flag existed count as used once they are past the tutorial.
 		data.tutorialBonusPaid = if type(raw.tutorialBonusPaid) == "boolean" then raw.tutorialBonusPaid else data.shiftsCompleted > 0
 		local receipt = raw.tutorialBonusReceipt
 		if type(receipt) == "table" and type(receipt.shiftId) == "string" and type(receipt.coins) == "number" then
-			data.tutorialBonusReceipt = { shiftId = receipt.shiftId, coins = receipt.coins }
+			data.tutorialBonusReceipt = { shiftId = receipt.shiftId, coins = count(receipt.coins) }
 		end
 		if type(raw.recentShiftIds) == "table" then
 			for _, id in raw.recentShiftIds do
@@ -103,8 +207,46 @@ local function sanitize(raw: any): Data
 			end
 		end
 	end
+	grantLevelUnlocks(data)
 	return data
 end
+SaveService.sanitize = sanitize
+
+-- The table written to the store (format v2): the known fields plus every unknown one.
+local function encode(data: Data): any
+	local out: { [any]: any } = {}
+	for k, v in data.unknown do
+		out[k] = v
+	end
+	local pizzeria: { [any]: any } = {}
+	for k, v in data.pizzeriaUnknown do
+		pizzeria[k] = v
+	end
+	pizzeria.upgrades = table.clone(data.pizzeria.upgrades)
+	local perks = {}
+	for _, p in data.pizzeria.perks do
+		table.insert(perks, { level = p.level, id = p.id })
+	end
+	pizzeria.perks = perks
+	local businesses: { [any]: any } = {}
+	for k, v in data.otherBusinesses do
+		businesses[k] = v
+	end
+	businesses.pizzeria = pizzeria
+	out.version = SaveService.VERSION
+	out.tips = data.tips
+	out.xp = data.xp
+	out.shiftsCompleted = data.shiftsCompleted
+	out.recentShiftIds = table.clone(data.recentShiftIds)
+	out.unlockedRecipes = table.clone(data.unlockedRecipes)
+	out.tutorialBonusPaid = data.tutorialBonusPaid
+	out.tutorialBonusReceipt = if data.tutorialBonusReceipt then table.clone(data.tutorialBonusReceipt) else nil
+	out.businesses = businesses
+	return out
+end
+SaveService.encode = encode
+
+SaveService.NEWER_MESSAGE = "This save is from a newer version of the game. Playing without saving so nothing gets overwritten."
 
 local function key(player: Player): string
 	return "p_" .. player.UserId
@@ -140,7 +282,10 @@ function SaveService.load(player: Player, onStore: any?): Profile
 			return store:GetAsync(key(player))
 		end)
 		if ok then
-			profile = { status = "ok", data = sanitize(result) }
+			local data = sanitize(result)
+			profile = if data.newer
+				then { status = "newer", data = data, message = SaveService.NEWER_MESSAGE }
+				else { status = "ok", data = data }
 		else
 			local text = tostring(result)
 			local unpublished = string.find(text, "publish", 1, true) ~= nil or string.find(text, "API", 1, true) ~= nil
@@ -210,12 +355,17 @@ function SaveService.adoptRecovered(player: Player): boolean
 	if not profile or profile.recovered == nil then
 		return false
 	end
-	SaveService.profiles[player] = { status = "ok", data = profile.recovered :: Data, store = profile.store }
+	local data = profile.recovered :: Data
+	SaveService.profiles[player] = if data.newer
+		then { status = "newer", data = data, store = profile.store, message = SaveService.NEWER_MESSAGE }
+		else { status = "ok", data = data, store = profile.store }
 	return true
 end
 
+-- The player's level (Progression's curve: L2 at 60 XP, L3 at 160, then every 100). The
+-- name "rank" stays for the snapshot field the client already reads.
 function SaveService.rank(xp: number): number
-	return 1 + xp // Config.Rewards.xpPerRank
+	return Progression.levelAt(xp)
 end
 
 -- The tutorial bonus this save paid to a shift, from its durable receipt (0 if none).
@@ -236,6 +386,8 @@ local function apply(data: Data, receipt: Receipt): number
 	end
 	data.tips += receipt.tips + paid
 	data.xp += receipt.xp
+	-- A level reached gives its recipes in the same write (Progression.Unlocks).
+	grantLevelUnlocks(data)
 	data.shiftsCompleted += 1
 	table.insert(data.recentShiftIds, receipt.shiftId)
 	while #data.recentShiftIds > RECENT_SHIFT_LIMIT do
@@ -281,13 +433,17 @@ function SaveService.commitShift(player: Player, receipt: Receipt): Outcome
 		return (profile.store :: any):UpdateAsync(key(player), function(old)
 			local data = sanitize(old)
 			latest = data
+			if data.newer then
+				-- A newer server wrote this save since it was loaded: never written over.
+				return nil
+			end
 			if table.find(data.recentShiftIds, receipt.shiftId) then
 				-- Recorded by an earlier attempt whose reply was lost; cancel the write.
 				paid = bonusRecorded(data, receipt.shiftId)
 				return nil
 			end
 			paid = apply(data, receipt)
-			return data
+			return encode(data)
 		end)
 	end)
 	if ok and paid ~= nil then
@@ -295,6 +451,57 @@ function SaveService.commitShift(player: Player, receipt: Receipt): Outcome
 		return { state = "saved", bonusPaid = paid }
 	end
 	return { state = "retry", message = "Couldn't save this shift: " .. tostring(result) }
+end
+
+-- A change to the save between shifts (a purchase, a perk choice), made exactly once. change
+-- edits the data it is given and returns "changed", "unchanged" (already done, e.g. by an
+-- earlier attempt whose reply was lost: nothing is written) or a refusal reason. It runs on
+-- the stored save inside UpdateAsync, so it decides on the latest coins, never on a stale copy.
+-- A profile that is not saving (failed load, unavailable, newer save) changes in memory only.
+-- Returns { state = "saved" | "session" | "refused" | "retry", message }.
+export type ChangeOutcome = { state: string, message: string? }
+function SaveService.change(player: Player, change: (Data) -> string): ChangeOutcome
+	local profile = SaveService.profiles[player]
+	if not profile then
+		return { state = "retry", message = "No profile" }
+	end
+	if profile.status ~= "ok" then
+		local result = change(profile.data)
+		if result ~= "changed" and result ~= "unchanged" then
+			return { state = "refused", message = result }
+		end
+		return { state = "session", message = profile.message }
+	end
+	local refusal: string? = nil
+	local latest: Data? = nil
+	local ok, result = withRetries(function()
+		refusal = nil
+		return (profile.store :: any):UpdateAsync(key(player), function(old)
+			local data = sanitize(old)
+			latest = data
+			if data.newer then
+				refusal = SaveService.NEWER_MESSAGE
+				return nil
+			end
+			local r = change(data)
+			if r == "changed" then
+				return encode(data)
+			elseif r ~= "unchanged" then
+				refusal = r
+			end
+			return nil
+		end)
+	end)
+	if not ok then
+		return { state = "retry", message = "Couldn't save: " .. tostring(result) }
+	end
+	if SaveService.profiles[player] == profile then
+		profile.data = if result ~= nil then sanitize(result) else (latest :: Data)
+	end
+	if refusal then
+		return { state = "refused", message = refusal }
+	end
+	return { state = "saved" }
 end
 
 function SaveService.release(player: Player)

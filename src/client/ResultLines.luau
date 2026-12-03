@@ -106,7 +106,21 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 	table.insert(parts, { name = "Make", score = r.make.score })
 	table.insert(parts, { name = "Bake", score = r.bake.score })
 	table.insert(parts, { name = "Cut", score = r.cut.score })
-	local coins = string.format("+%d coin%s", r.tip, if r.tip == 1 then "" else "s")
+	-- The tip jar and Bigger tips pay certain coins on top of the order's own (Progression);
+	-- the line names them so the grade's coins stay readable.
+	local extra = (r.jarCoins or 0) + (r.perkCoins or 0)
+	local paid = r.tip + extra
+	local coins = string.format("+%d coin%s", paid, if paid == 1 then "" else "s")
+	local named = {}
+	if (r.jarCoins or 0) > 0 then
+		table.insert(named, string.format("+%d tip jar", r.jarCoins))
+	end
+	if (r.perkCoins or 0) > 0 then
+		table.insert(named, string.format("+%d bigger tips", r.perkCoins))
+	end
+	if #named > 0 then
+		coins ..= " (" .. table.concat(named, ", ") .. ")"
+	end
 
 	-- One note at a time from each part (each part's first, then its second...), so a Make
 	-- with several notes never hides "Burnt" or a cut note.
@@ -179,7 +193,7 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 		notes = notes,
 		bonus = if r.bonus and r.bonus > 0 then r.bonusLine else nil,
 		service = if split then r.wait.score else nil,
-		coins = r.tip,
+		coins = paid,
 	}
 end
 

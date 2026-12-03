@@ -50,6 +50,9 @@ DEFAULT_CHECKS = [
     "tests/serve_sequence_check.luau",
     "tests/serve_reaction_check.luau",
     "tests/order_crowd_check.luau",
+    "tests/menu_check.luau",
+    "tests/progression_check.luau",
+    "tests/shop_check.luau",
     # Last: it starts CustomerLooks, after which arrivals in any later check would find looks.
     "tests/looks_folder_check.luau",
     # After it: needs customers to arrive, so it starts CustomerLooks too (start is idempotent).
