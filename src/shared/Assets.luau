@@ -312,6 +312,19 @@ local Assets = {
 	-- column on a square canvas (512 px, column 0.98 high), as the code shows it in a square box.
 	tool_cheese_bowl_tilted = "rbxassetid://102991276834727",
 	fx_cheese_falling_strands = "rbxassetid://90236132213659",
+	-- Tab animations (TabFx, 2026-12-03). NOT UPLOADED YET: an empty id shows the declared
+	-- stand-in. Smoke: eight frames cut from the delivered fx_smoke_puff_sheet (batch-03-31-45),
+	-- 256 px each, the puff's foot at the bottom centre (repo art/ui/nav-fx). The pencil has not
+	-- been made (ART-REQUESTS-PENDING AR-51): a live pencil glyph stands in.
+	fx_smoke_puff_1 = "",
+	fx_smoke_puff_2 = "",
+	fx_smoke_puff_3 = "",
+	fx_smoke_puff_4 = "",
+	fx_smoke_puff_5 = "",
+	fx_smoke_puff_6 = "",
+	fx_smoke_puff_7 = "",
+	fx_smoke_puff_8 = "",
+	icon_nav_order_pencil = "",
 	-- Uploaded 2026-10-19 with the rest; no earlier entry.
 	topping_basil_baked = "rbxassetid://76051026541638",
 	topping_mushroom_baked = "rbxassetid://130710605399267",

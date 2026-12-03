@@ -21,8 +21,11 @@ local CheeseAdvice = require(script.Parent.CheeseAdvice)
 local LevelUpCard = require(script.Parent.LevelUpCard)
 local Remote = require(script.Parent.Remote)
 local Motion = require(script.Parent.Motion)
+local NavPlan = require(script.Parent.NavPlan)
 local ResultLines = require(script.Parent.ResultLines)
 local ResultReceipt = require(script.Parent.ResultReceipt)
+local ScreenChange = require(script.Parent.ScreenChange)
+local ScreenVeil = require(script.Parent.ScreenVeil)
 local ServeReaction = require(script.Parent.ServeReaction)
 local ServeSequence = require(script.Parent.ServeSequence)
 local Shop = require(script.Parent.Shop)
@@ -30,6 +33,7 @@ local Sounds = require(script.Parent.Sounds)
 local StationLayout = require(script.Parent.StationLayout)
 local SummaryCard = require(script.Parent.SummaryCard)
 local SummaryLines = require(script.Parent.SummaryLines)
+local TabFx = require(script.Parent.TabFx)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
 local Widgets = require(script.Parent.Widgets)
@@ -47,6 +51,8 @@ local STATION_LABEL = { Topping = "Make" }
 
 local C = Theme.Colour
 local NAV_SLIDE = TweenInfo.new(Theme.Motion.station, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+-- The pill's travel while the between-screens prototype is on: with the screens (NavPlan).
+local NAV_TRAVEL = TweenInfo.new(NavPlan.T.pill, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out)
 -- The empty rail's note away from Order (QA-006 copy).
 local RAIL_NOTE = {
 	Topping = "Go to Order to start a pizza",
@@ -54,6 +60,18 @@ local RAIL_NOTE = {
 	Cut = "Take a pizza from the oven to cut",
 }
 local player = Players.LocalPlayer
+
+-- A prototype's switch: its value in the code, or in Studio the LocalPlayer attribute of that
+-- name when one is set (true or false), so it can be flipped during play to compare.
+local function prototype(attribute: string, default: boolean): boolean
+	if RunService:IsStudio() then
+		local forced = player:GetAttribute(attribute)
+		if type(forced) == "boolean" then
+			return forced
+		end
+	end
+	return default
+end
 
 pcall(function()
 	StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
@@ -336,6 +354,17 @@ end
 local backdropFill = backdrop:FindFirstChild("Fill") :: Frame
 
 local function destroyLayout()
+	if ui then
+		-- A change between screens cut short by a rebuild still happens: the new layout opens
+		-- on the screen it was heading to. The tab pictures' animations stop with their tabs.
+		local heading = ui.screenChange.cancel()
+		if heading then
+			ctx.station = heading
+		end
+		for _, t in ui.tabs do
+			t.fx.clear()
+		end
+	end
 	for _, conn in ctx.connections do
 		conn:Disconnect()
 	end
@@ -625,6 +654,23 @@ local function buildLayout()
 		Parent = root,
 	})
 
+	-- Between screens (ScreenChange, prototype): a screen's backdrop picture fades in and out
+	-- here, over the stations and the backdrop behind them and under everything made after it
+	-- (the hint strip, the rail, the tab bar). It never takes input. The probe fills a
+	-- ScreenGui set up like the backdrop's, so the picture can be laid exactly on the backdrop.
+	-- The pictures themselves are added once the stations are built (see `pictures` below).
+	local veil = Ui.new("Frame", {
+		Name = "ScreenVeil",
+		BackgroundTransparency = 1,
+		ClipsDescendants = true,
+		Position = UDim2.fromOffset(0, top),
+		Size = UDim2.new(1, 0, 1, -top),
+		Parent = root,
+	})
+	local probe = Ui.new("Frame", { Name = "ViewportProbe", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = topGui })
+	local screenVeil = ScreenVeil.new(veil, probe)
+	local screenChange = ScreenChange.new(screenVeil.stage)
+
 	local hintStrip = Widgets.hintStrip(ctx.stationSize.X, stripH, compact)
 	hintStrip.frame.Position = UDim2.fromOffset(0, top + stationH)
 	hintStrip.frame.Parent = root
@@ -727,6 +773,16 @@ local function buildLayout()
 		stations[name] = Stations[name].new(ctx, holder)
 		stations[name].holder = holder
 	end
+	-- The screens whose backdrop is a flat picture, which the change between screens can fade
+	-- (NavPlan.picture). Not one that shows the 3D room: the room is what is behind it, and its
+	-- flat painting over the room was two rooms at once (Studio check 2026-12-03).
+	local pictures: { [string]: boolean } = {}
+	for _, name in STATION_ORDER do
+		local art = Stations[name].background
+		if art and not stations[name].world3D then
+			pictures[name] = screenVeil.add(name, art)
+		end
+	end
 	-- View receipt (Order only): brings back the newest served order's receipt, still, to read
 	-- until it is closed. Bottom left over the counter front: clear of the customers' heads and
 	-- tags, the rail and the hint strip. Shown only while there is one to open.
@@ -785,10 +841,15 @@ local function buildLayout()
 	Art.apply(selected, "ui_nav_tab_selected")
 	local iconNames = {}
 	for _, name in STATION_ORDER do
-		table.insert(iconNames, "icon_nav_" .. name:lower() .. "_idle")
-		table.insert(iconNames, "icon_nav_" .. name:lower() .. "_selected")
+		for _, chosen in { false, true } do
+			local picture = NavPlan.tabPicture(name, chosen)
+			if not table.find(iconNames, picture) then
+				table.insert(iconNames, picture)
+			end
+		end
 	end
 	Art.preload(iconNames)
+	TabFx.preload()
 	local tabs = {}
 	local labelSize = if compact then 16 else math.clamp(math.floor(barH * 0.3), 18, 30)
 	local iconSize = math.round(barH * (if compact then 0.5 else 0.56))
@@ -862,7 +923,9 @@ local function buildLayout()
 			Motion.release(pop)
 			ctx.switchTo(name)
 		end)
-		tabs[name] = { label = label, icon = icon, stroke = stroke, badge = b, pop = pop, x = centreX }
+		-- What plays on the picture when the tab is chosen (TabFx).
+		local fx = TabFx.new(name, icon, iconSize)
+		tabs[name] = { label = label, icon = icon, stroke = stroke, badge = b, pop = pop, x = centreX, fx = fx }
 	end
 	local navSelected = selected
 
@@ -937,6 +1000,8 @@ local function buildLayout()
 		tabs = tabs,
 		navSelected = navSelected,
 		navBarH = barH,
+		screenChange = screenChange,
+		pictures = pictures,
 		banner = banner,
 		bannerText = bannerText,
 		toastHolder = toastHolder,
@@ -952,16 +1017,40 @@ end
 ------------------------------------------------------------------------------------------
 -- Behaviour
 
-function ctx.switchTo(name: string, instant: boolean?)
-	if not ui then
-		return
+-- The tab row answers a tap at once: the pill, each tab's picture and label, and the chosen
+-- tab's animation (TabFx, on top of the transition and never delaying the screen).
+local function showTabs(name: string, instant: boolean, changed: boolean, travel: TweenInfo)
+	local animated = prototype("RestaurantariaTabFx", NavPlan.TAB_FX)
+	for n, t in ui.tabs do
+		local on = n == name
+		-- A chosen tab keeps its colours (NavPlan.tabPicture).
+		Art.apply(t.icon, NavPlan.tabPicture(n, on))
+		t.label.TextColor3 = if on then C.label else C.ink
+		t.stroke.Enabled = on
+		if on then
+			local target = UDim2.fromOffset(t.x, ui.navBarH / 2)
+			if instant or not changed then
+				ui.navSelected.Position = target
+			else
+				TweenService:Create(ui.navSelected, travel, { Position = target }):Play()
+			end
+		end
+		if not on or not animated then
+			t.fx.clear()
+		elseif changed or instant then
+			-- A layout built with the tab already chosen shows its resting state; a tab
+			-- tapped while it is chosen keeps what it shows.
+			local moving = changed and not instant
+			t.fx.select(moving)
+			if moving and not Motion.reduced() then
+				Motion.pop(t.pop, NavPlan.T.popFrom, NavPlan.T.popPeak, NavPlan.T.pop)
+			end
+		end
 	end
-	local changed = ctx.station ~= name
-	ctx.station = name
-	-- Moving to another station is moving on: the order result closes (Astra Reply 23).
-	if changed and ctx.closeResult then
-		ctx.closeResult()
-	end
+end
+
+-- Makes `name` the screen that shows: its work surface, backdrop and main action.
+local function showStation(name: string)
 	for n, s in ui.stations do
 		s.holder.Visible = n == name
 		if s.setActive then
@@ -989,24 +1078,69 @@ function ctx.switchTo(name: string, instant: boolean?)
 	for n, f in ui.actions do
 		f.Visible = n == name
 	end
-	for n, t in ui.tabs do
-		local on = n == name
-		Art.apply(t.icon, string.format("icon_nav_%s_%s", n:lower(), if on then "selected" else "idle"))
-		t.label.TextColor3 = if on then C.label else C.ink
-		t.stroke.Enabled = on
-		if on then
-			local target = UDim2.fromOffset(t.x, ui.navBarH / 2)
-			if instant or not changed then
-				ui.navSelected.Position = target
-			else
-				TweenService:Create(ui.navSelected, NAV_SLIDE, { Position = target }):Play()
-			end
+end
+
+-- `how`: nothing for a tap (a tab, an oven pill); true for at once with nothing moving (a
+-- layout rebuild); "now" when the game moves the player itself and what follows needs the new
+-- screen in place before this returns (the return to Order after a serve).
+function ctx.switchTo(name: string, how: (boolean | string)?)
+	if not ui then
+		return
+	end
+	local instant = how == true
+	-- A change between screens still on its way lands first, so this one starts from a
+	-- settled screen (and ctx.station is the screen that shows).
+	ui.screenChange.finish()
+	local from = ctx.station
+	local changed = from ~= name
+	local moving = changed and not instant
+	-- PROTOTYPE (Lawson 2026-12-03, "will be cut if i deem it too much"): the dissolve, slide
+	-- and sounds between screens. Off, everything below the next block is skipped and a
+	-- switch is what it was before.
+	local between = moving and prototype("RestaurantariaScreenChange", NavPlan.SCREEN_CHANGE)
+	showTabs(name, instant, changed, if between then NAV_TRAVEL else NAV_SLIDE)
+	if not between then
+		ctx.station = name
+		-- Moving to another station is moving on: the order result closes (Astra Reply 23).
+		if changed and ctx.closeResult then
+			ctx.closeResult()
 		end
+		showStation(name)
+		if moving then
+			Widgets.tweenIn(ui.stations[name].holder, 24)
+		end
+		ctx.refresh()
+		return
 	end
-	if changed and not instant then
-		Widgets.tweenIn(ui.stations[name].holder, 24)
+	if ctx.closeResult then
+		ctx.closeResult()
 	end
-	ctx.refresh()
+	if how ~= "now" then
+		-- One click per accepted press and one swish per change; none when the game moves the
+		-- player itself (the serve's own sounds play then).
+		Motion.hook("tab")
+		Motion.hook("screen")
+	end
+	local leaving = ui.stations[from]
+	ui.screenChange.play({
+		to = name,
+		picture = NavPlan.picture(from, name, ui.pictures),
+		mode = if Motion.reduced() then "reduced" elseif how == "now" then "reveal" else "full",
+		dir = NavPlan.direction(STATION_ORDER, from, name),
+		slide = NavPlan.slide(ctx.stationSize.X),
+		-- A station that shows the 3D room keeps its frame still: its name tags follow the
+		-- customers' heads.
+		leaving = if leaving and not leaving.world3D then leaving.holder else nil,
+		entering = function(): GuiObject?
+			local s = ui and ui.stations[name]
+			return if s and not s.world3D then s.holder else nil
+		end,
+		swap = function()
+			ctx.station = name
+			showStation(name)
+			ctx.refresh()
+		end,
+	})
 end
 
 -- Results of an action never move the player: the destination tab flashes instead, so a
@@ -1309,7 +1443,8 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 		-- plays there without the room's reaction.
 		if ctx.station == "Cut" then
 			ctx.autoReturnAt = os.clock()
-			ctx.switchTo("Order")
+			-- "now": the receipt and the customer's reaction below need the room in place.
+			ctx.switchTo("Order", "now")
 		end
 	end
 	-- Wording from ResultLines (offline-checked); the layout below draws it. The cheese line
