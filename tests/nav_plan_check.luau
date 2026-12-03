@@ -66,6 +66,30 @@ check("phone slide (487 px surface) at the floor", NavPlan.slide(487), 20)
 check("desktop slide (1459 px surface) at the cap", NavPlan.slide(1459), 44)
 check("between: 3% of the width", NavPlan.slide(1000), 30)
 
+-- Whose backdrop picture covers a change. The 3D room (Order in play) has none: going there
+-- the picture is the one of the screen being left (Studio check 2026-12-03: the room's flat
+-- painting over the room was two rooms at once).
+do
+	local flat = { Topping = true, Bake = true, Cut = true }
+	check("picture: the next screen's own", NavPlan.picture("Topping", "Bake", flat), "Bake")
+	check("picture: out of the room, the next screen's own", NavPlan.picture("Order", "Cut", flat), "Cut")
+	check("picture: into the room, the screen being left", NavPlan.picture("Cut", "Order", flat), "Cut")
+	check("picture: into the room from each screen", NavPlan.picture("Topping", "Order", flat), "Topping")
+	check("picture: never the room's own", NavPlan.picture("Bake", "Order", flat) ~= "Order", true)
+	check("picture: none when neither screen has one", NavPlan.picture("Order", "Order", flat), nil)
+	check("picture: none from nowhere into the room", NavPlan.picture(nil, "Order", flat), nil)
+	check("picture: none with no pictures at all", NavPlan.picture("Topping", "Bake", {}), nil)
+	-- Without the 3D room (it is not available) Order is a flat screen like the others.
+	local all = { Order = true, Topping = true, Bake = true, Cut = true }
+	check("picture: a flat Order uses its own", NavPlan.picture("Cut", "Order", all), "Order")
+end
+
+-- The sounds are over inside their limits whatever the file's length: the click inside the
+-- sound style's 35 to 80 ms, the swish with the change.
+check("click over within 80 ms", NavPlan.T.clickOver <= 0.08 and NavPlan.T.clickOver >= 0.035, true)
+check("swish over with the change", NavPlan.T.swishOver <= NavPlan.T.change, true)
+check("the fade is part of the sound", NavPlan.T.soundFade > 0 and NavPlan.T.soundFade < 1, true)
+
 ------------------------------------------------------------------------------------------
 -- The change: clear, solid at the swap, clear again, the next screen exactly in place.
 

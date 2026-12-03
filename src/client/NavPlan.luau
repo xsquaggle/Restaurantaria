@@ -43,6 +43,12 @@ NavPlan.T = {
 	popFrom = 0.94,
 	popPeak = 1.08,
 	pop = 0.22,
+	-- How long the two sounds may be heard, whatever the file's own length (the first
+	-- candidates measured 288 ms and 350 ms in Studio): the click inside the sound style's
+	-- 35 to 80 ms, the swish over with the change. Each fades out over its last `soundFade`.
+	clickOver = 0.08,
+	swishOver = 0.22,
+	soundFade = 0.4,
 }
 
 local function clamp01(x: number): number
@@ -65,6 +71,18 @@ function NavPlan.direction(order: { string }, from: string?, to: string): number
 		return 0
 	end
 	return if b > a then 1 else -1
+end
+
+-- Whose backdrop picture covers a change from `from` to `to` (`flat`: the screens that have
+-- one). The next screen's own. A screen that shows the 3D room has none, the room is what is
+-- behind it (Studio check 2026-12-03: its flat painting showed over the room and the two
+-- ghosted), so going there the picture is that of the screen being left, which then
+-- dissolves into the room. nil: no picture, the screens swap as they are.
+function NavPlan.picture(from: string?, to: string, flat: { [string]: boolean }): string?
+	if flat[to] then
+		return to
+	end
+	return if from and from ~= to and flat[from] then from else nil
 end
 
 -- Pixels the next screen slides, for a work surface `width` px wide.

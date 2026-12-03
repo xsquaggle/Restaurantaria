@@ -1,15 +1,17 @@
 --!strict
--- What the move between two screens draws (ScreenChange's Stage; prototype, see there): the
--- next screen's backdrop picture over the stations, faded in and out, and the screens' frames
+-- What the move between two screens draws (ScreenChange's Stage; prototype, see there): one
+-- screen's backdrop picture over the stations, faded in and out, and the screens' frames
 -- slid a few pixels. A station's backdrop is delivered art; only its opacity is animated here
 -- (as with Astra's scrim). No station is looked inside, so nothing a station animates itself
 -- can be disturbed, and the picture never takes input.
 --
 -- The picture has to lie exactly on the real backdrop, which lives in another ScreenGui (the
 -- full-viewport one behind the game). It is placed from the two layers' AbsolutePosition, so
--- whatever inset the engine gives either of them cancels out. NOT YET SEEN IN STUDIO: the
--- first Studio sync should hold the motion clock mid-change (RestaurantariaMotionClock) and
--- check that the backdrop does not jump at the swap.
+-- whatever inset the engine gives either of them cancels out. Studio check 2026-12-03 (motion
+-- clock held mid-change, 1680 x 605): Make and Cut half a pixel off, Bake none.
+--
+-- Only screens whose backdrop is a flat picture get one here. The 3D room is not a picture:
+-- Main leaves it out and NavPlan.picture chooses the other screen's.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -24,8 +26,9 @@ local ScreenVeil = {}
 type Veil = { holder: Frame, tiles: { ImageLabel }, names: { string }, meta: any, kept: boolean }
 
 export type ScreenVeil = {
-	-- The backdrop `art` (Assets.Meta.backgrounds) as the picture for the screen `name`.
-	add: (name: string, art: string) -> (),
+	-- The backdrop `art` (Assets.Meta.backgrounds) as the picture of the screen `name`.
+	-- False when there is no such backdrop (the screen then has no picture).
+	add: (name: string, art: string) -> boolean,
 	stage: ScreenChange.Stage,
 }
 
@@ -35,10 +38,10 @@ export type ScreenVeil = {
 function ScreenVeil.new(clip: Frame, layer: GuiObject): ScreenVeil
 	local veils: { [string]: Veil } = {}
 
-	local function add(name: string, art: string)
+	local function add(name: string, art: string): boolean
 		local meta = Assets.Meta.backgrounds[art]
 		if not meta then
-			return
+			return false
 		end
 		local holder = Ui.new("Frame", { Name = name, BackgroundTransparency = 1, Parent = clip })
 		local tiles: { ImageLabel } = {}
@@ -73,11 +76,12 @@ function ScreenVeil.new(clip: Frame, layer: GuiObject): ScreenVeil
 			Art.preload(names)
 		end
 		veils[name] = { holder = holder, tiles = tiles, names = names, meta = meta, kept = uploaded }
+		return true
 	end
 
 	local stage: ScreenChange.Stage = {
-		begin = function(to: string)
-			local veil = veils[to]
+		begin = function(picture: string)
+			local veil = veils[picture]
 			if not veil then
 				return
 			end
@@ -96,8 +100,8 @@ function ScreenVeil.new(clip: Frame, layer: GuiObject): ScreenVeil
 				end
 			end
 		end,
-		solid = function(to: string, amount: number)
-			local veil = veils[to]
+		solid = function(picture: string, amount: number)
+			local veil = veils[picture]
 			if veil then
 				for _, tile in veil.tiles do
 					tile.ImageTransparency = 1 - amount
@@ -107,8 +111,8 @@ function ScreenVeil.new(clip: Frame, layer: GuiObject): ScreenVeil
 		shift = function(frame: any, px: number)
 			(frame :: GuiObject).Position = UDim2.fromOffset(px, 0)
 		end,
-		done = function(to: string)
-			local veil = veils[to]
+		done = function(picture: string)
+			local veil = veils[picture]
 			if veil then
 				for _, tile in veil.tiles do
 					tile.ImageTransparency = 1

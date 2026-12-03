@@ -9,6 +9,8 @@
 -- (the swap is the unchanged switch, run at that moment), then that picture fades away while
 -- the next screen's content slides its last few pixels into place. The screen underneath
 -- stays live the whole time: the one being left until the swap, the next one from it.
+-- Going to the 3D room, which has no picture, the picture is the backdrop of the screen being
+-- left instead (NavPlan.picture): its content dissolves away, then it fades into the room.
 --
 -- This module is the sequence only: what happens when, exactly once, whatever interrupts it
 -- (another tap, a layout rebuild, a long frame). It draws nothing itself; a Stage does
@@ -21,19 +23,22 @@ local NavPlan = require(script.Parent.NavPlan)
 local ScreenChange = {}
 
 export type Stage = {
-	-- Gets the picture of the screen `to` ready, in place over the backdrop and clear.
-	begin: (to: string) -> (),
+	-- Gets the backdrop picture of the screen `picture` ready, in place and clear.
+	begin: (picture: string) -> (),
 	-- How solid that picture is: 0 clear, 1 solid.
-	solid: (to: string, amount: number) -> (),
+	solid: (picture: string, amount: number) -> (),
 	-- Moves a screen's frame `px` sideways from its place (0: exactly in place).
 	shift: (frame: any, px: number) -> (),
 	-- The change is over: the picture is clear and can be put away.
-	done: (to: string) -> (),
+	done: (picture: string) -> (),
 }
 
 export type Play = {
-	-- The screen being opened (the key its picture was added under).
+	-- The screen being opened.
 	to: string,
+	-- The screen whose backdrop picture covers the change (the key it was added under):
+	-- NavPlan.picture. nil: no picture, the screens swap and slide without one.
+	picture: string?,
 	mode: NavPlan.Mode,
 	-- 1: the next screen comes from the right, -1 from the left, 0 no slide.
 	dir: number,
@@ -68,8 +73,11 @@ function ScreenChange.new(stage: Stage): ScreenChange
 		self.finish()
 		local total = NavPlan.changeLength(o.mode)
 		local run = { o = o, swapped = false, entering = nil :: any }
+		local picture = o.picture
 		current = run
-		stage.begin(o.to)
+		if picture then
+			stage.begin(picture)
+		end
 		local function swap()
 			if run.swapped then
 				return
@@ -95,7 +103,9 @@ function ScreenChange.new(stage: Stage): ScreenChange
 					return
 				end
 			end
-			stage.solid(o.to, c.veil)
+			if picture then
+				stage.solid(picture, c.veil)
+			end
 			if not run.swapped then
 				if o.leaving then
 					stage.shift(o.leaving, -o.dir * o.slide * NavPlan.T.leaveShare * c.leave)
@@ -106,7 +116,9 @@ function ScreenChange.new(stage: Stage): ScreenChange
 		end, function()
 			if current == run then
 				current = nil
-				stage.done(o.to)
+				if picture then
+					stage.done(picture)
+				end
 			end
 		end)
 	end

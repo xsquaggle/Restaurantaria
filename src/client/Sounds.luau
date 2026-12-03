@@ -17,10 +17,15 @@
 -- picked by name without Studio. A slot may list several candidates; the first that loads is
 -- the one played (the client's file names differ between .wav and .mp3 across versions), and
 -- a slot none of whose candidates load stays silent. Replace or reorder after an audition.
+-- Studio check 2026-12-03: all of them load; clickfast.wav is 288 ms long and swoosh.wav
+-- 432 ms (350 ms at its speed), both longer than the slot asks for, so each slot now ends its
+-- sound itself (Sounds.OVER): a fade over the tail, done by the limit. Still unheard by Lawson.
 
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 
 local Motion = require(script.Parent.Motion)
+local NavPlan = require(script.Parent.NavPlan)
 
 local Sounds = {}
 
@@ -34,9 +39,13 @@ Sounds.IDS = {
 } :: { [string]: string | { string } }
 -- Starting values to tune in audition: the swish sits well under the click.
 Sounds.VOLUME = { clink = 0.45, stamp = 0.5, tab = 0.3, screen = 0.14 }
--- Playback speed of a slot (1 when absent): the swish a little quicker and higher, so it is
--- over with the 220 ms change.
+-- Playback speed of a slot (1 when absent): the swish a little quicker and higher (the file
+-- then runs 350 ms; Sounds.OVER ends it with the 220 ms change).
 Sounds.SPEED = { screen = 1.25 } :: { [string]: number }
+-- Seconds after which a slot's sound is over, whatever the file's length (absent: the whole
+-- file plays). The volume fades to nothing over the last NavPlan.T.soundFade of it. PROPOSAL,
+-- unheard: remove a line here to hear the candidate whole.
+Sounds.OVER = { tab = NavPlan.T.clickOver, screen = NavPlan.T.swishOver } :: { [string]: number }
 -- Each later clink of one payout plays this much higher, reset with the next payout (at most
 -- four beats: +9 %, "very small bounded pitch steps"). A starting value to tune in audition.
 Sounds.PITCH_STEP = 0.03
@@ -86,6 +95,18 @@ function Sounds.install()
 			c:Destroy()
 		end)
 		c:Play()
+		local over = Sounds.OVER[name]
+		if over then
+			local fade = over * NavPlan.T.soundFade
+			local out = TweenInfo.new(fade, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, over - fade)
+			TweenService:Create(c, out, { Volume = 0 }):Play()
+			task.delay(over, function()
+				-- Still there: the file is longer than the slot allows.
+				if c.Parent then
+					c:Destroy()
+				end
+			end)
+		end
 	end
 	if made.clink then
 		Motion.hooks.clink = function(beat: number, _beats: number)

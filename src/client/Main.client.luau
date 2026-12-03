@@ -654,10 +654,11 @@ local function buildLayout()
 		Parent = root,
 	})
 
-	-- Between screens (ScreenChange, prototype): the next screen's backdrop picture fades in
-	-- and out here, over the stations and the backdrop behind them and under everything made
-	-- after it (the hint strip, the rail, the tab bar). It never takes input. The probe fills a
+	-- Between screens (ScreenChange, prototype): a screen's backdrop picture fades in and out
+	-- here, over the stations and the backdrop behind them and under everything made after it
+	-- (the hint strip, the rail, the tab bar). It never takes input. The probe fills a
 	-- ScreenGui set up like the backdrop's, so the picture can be laid exactly on the backdrop.
+	-- The pictures themselves are added once the stations are built (see `pictures` below).
 	local veil = Ui.new("Frame", {
 		Name = "ScreenVeil",
 		BackgroundTransparency = 1,
@@ -668,12 +669,6 @@ local function buildLayout()
 	})
 	local probe = Ui.new("Frame", { Name = "ViewportProbe", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = topGui })
 	local screenVeil = ScreenVeil.new(veil, probe)
-	for _, name in STATION_ORDER do
-		local art = Stations[name].background
-		if art then
-			screenVeil.add(name, art)
-		end
-	end
 	local screenChange = ScreenChange.new(screenVeil.stage)
 
 	local hintStrip = Widgets.hintStrip(ctx.stationSize.X, stripH, compact)
@@ -777,6 +772,16 @@ local function buildLayout()
 		local holder = Ui.new("Frame", { Name = name, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, Parent = stationArea })
 		stations[name] = Stations[name].new(ctx, holder)
 		stations[name].holder = holder
+	end
+	-- The screens whose backdrop is a flat picture, which the change between screens can fade
+	-- (NavPlan.picture). Not one that shows the 3D room: the room is what is behind it, and its
+	-- flat painting over the room was two rooms at once (Studio check 2026-12-03).
+	local pictures: { [string]: boolean } = {}
+	for _, name in STATION_ORDER do
+		local art = Stations[name].background
+		if art and not stations[name].world3D then
+			pictures[name] = screenVeil.add(name, art)
+		end
 	end
 	-- View receipt (Order only): brings back the newest served order's receipt, still, to read
 	-- until it is closed. Bottom left over the counter front: clear of the customers' heads and
@@ -992,6 +997,7 @@ local function buildLayout()
 		navSelected = navSelected,
 		navBarH = barH,
 		screenChange = screenChange,
+		pictures = pictures,
 		banner = banner,
 		bannerText = bannerText,
 		toastHolder = toastHolder,
@@ -1113,6 +1119,7 @@ function ctx.switchTo(name: string, how: (boolean | string)?)
 	local leaving = ui.stations[from]
 	ui.screenChange.play({
 		to = name,
+		picture = NavPlan.picture(from, name, ui.pictures),
 		mode = if Motion.reduced() then "reduced" elseif how == "now" then "reveal" else "full",
 		dir = NavPlan.direction(STATION_ORDER, from, name),
 		slide = NavPlan.slide(ctx.stationSize.X),

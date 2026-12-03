@@ -3,7 +3,9 @@
 -- second tap part-way, a layout rebuild, a swap that itself starts another change); the screen
 -- being left only moves before the swap and is back in place at it; the next screen ends
 -- exactly in place with the picture clear; the game moving the player itself ("reveal") and
--- reduced motion swap before play() returns. Drives the real Motion driver with a stand-in
+-- reduced motion swap before play() returns; going to the 3D room, the picture is the one of
+-- the screen being left, never the room's own flat painting (Studio check 2026-12-03); with
+-- no picture at all the screens still swap and slide. Drives the real Motion driver with a stand-in
 -- Heartbeat on the mock's virtual clock and a recording Stage in place of the picture. Mock
 -- only: what it looks like is for Lawson to judge in play.
 
@@ -57,6 +59,10 @@ local function world()
 		shift = {} :: { [string]: number },
 		log = {} :: { string },
 		maxSolid = 0,
+		-- The screens with a flat backdrop picture (Main's `pictures`), and the screen that
+		-- shows the 3D room, whose frame never slides (nil: none does).
+		flat = { Order = true, Topping = true, Bake = true, Cut = true } :: { [string]: boolean },
+		room = nil :: string?,
 	}
 	w.stage = {
 		begin = function(to: string)
@@ -80,12 +86,13 @@ local function world()
 	function w.go(to: string, mode: string, dir: number, extra: (() -> ())?)
 		w.change.play({
 			to = to,
+			picture = NavPlan.picture(w.live, to, w.flat),
 			mode = mode :: any,
 			dir = dir,
 			slide = 40,
-			leaving = w.live,
+			leaving = if w.live ~= w.room then w.live else nil,
 			entering = function()
-				return to
+				return if to ~= w.room then to else nil
 			end,
 			swap = function()
 				w.live = to
@@ -292,7 +299,90 @@ do
 	check("nested: nothing left running", #beats, 0)
 end
 
--- 11. The tab pictures' lengths never hold the screen: a change is over long before them.
+-- 11. Into the 3D room (Studio check 2026-12-03: the room's flat painting showed over the
+-- room and the two ghosted). The room has no picture: the one of the screen being left
+-- covers its own content, then fades into the room. The room's frame never slides.
+do
+	local w = world()
+	w.live = "Cut"
+	w.room = "Order"
+	w.flat.Order = nil
+	w.go("Order", "full", -1)
+	check("room: the picture is the screen being left", w.log[1], "begin Cut")
+	check("room: still heading to the room", w.change.heading(), "Order")
+	frames(3, 1 / 60)
+	check("room: the old screen is still live at 50 ms", w.live, "Cut")
+	check("room: its own backdrop is covering it", (w.solid.Cut or 0) > 0.5, true)
+	check("room: it moves away a little", (w.shift.Cut or 0) > 0, true)
+	frames(3, 1 / 60)
+	check("room: swapped by 100 ms", w.live, "Order")
+	check("room: the old screen is back in place", w.shift.Cut, 0)
+	check("room: the picture is fading into the room", (w.solid.Cut or 0) > 0 and (w.solid.Cut or 0) < 1, true)
+	frames(12, 1 / 60)
+	check("room: one swap", table.concat(w.swaps, ","), "Order")
+	check("room: the picture is clear", w.solid.Cut, 0)
+	check("room: the picture was put away", w.log[#w.log], "done Cut")
+	check("room: the room's own painting was never drawn", w.solid.Order, nil)
+	check("room: only one picture was used", table.concat(w.log, ","), "begin Cut,done Cut")
+	check("room: the room's frame never moved", w.shift.Order, nil)
+	check("room: got solid before the swap showed", w.maxSolid > 0.95, true)
+	check("room: nothing left running", #beats, 0)
+end
+
+-- 12. Back to the room after a serve ("reveal") and with reduced motion: the room is live
+-- before play() returns, under the solid picture of the screen just left, which then fades.
+for _, mode in { "reveal", "reduced" } do
+	local w = world()
+	w.live = "Cut"
+	w.room = "Order"
+	w.flat.Order = nil
+	w.go("Order", mode, -1)
+	check(mode .. " to the room: live before play returns", w.live, "Order")
+	check(mode .. " to the room: under the picture of the screen left", w.solid.Cut, 1)
+	check(mode .. " to the room: not its own painting", w.solid.Order, nil)
+	frames(20, 1 / 60)
+	check(mode .. " to the room: the picture is clear", w.solid.Cut, 0)
+	check(mode .. " to the room: put away", table.concat(w.log, ","), "begin Cut,done Cut")
+	check(mode .. " to the room: one swap", table.concat(w.swaps, ","), "Order")
+	check(mode .. " to the room: nothing left running", #beats, 0)
+end
+
+-- 13. Out of the room: the next screen's own picture, over the room, as for any other screen.
+do
+	local w = world()
+	w.room = "Order"
+	w.flat.Order = nil
+	w.go("Bake", "full", 1)
+	check("from the room: the next screen's picture", w.log[1], "begin Bake")
+	frames(3, 1 / 60)
+	check("from the room: the room's frame stays still", w.shift.Order, nil)
+	frames(15, 1 / 60)
+	check("from the room: the next screen is in place", w.shift.Bake, 0)
+	check("from the room: put away", table.concat(w.log, ","), "begin Bake,done Bake")
+end
+
+-- 14. No picture on either side: nothing is drawn over the screens, and the change is still
+-- one swap with the next screen sliding into place.
+do
+	local w = world()
+	w.flat = {}
+	w.go("Bake", "full", 1)
+	check("no picture: heading to Bake", w.change.heading(), "Bake")
+	frames(3, 1 / 60)
+	check("no picture: the old screen still moves away", (w.shift.Order or 0) < 0, true)
+	frames(15, 1 / 60)
+	check("no picture: one swap", table.concat(w.swaps, ","), "Bake")
+	check("no picture: the next screen is in place", w.shift.Bake, 0)
+	check("no picture: nothing was drawn", #w.log, 0)
+	check("no picture: nothing was made solid", w.maxSolid, 0)
+	check("no picture: nothing left running", #beats, 0)
+	w.go("Cut", "full", 1)
+	w.change.finish()
+	check("no picture: finish still lands the change", w.live, "Cut")
+	check("no picture: and rests the screen", w.shift.Cut, 0)
+end
+
+-- 15. The tab pictures' lengths never hold the screen: a change is over long before them.
 check("the change ends before any tab animation does", NavPlan.changeLength("full") < NavPlan.length("Cut"), true)
 check("the motion driver is idle at the end", Motion.isRunning({}), false)
 
