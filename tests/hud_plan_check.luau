@@ -89,7 +89,7 @@ local function phone(width: number, day: number, coins: number, xp: number, bann
 		levelW = HudPlan.textWidth(chef.levelText, 16),
 		shortLevelW = HudPlan.textWidth(chef.shortText, 16),
 		fractionW = HudPlan.textWidth(chef.fraction, 16),
-		ovenWordW = HudPlan.textWidth("Cooking", 16),
+		ovenWordW = HudPlan.ovenWordWidth(true, 16),
 		bannerW = if banner then HudPlan.textWidth(banner, 16) else nil,
 	}), chef
 end
@@ -106,7 +106,7 @@ for _, c in {
 	check(name .. ": portrait a steady 32 px circle", plan.chef.portrait, 32)
 	check(name .. ": day and wallet tightened first", plan.tier >= 2, true)
 	local ring = HudPlan.ovenRing(56, true)
-	check(name .. ": oven pill holds its ring and word", plan.ovenW >= ring + HudPlan.textWidth("Cooking", 16), true)
+	check(name .. ": oven pill holds its ring and its longest word", plan.ovenW >= ring + HudPlan.textWidth("Overdone", 16), true)
 	print(string.format("  %s: step %d, chef pill %d px (%s), oven pills %d px, %d px to spare", name, plan.tier, plan.chef.width, chef.levelText, plan.ovenW, plan.spare))
 end
 check("phone: the oven badge is at least her 27 px", HudPlan.ovenRing(56, true) >= 27, true)
@@ -160,7 +160,7 @@ do
 		levelW = HudPlan.textWidth(chef.levelText, 22),
 		shortLevelW = HudPlan.textWidth(chef.shortText, 22),
 		fractionW = HudPlan.textWidth(chef.fraction, 16),
-		ovenWordW = HudPlan.textWidth("Cooking 12s", 22),
+		ovenWordW = HudPlan.ovenWordWidth(false, 22),
 	})
 	check("1920: nothing gives way", plan.tier, 1)
 	check("1920: level and exact fraction", plan.chef.mode, "wide")
@@ -212,6 +212,18 @@ do
 		check("pill without " .. missing .. ": reported, no error", select(2, pcall(HudPlan.stylePills, { pillOf(parts) }, style)), false)
 	end
 end
+
+-- The width guess against the Studio measurements it was calibrated on, and the longest oven
+-- word (the narrowed pill was sized for "Cooking"; a phone also shows "Overdone").
+check("guess covers the measured Day 1 (48 px at 22)", HudPlan.textWidth("Day 1", 22) >= 48, true)
+check("guess covers the measured 0 coins (64 px at 22)", HudPlan.textWidth("0 coins", 22) >= 64, true)
+check("guess within 15% of Day 1", HudPlan.textWidth("Day 1", 22) <= 48 * 1.15, true)
+for _, word in HudPlan.OVEN_WORDS do
+	check("phone oven word fits the planned width: " .. word, HudPlan.textWidth(word, 16) <= HudPlan.ovenWordWidth(true, 16), true)
+	check("wide oven word fits the planned width: " .. word, HudPlan.textWidth(word, 22) <= HudPlan.ovenWordWidth(false, 22), true)
+end
+check("phone: the longest oven word is Overdone", HudPlan.ovenWordWidth(true, 16), HudPlan.textWidth("Overdone", 16))
+check("wide: the countdown is the longest", HudPlan.ovenWordWidth(false, 22), HudPlan.textWidth("Cooking 12s", 22))
 
 local summary = string.format("hud plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then

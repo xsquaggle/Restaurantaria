@@ -206,6 +206,11 @@ function FlourGauge.new(parent: Instance, width: number, short: boolean, bare: b
 		Parent = frame,
 	})
 
+	-- A backstop for a narrow card: a line wider than the card shrinks (never under the 14 px
+	-- floor) instead of running past its edge.
+	line.TextScaled = true
+	Ui.new("UITextSizeConstraint", { MinTextSize = 14, MaxTextSize = lineSize, Parent = line })
+
 	local gauge = {} :: Gauge
 	gauge.frame = frame
 	gauge.height = L.height

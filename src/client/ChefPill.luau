@@ -36,17 +36,23 @@ export type Pill = {
 -- The headshot of `userId`, asked for once and again while Roblox says it is not ready yet
 -- (a new avatar can take a few seconds). The slot keeps its size and its plain disc
 -- throughout; a refused or impossible request (a Studio test player has no avatar) leaves the
--- disc. `alive` stops the retries once the HUD has been rebuilt.
+-- disc. A label whose HUD has been rebuilt is left alone. The answer is kept per player, so a
+-- rebuilt HUD (every resize, every new shift) shows the portrait at once and asks nothing.
+local headshots: { [number]: { content: string, ready: boolean } } = {}
 local function loadHeadshot(image: ImageLabel, userId: number)
 	task.spawn(function()
 		for attempt = 1, ChefPill.RETRIES do
 			local ok, content, ready = pcall(function()
 				return Players:GetUserThumbnailAsync(userId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
 			end)
+			local good = ok and type(content) == "string" and content ~= ""
+			if good then
+				headshots[userId] = { content = content, ready = ready == true }
+			end
 			if not image.Parent then
 				return
 			end
-			if ok and type(content) == "string" and content ~= "" then
+			if good then
 				image.Image = content
 				image.Visible = true
 				if ready then
@@ -97,7 +103,14 @@ function ChefPill.new(parent: Instance, pillH: number, compact: boolean, order: 
 	}, { Ui.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }) })
 	local player = Players.LocalPlayer
 	if player and player.UserId > 0 then
-		loadHeadshot(face, player.UserId)
+		local known = headshots[player.UserId]
+		if known then
+			face.Image = known.content
+			face.Visible = true
+		end
+		if not (known and known.ready) then
+			loadHeadshot(face, player.UserId)
+		end
 	end
 	local textSize = if compact then 16 else 22
 	local level = Ui.text({

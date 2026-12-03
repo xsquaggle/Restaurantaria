@@ -32,6 +32,7 @@ MakeGuide.SHORT = {
 	["Just right! Stop pouring"] = "Just right!",
 	["Too much! Stop pouring"] = "Too much!",
 	["Move over the board"] = "Over the board",
+	["Flour the board first."] = "Flour first",
 }
 
 -- Flour counts as landing for this long after a stamp (seconds). The station asks every

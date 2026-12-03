@@ -69,14 +69,17 @@ end
 
 -- A width guess for the display face (Fredoka One), for the offline checks and for a label
 -- whose TextBounds are not in yet. Wide on purpose: a guess that is too wide only gives way a
--- step early.
+-- step early. Calibrated on the Studio check of 5298f46 (1680 x 605): "Day 1" measured 48 px
+-- and "0 coins" 64 px at 22 px type, 0.79 and 0.77 of the first guess (Roblox's TextSize is
+-- the line's height, larger than the face's em), so the guess is scaled by 0.85, still about
+-- 8% over those two.
 function HudPlan.textWidth(text: string, size: number): number
 	local w = 0
 	for i = 1, #text do
 		local c = string.sub(text, i, i)
 		w += if c == " " then 0.3 elseif c == "1" or c == "i" or c == "l" or c == "." or c == "/" then 0.38 elseif c == "m" or c == "M" or c == "W" or c == "w" then 0.86 else 0.62
 	end
-	return math.ceil(w * size)
+	return math.ceil(w * size * 0.85)
 end
 
 -- The oven ring (badge) size, fixed when the row is built. A phone uses a smaller badge
@@ -103,7 +106,7 @@ export type Input = {
 	levelW: number,
 	shortLevelW: number,
 	fractionW: number,
-	ovenWordW: number, -- the longest oven word that can show ("Cooking" on a phone)
+	ovenWordW: number, -- the longest oven word that can show (HudPlan.ovenWordWidth)
 	bannerW: number?, -- the save warning's words, when it is showing
 }
 export type Plan = {
@@ -146,6 +149,17 @@ function HudPlan.stylePills(holders: { any }, style: Style): boolean
 		p.icon.Size = UDim2.fromOffset(style.icon, style.icon)
 	end
 	return true
+end
+
+-- The oven words a pill can show, and the widest of them by the width guess: "Overdone" on a
+-- phone (not "Cooking"), "Cooking 12s" on a wide screen.
+HudPlan.OVEN_WORDS = { "Empty", "Cooking", "Ready", "Overdone", "Burnt" }
+function HudPlan.ovenWordWidth(compact: boolean, size: number): number
+	local w = if compact then 0 else HudPlan.textWidth("Cooking 12s", size)
+	for _, word in HudPlan.OVEN_WORDS do
+		w = math.max(w, HudPlan.textWidth(word, size))
+	end
+	return w
 end
 
 function HudPlan.pillHeight(hudH: number, compact: boolean): number

@@ -669,8 +669,9 @@ function Make.new(ctx: any, container: Frame)
 		-- more steps lie beyond the ones drawn.
 		local cy = S.cy
 		local firstNode, lastNode = S.nodes[1], S.nodes[#S.nodes]
-		local x0 = if S.before then pad * 0.5 else firstNode.x
-		local x1 = if S.after then w - pad * 0.5 elseif S.meter then S.meter.x else lastNode.x
+		-- With the meter in the row, a short link from the active medallion to the meter.
+		local x0 = if S.before and not S.meter then pad * 0.5 else firstNode.x
+		local x1 = if S.meter then S.meter.x elseif S.after then w - pad * 0.5 else lastNode.x
 		if x1 > x0 then
 			Ui.new("Frame", {
 				Name = "Connector",
@@ -938,6 +939,10 @@ function Make.new(ctx: any, container: Frame)
 	-- The line the flour meter and the footer both show (MakeGuide.flour), nil once the dough
 	-- is on the board; and the ticket's steps as last drawn.
 	local guideLine: MakeGuide.Line? = nil
+	-- Undo's frame, once made. On a phone the cue's chip reaches into Undo's cell; the cue only
+	-- shows on an empty board, where Undo has nothing to undo, so Undo steps aside for it.
+	local undoFrame: GuiObject? = nil
+	local cueOverUndo = false
 	local stripList: { string } = {}
 	local stepsKey = ""
 
@@ -1253,8 +1258,12 @@ function Make.new(ctx: any, container: Frame)
 			guideLine = line
 			flourGauge:set(flourCount(m), if flourGauge.narrow then line.short else line.text, line.warn)
 		end
-		local early = flouring and cue:showing(now)
+		-- The chip shows only while the line itself is the early one, so the two cannot differ.
+		local early = flouring and cue:showing(now) and guideLine ~= nil and guideLine.state == "early"
 		cueChip.Visible, cueArrow.Visible = early, early
+		if undoFrame and cueOverUndo then
+			undoFrame.Visible = not early
+		end
 		crockScale.Scale = if early then cue:scale(now, Motion.reduced()) else 1
 		syncStrip()
 		-- The bare meter needs the strip drawn with room for it (it waits for a held drag to end).
@@ -1989,6 +1998,8 @@ function Make.new(ctx: any, container: Frame)
 		undo.frame.Size = UDim2.fromOffset(w, math.max(56, math.min(cellH * 0.6, 64)))
 		undo.frame.ZIndex = 5
 		undo.frame.Parent = dough
+		undoFrame = undo.frame
+		cueOverUndo = cueL.x + cueL.w > x + cellW / 2 - w / 2
 	end
 	-- Rail action for the board's steps: on to the next step once this one's minimum is met.
 	-- Shares the Make action slot with Topping's Send to oven.
@@ -2137,6 +2148,7 @@ function Make.new(ctx: any, container: Frame)
 			-- shaker goes back.
 			endLive(false)
 			putShakerBack()
+			cue:clear()
 		end
 		current = focus
 		-- The board shows the dough, sauce and cheese steps; the toppings step is the Topping

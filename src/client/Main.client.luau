@@ -656,7 +656,7 @@ local function buildLayout()
 			levelW = widthOf(chef.level, chefShown.levelText),
 			shortLevelW = widthOf(chef.level, chefShown.shortText),
 			fractionW = widthOf(chef.fraction, chefShown.fraction),
-			ovenWordW = HudPlan.textWidth(if compact then "Cooking" else "Cooking 12s", if compact then 16 else math.clamp(math.floor(ringSize * 0.4), 16, 22)),
+			ovenWordW = HudPlan.ovenWordWidth(compact, if compact then 16 else math.clamp(math.floor(ringSize * 0.4), 16, 22)),
 			bannerW = if banner.Visible then widthOf(bannerText) else nil,
 		})
 		-- All three pills or none (HudPlan.stylePills): a pill missing a part means the row is

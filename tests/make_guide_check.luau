@@ -95,6 +95,8 @@ check("release at the bracket: place the dough at once", at(ideal, false, false,
 check("short: stop", at(ideal, true, true, 0).short, "Just right!")
 check("short: too much", at(plenty + 1, true, true, 0).short, "Too much!")
 check("short: pour unchanged", at(1, true, true, 0).short, "Keep pouring")
+check("short: early cue on a narrow card", at(0, false, false, nil, true).short, "Flour first")
+check("short: the footer keeps the full words", at(0, false, false, nil, true).text, "Flour the board first.")
 
 -- The early-dough cue.
 do
