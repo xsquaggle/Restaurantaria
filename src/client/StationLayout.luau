@@ -84,9 +84,11 @@ export type GaugeLayout = {
 	lineSize: number,
 	height: number,
 }
-function StationLayout.flourGauge(width: number, short: boolean): GaugeLayout
+function StationLayout.flourGauge(width: number, short: boolean, bare: boolean?): GaugeLayout
 	local A = StationLayout.GAUGE_ART
-	local pad = if short then 4 else 12
+	-- `bare` (the meter set into the step strip's node row): the track, bracket and pointer
+	-- alone, no card, padding or words.
+	local pad = if bare then 0 elseif short then 4 else 12
 	local titleSize, labelSize = 16, 14
 	local bracketH = if short then 4 else 6
 	local tri = if short then 8 else 12
@@ -128,16 +130,21 @@ function StationLayout.flourGauge(width: number, short: boolean): GaugeLayout
 		tri = tri,
 		lineY = lineY,
 		lineSize = lineSize,
-		height = math.ceil(lineY + lineSize + 2 + pad),
+		height = if bare then math.ceil(pointerY + tri * 0.75) else math.ceil(lineY + lineSize + 2 + pad),
 	}
 end
 
 -- Make's first tool cell holds the step strip and, while flouring, the flour gauge. The strip
 -- always keeps at least MIN_STRIP px on wide screens (the Studio sync found it at -8 px at a
 -- 567 px game height, 2026-12-01): the gauge drops its title and narrows before the strip
--- gives way. Phones (64 px cells) and, as a last resort, very short wide screens let the
--- gauge take the cell while flouring ("replace"); the strip has the whole cell otherwise.
-StationLayout.MIN_STRIP = 52
+-- gives way ("beside": the gauge card sits under the strip, below the active first step).
+-- Phones (64 px cells) and, as a last resort, very short wide screens keep the whole strip and
+-- set a bare meter into its node row beside the active flour step ("inline"; Astra's QA round
+-- 2, MAKE-01: the gauge used to take the cell and the step strip stepped aside, so no verb or
+-- count showed while flouring). The words then stand in the footer alone.
+-- 64 px since 2026-12-03 (52 before): the plate a 667 x 375 phone gets, the least that holds a
+-- 16 px verb and a 24 px active icon.
+StationLayout.MIN_STRIP = 64
 StationLayout.GAUGE_MAX_W = 300
 StationLayout.GAUGE_MIN_W = 140
 export type StepCell = { mode: string, gaugeW: number, short: boolean, gaugeH: number, gaugeY: number, stripH: number }
@@ -153,14 +160,12 @@ function StationLayout.makeStepCell(cellH: number, gridW: number, compact: boole
 		end
 		return nil, nil
 	end
-	local function replace(): StepCell
-		local w, g = fitWidth(gridW, cellH)
-		local width = w or StationLayout.GAUGE_MIN_W
-		local h = if g then g.height else StationLayout.flourGauge(width, true).height
-		return { mode = "replace", gaugeW = width, short = true, gaugeH = h, gaugeY = math.max(0, (cellH - h) / 2), stripH = cellH }
+	local function inline(): StepCell
+		-- The meter's own size comes from the strip (StationLayout.stepStrip's meter).
+		return { mode = "inline", gaugeW = 0, short = true, gaugeH = 0, gaugeY = 0, stripH = cellH }
 	end
 	if compact then
-		return replace()
+		return inline()
 	end
 	local inner = 4
 	local room = cellH - inner - StationLayout.MIN_STRIP
@@ -175,7 +180,149 @@ function StationLayout.makeStepCell(cellH: number, gridW: number, compact: boole
 	if w and g then
 		return { mode = "beside", gaugeW = w, short = true, gaugeH = g.height, gaugeY = cellH - g.height, stripH = cellH - g.height - inner }
 	end
-	return replace()
+	return inline()
+end
+
+-- The connected step strip (revision 3; Astra's QA round 2, MAKE-01 and
+-- make-step-strip-design.png, relayed by Lawson 2026-12-03: "Make the connected Make strip
+-- bigger and more colorful"): one teal plate, a cream label band across its top with the
+-- current verb and the count ("Roll dough", "3/5"), and the steps as medallions on one
+-- connector below. Her 186 x 60 proportion, as large as the cell allows (up to 2.4 times).
+-- The current medallion is the largest, with at least a 24 px icon on a 667 x 375 phone; when
+-- every step would crowd the row, only the previous, the current and the next are drawn (the
+-- count keeps the total). `meter`: the flour meter sits in the node row beside the active
+-- flour step (makeStepCell "inline"), and the other nodes step aside for that step alone.
+StationLayout.STRIP_MAX = 2.4
+StationLayout.STRIP_ICON = 0.72 -- the current icon's share of its medallion
+export type StripNode = { index: number, state: string, x: number, d: number, icon: number }
+export type StepStrip = {
+	w: number,
+	h: number,
+	k: number,
+	pad: number,
+	bandY: number,
+	bandH: number,
+	verbSize: number,
+	countSize: number,
+	capsuleW: number,
+	verbW: number,
+	narrow: boolean,
+	cy: number,
+	rowTop: number,
+	rowH: number,
+	windowed: boolean,
+	before: boolean, -- steps hidden before the first node drawn
+	after: boolean, -- steps hidden after the last node drawn
+	nodes: { StripNode },
+	meter: { x: number, y: number, w: number, h: number }?,
+}
+function StationLayout.stepStrip(gridW: number, stripH: number, n: number, index: number, meter: boolean): StepStrip
+	local h = math.min(stripH, 60 * StationLayout.STRIP_MAX)
+	local w = math.min(gridW, h * 186 / 60)
+	h = math.min(h, w * 60 / 186 * 1.25)
+	local k = h / 60
+	local pad = math.max(4, math.floor(5 * k))
+	local verbSize = math.max(16, math.floor(15 * k))
+	local countSize = math.max(14, math.floor(12 * k))
+	local bandY = math.max(3, math.floor(3 * k))
+	local bandH = math.max(verbSize + 6, math.floor(21 * k))
+	local narrow = w < 220
+	-- The count's capsule: "3/5" on a narrow plate, "3 of 5" otherwise (three or six
+	-- characters at about 0.56 of the size, the widest pair of digits allowed for).
+	local capsuleW = math.ceil(countSize * (if narrow then 1.7 else 3.4)) + math.floor(8 * k)
+	local verbW = w - pad * 2 - capsuleW - math.floor(6 * k)
+	local rowTop = bandY + bandH + math.max(2, math.floor(2 * k))
+	local rowH = h - rowTop - math.max(3, math.floor(3 * k))
+	local inner = w - pad * 2
+	local dCur = math.floor(rowH)
+	local dOther = math.floor(dCur * 0.76)
+	local gapMin = math.max(6, math.floor(6 * k))
+	local first, last = 1, n
+	local windowed = false
+	if meter then
+		first, last = index, index
+	elseif dCur + (n - 1) * (dOther + gapMin) > inner then
+		windowed = true
+		first = math.clamp(index - 1, 1, math.max(1, n - 2))
+		last = math.min(n, first + 2)
+	end
+	local nodes: { StripNode } = {}
+	local shown = last - first + 1
+	local total = dCur + (shown - 1) * dOther
+	-- Even gaps between the medallions; a windowed row keeps to the left with the gap it needs.
+	local gap = if shown > 1 then (inner - total) / (shown - 1) else 0
+	if windowed then
+		gap = math.min(gap, dOther * 0.9)
+	end
+	local x = pad
+	for i = first, last do
+		local d = if i == index then dCur else dOther
+		table.insert(nodes, {
+			index = i,
+			state = if i == index then "current" elseif i < index then "done" else "next",
+			x = x + d / 2,
+			d = d,
+			icon = math.floor(d * (if i == index then StationLayout.STRIP_ICON else 0.62)),
+		})
+		x += d + gap
+	end
+	local m = nil
+	if meter then
+		local mx = pad + dCur + math.max(6, math.floor(6 * k))
+		m = { x = mx, y = rowTop, w = w - pad - mx, h = rowH }
+	end
+	return {
+		w = w,
+		h = h,
+		k = k,
+		pad = pad,
+		bandY = bandY,
+		bandH = bandH,
+		verbSize = verbSize,
+		countSize = countSize,
+		capsuleW = capsuleW,
+		verbW = verbW,
+		narrow = narrow,
+		cy = rowTop + rowH / 2,
+		rowTop = rowTop,
+		rowH = rowH,
+		windowed = windowed,
+		before = first > 1,
+		after = last < n,
+		nodes = nodes,
+		meter = m,
+	}
+end
+
+-- The "Flour the board first." cue (MAKE-01): a chip in the free cell under the flour crock
+-- (the resting pin's cell, empty until the dough is on the board), with an arrow up at the
+-- real scoop. Left of the dough tub the finger is on and clear of the board. One line where
+-- the cell is wide enough, else two.
+export type FlourCue = { x: number, y: number, w: number, h: number, textSize: number, lines: number, arrow: number, arrowX: number, arrowY: number }
+function StationLayout.flourCue(L: MakeLayout, compact: boolean): FlourCue
+	local textSize = if compact then 16 else 18
+	local padX, padY = if compact then 8 else 12, if compact then 5 else 8
+	-- "Flour the board first." is 22 characters; two lines break after "the" (9 and 12).
+	local oneLine = math.ceil(22 * textSize * 0.52) + padX * 2
+	local twoLines = math.ceil(12 * textSize * 0.52) + padX * 2
+	local lines = if oneLine <= L.cellW then 1 else 2
+	local w = if lines == 1 then oneLine else twoLines
+	local arrow = if compact then 16 else 22
+	local x0 = L.margin
+	local y0 = L.margin + 2 * (L.cellH + L.gap)
+	local h = lines * (textSize + 2) + padY * 2
+	return {
+		x = x0,
+		-- Under the arrow, which straddles the gap below the crock.
+		y = y0 + arrow * 0.5,
+		w = w,
+		h = math.min(h, L.cellH - arrow * 0.5),
+		textSize = textSize,
+		lines = lines,
+		arrow = arrow,
+		arrowX = x0 + math.min(L.cellW, w) / 2,
+		arrowY = y0 - L.gap / 2,
+	}
 end
 
 -- Where to put the centre of a rotated tool image so that its contact point (a share of

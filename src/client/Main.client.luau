@@ -33,6 +33,8 @@ local Sounds = require(script.Parent.Sounds)
 local StationLayout = require(script.Parent.StationLayout)
 local SummaryCard = require(script.Parent.SummaryCard)
 local SummaryLines = require(script.Parent.SummaryLines)
+local ChefPill = require(script.Parent.ChefPill)
+local HudPlan = require(script.Parent.HudPlan)
 local TabFx = require(script.Parent.TabFx)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
@@ -505,7 +507,7 @@ local function buildLayout()
 	-- Left group: day and coins in Astra's HUD pills, then the save warning when there is one.
 	-- Each pill is one row (icon, 8-10 px gap, value) padded 12-16 px inside the pill and
 	-- sized from its text, so icon and value read as one object (QA-009).
-	local pillH = math.min(if compact then 36 else 44, hudH - 4)
+	local pillH = HudPlan.pillHeight(hudH, compact)
 	local pillScale = pillH / Assets.Meta.hudPill.height
 	local pillText = if compact then 16 else 22
 	local pillIcon = if compact then 28 else 32
@@ -529,8 +531,9 @@ local function buildLayout()
 			LayoutOrder = order,
 			Parent = left,
 		}, {
-			Ui.new("UIPadding", { PaddingLeft = UDim.new(0, if compact then 12 else 16), PaddingRight = UDim.new(0, if compact then 12 else 16) }),
+			Ui.new("UIPadding", { Name = "Pad", PaddingLeft = UDim.new(0, if compact then 12 else 16), PaddingRight = UDim.new(0, if compact then 12 else 16) }),
 			Ui.new("UIListLayout", {
+				Name = "Row",
 				FillDirection = Enum.FillDirection.Horizontal,
 				HorizontalAlignment = Enum.HorizontalAlignment.Center,
 				VerticalAlignment = Enum.VerticalAlignment.Center,
@@ -576,7 +579,9 @@ local function buildLayout()
 	local coins = pillValue(coinPill)
 	coins.Text = if compact then "0" else "0 coins"
 	-- A real save failure, in plain words, in the same pill with the alert badge (QA-012).
-	local banner = pill("SaveBanner", 3)
+	-- The chef profile (HUD-01): the player's headshot, level and XP bar, after the wallet.
+	local chef = ChefPill.new(left, pillH, compact, 3)
+	local banner = pill("SaveBanner", 4)
 	banner.Visible = false
 	local alert = pillIconImage(banner, "ui_badge_alert")
 	Ui.text({
@@ -591,7 +596,9 @@ local function buildLayout()
 		Parent = alert,
 	})
 	local bannerText = pillValue(banner)
-	local ringSize = hudH - 6
+	-- A phone's oven badge is smaller (HudPlan.ovenRing) so both written oven states fit beside
+	-- the chef pill; the whole oven group is still one target the row's full height.
+	local ringSize = HudPlan.ovenRing(hudH, compact)
 	-- Each oven is a pill with its badge and ring at the left end and the live status word.
 	-- On phones the pill shows the status word alone ("Cooking", the longest) at the 16 px
 	-- floor; desktop pills fit "Cooking 12s" at their 22 px cap.
@@ -620,25 +627,65 @@ local function buildLayout()
 	-- oven, and Bake shows the words. If even that is short, the save warning keeps its badge
 	-- and drops its words, so nothing in the row overlaps.
 	local hudW = if hudInTopbar then inset.Width else size.X
+	local leftList = left:FindFirstChildOfClass("UIListLayout") :: UIListLayout
+	-- Every width below comes from the live texts (never from the row's own laid-out size), so
+	-- giving way never feeds back into its own measurement. HudPlan.fit decides the order: day
+	-- and wallet tighten first, then the oven pills narrow to their word, then the chef pill
+	-- shortens, and only then do the ovens fold to their rings.
+	local function widthOf(label: TextLabel, text: string?): number
+		local t = text or label.Text
+		local bounds = label.TextBounds.X
+		return if text == nil and bounds > 0 then math.ceil(bounds) else HudPlan.textWidth(t, label.TextSize)
+	end
+	local chefShown: HudPlan.Chef = HudPlan.chef(0, Progression.curve)
 	local function fitHud()
-		-- The row's width with every part showing (the warning's words counted even while they
-		-- are hidden), so folding never feeds back into its own measurement.
-		local hidden = if banner.Visible and not bannerText.Visible then bannerText.TextBounds.X + (if compact then 8 else 10) else 0
-		local free = hudW - 8 - (left.AbsoluteSize.X + hidden) - 8 - 4
-		local fold = free < 2 * ovenPillW + ovenGap
-		local w = if fold then ringSize else ovenPillW
-		for i, oven in ovenRings do
-			oven:setFolded(fold)
-			oven.frame.Position = UDim2.new(0, (i - 1) * (w + ovenGap), 0.5, 0)
+		local plan = HudPlan.fit({
+			width = hudW,
+			hudH = hudH,
+			compact = compact,
+			dayW = widthOf(day),
+			coinW = widthOf(coins),
+			levelW = widthOf(chef.level, chefShown.levelText),
+			shortLevelW = widthOf(chef.level, chefShown.shortText),
+			fractionW = widthOf(chef.fraction, chefShown.fraction),
+			ovenWordW = HudPlan.textWidth(if compact then "Cooking" else "Cooking 12s", if compact then 16 else math.clamp(math.floor(ringSize * 0.4), 16, 22)),
+			bannerW = if banner.Visible then widthOf(bannerText) else nil,
+		})
+		leftList.Padding = UDim.new(0, plan.groupGap)
+		for _, holder in { dayPill, coinPill, banner } do
+			local padding = holder:FindFirstChild("Pad") :: UIPadding
+			padding.PaddingLeft, padding.PaddingRight = UDim.new(0, plan.style.pad), UDim.new(0, plan.style.pad)
+			local row = holder:FindFirstChild("Row") :: UIListLayout
+			row.Padding = UDim.new(0, plan.style.gap)
+			local icon = holder:FindFirstChild("Icon") :: ImageLabel
+			icon.Size = UDim2.fromOffset(plan.style.icon, plan.style.icon)
 		end
-		ovenPanel.Size = UDim2.new(0, 2 * w + ovenGap, 1, 0)
-		local words = not banner.Visible or free >= 2 * w + ovenGap
-		if bannerText.Visible ~= words then
-			bannerText.Visible = words
+		chef:layout(plan.chef)
+		local w = plan.ovenW
+		for i, oven in ovenRings do
+			oven:setWidth(w)
+			oven:setFolded(plan.fold)
+			oven.frame.Position = UDim2.new(0, (i - 1) * (w + plan.ovenGap), 0.5, 0)
+		end
+		ovenPanel.Size = UDim2.new(0, 2 * w + plan.ovenGap, 1, 0)
+		if bannerText.Visible ~= plan.bannerWords then
+			bannerText.Visible = plan.bannerWords
 		end
 	end
-	left:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitHud)
-	bannerText:GetPropertyChangedSignal("TextBounds"):Connect(fitHud)
+	for _, label in { day, coins, bannerText, chef.level, chef.fraction } do
+		label:GetPropertyChangedSignal("TextBounds"):Connect(fitHud)
+	end
+	banner:GetPropertyChangedSignal("Visible"):Connect(fitHud)
+	local function setChef(c: HudPlan.Chef)
+		if c.level == chefShown.level and c.into == chefShown.into and c.span == chefShown.span then
+			return
+		end
+		chefShown = c
+		chef:set(c)
+		fitHud()
+	end
+	chef:set(chefShown)
+	fitHud()
 	task.defer(fitHud)
 	ovenPanel.Activated:Connect(function()
 		ctx.switchTo("Bake")
@@ -986,6 +1033,7 @@ local function buildLayout()
 		root = root,
 		day = day,
 		coins = coins,
+		setChef = setChef,
 		ticket = ticket,
 		clipRail = clipRail,
 		railNote = railNote,
@@ -1248,10 +1296,13 @@ local function refreshHud(snap: any)
 	-- While the summary is open the HUD keeps the day just completed (QA-013): the save
 	-- counting the shift must not move it to the next day before the next shift starts.
 	local day = if snap.finished and snap.day then snap.day else (profile.shiftsCompleted or 0) + 1
-	ui.day.Text = string.format("Day %d", day)
+	ui.day.Text = HudPlan.dayText(day, ctx.compact)
 	-- The tutorial bonus is counted with the shift's coins until the save records both.
 	local total = (profile.tips or 0) + (if snap.recorded then 0 else snap.tips + (snap.tutorialBonus or 0))
-	ui.coins.Text = if ctx.compact then tostring(total) else string.format("%d coins", total)
+	ui.coins.Text = HudPlan.coinText(total, ctx.compact)
+	-- The chef pill reads the saved XP alone, on the curve the shift summary uses: the shift's
+	-- own XP joins it when the save has counted the shift, as the summary's solid bar does.
+	ui.setChef(HudPlan.chef(profile.xp, Progression.curve))
 end
 
 local function refreshBadges(snap: any)

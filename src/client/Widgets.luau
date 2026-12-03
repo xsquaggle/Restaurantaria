@@ -326,7 +326,7 @@ end
 -- ring round the badge and the live status word. The ring is her full-circle sprite shown
 -- through two half-clips whose gradients reveal it clockwise; nothing is drawn in code.
 
-export type OvenStatus = { frame: Frame, set: (OvenStatus, number, string, string, string) -> (), setFolded: (OvenStatus, boolean) -> () }
+export type OvenStatus = { frame: Frame, set: (OvenStatus, number, string, string, string) -> (), setFolded: (OvenStatus, boolean) -> (), setWidth: (OvenStatus, number) -> () }
 
 local HALF = NumberSequence.new({
 	NumberSequenceKeypoint.new(0, 0),
@@ -414,6 +414,7 @@ function Widgets.ovenStatus(width: number, height: number, compact: boolean): Ov
 		Parent = frame,
 	})
 	local shown = nil
+	local folded = false
 	local o: OvenStatus = {
 		frame = frame,
 		set = function(_o: OvenStatus, progress: number, state: string, slotText: string, statusText: string)
@@ -437,9 +438,16 @@ function Widgets.ovenStatus(width: number, height: number, compact: boolean): Ov
 		end,
 		-- Folded to the ring alone (badge, number and ring fill) when the HUD row is short.
 		setFolded = function(_o: OvenStatus, on: boolean)
+			folded = on
 			pill.Visible = not on
 			status.Visible = not on
 			frame.Size = UDim2.fromOffset(if on then height else width, height)
+		end,
+		-- The pill's width when the HUD row narrows it to its word (HudPlan.fit).
+		setWidth = function(_o: OvenStatus, w: number)
+			width = w
+			pill.Size = UDim2.fromOffset(w - height * 0.5, pillH)
+			frame.Size = UDim2.fromOffset(if folded then height else w, height)
 		end,
 	}
 	o:set(0, "idle", "", "")

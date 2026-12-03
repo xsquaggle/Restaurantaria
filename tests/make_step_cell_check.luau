@@ -3,8 +3,11 @@
 -- 567 px game height and the word "Ideal" under the gauge track's rim. These checks rebuild
 -- the station size the way Main does (nav, hint strip, rail, an optional 44 px HUD row) at
 -- every height from a 667x375 phone up, and require: the strip keeps at least MIN_STRIP px on
--- wide screens (the whole cell on a phone outside the flour step), the gauge fits its cell,
--- and the gauge's word, bracket and track rim never overlap.
+-- wide screens, the gauge fits its cell, and the gauge's word, bracket and track rim never
+-- overlap. Since 2026-12-03 (Astra's QA round 2, MAKE-01) a phone keeps the whole strip while
+-- flouring and the meter sits bare in the strip's node row ("inline"; it used to take the cell
+-- and hide the strip): the meter must fit that row. The strip's own numbers are in
+-- make_strip_check.
 
 local Client = game:GetService("StarterPlayer").StarterPlayerScripts.Client
 local StationLayout = require(Client.StationLayout)
@@ -48,12 +51,13 @@ for _, sz in sizes do
 		check(name .. ": strip height positive", c.stripH > 0, true)
 		if compact then
 			check(name .. ": phone strip has the whole cell", c.stripH, L.cellH)
-			check(name .. ": phone gauge takes the cell while flouring", c.mode, "replace")
+			check(name .. ": phone keeps the strip while flouring, the meter in its row", c.mode, "inline")
 		else
-			-- The one last-resort case: the shortest wide screen with the HUD in its own 44 px row
-			-- (no top bar) leaves a 107 px cell, and the gauge takes it while flouring.
-			local lastResort = sz[2] < 540 and top == 44
-			check(name .. ": wide screens keep the strip while flouring", c.mode, if lastResort then "replace" else "beside")
+			-- A wide screen puts the gauge card under the strip whenever a 64 px strip and the
+			-- smallest card (140 px wide, short) both fit the cell; otherwise the strip keeps the
+			-- cell and the meter sits in its row, as on a phone. The strip shows either way.
+			local fits = L.cellH - 4 - StationLayout.MIN_STRIP >= StationLayout.flourGauge(StationLayout.GAUGE_MIN_W, true).height
+			check(name .. ": gauge card under the strip when both fit", c.mode, if fits then "beside" else "inline")
 			if c.mode == "beside" then
 				check(name .. ": strip keeps MIN_STRIP beside the gauge", c.stripH >= StationLayout.MIN_STRIP, true)
 				check(name .. ": gauge under the strip", c.gaugeY >= c.stripH, true)
@@ -61,23 +65,36 @@ for _, sz in sizes do
 				check(name .. ": strip has the whole cell outside flouring", c.stripH, L.cellH)
 			end
 		end
-		check(name .. ": gauge fits the cell", c.gaugeY + c.gaugeH <= L.cellH + 0.001, true)
-		check(name .. ": gauge inside the column", c.gaugeW <= L.gridW, true)
-		local g = StationLayout.flourGauge(c.gaugeW, c.short)
-		check(name .. ": gauge height as laid out", g.height, c.gaugeH)
+		if c.mode == "inline" then
+			-- The bare meter beside the active step, inside the strip's node row.
+			local S = StationLayout.stepStrip(L.gridW, c.stripH, 5, 1, true)
+			local m = S.meter :: any
+			local g = StationLayout.flourGauge(m.w, true, true)
+			check(name .. ": meter fits the node row's height", g.height <= m.h + 0.001, true)
+			check(name .. ": meter inside the plate", m.x + m.w <= S.w - S.pad + 0.001, true)
+			check(name .. ": meter clear of the active medallion", m.x >= S.nodes[1].x + S.nodes[1].d / 2 + 4, true)
+			check(name .. ": meter at least 100 px long", m.w >= 100, true)
+			check(name .. ": bare meter has no words", g.height < StationLayout.flourGauge(m.w, true).height, true)
+		else
+			check(name .. ": gauge fits the cell", c.gaugeY + c.gaugeH <= L.cellH + 0.001, true)
+			check(name .. ": gauge inside the column", c.gaugeW <= L.gridW, true)
+			local g = StationLayout.flourGauge(c.gaugeW, c.short)
+			check(name .. ": gauge height as laid out", g.height, c.gaugeH)
+		end
 	end
 end
 
 -- The 567 px Studio case in numbers (it was -8 px).
 do
 	local L, c = cellFor(1700, 567, 0)
-	check("567: strip at least 52 px", c.stripH >= 52, true)
+	check("567: strip at least 64 px", c.stripH >= 64, true)
 	check("567: cell holds strip, gap and gauge", c.stripH + 4 + c.gaugeH <= L.cellH + 0.001, true)
 	print(string.format("  1700x567: cell %.0f px, strip %.0f px, gauge %d x %d (%s)", L.cellH, c.stripH, c.gaugeW, c.gaugeH, if c.short then "short" else "full"))
 	local L2, c2 = cellFor(1920, 1022, 0)
 	print(string.format("  1920x1022: cell %.0f px, strip %.0f px, gauge %d x %d (%s)", L2.cellH, c2.stripH, c2.gaugeW, c2.gaugeH, if c2.short then "short" else "full"))
 	local L3, c3 = cellFor(667, 317, 0)
-	print(string.format("  667x317: cell %.0f px, gauge %d x %d while flouring", L3.cellH, c3.gaugeW, c3.gaugeH))
+	local m3 = StationLayout.stepStrip(L3.gridW, c3.stripH, 5, 1, true).meter :: any
+	print(string.format("  667x317: cell %.0f px, strip kept, meter %.0f x %d in its row while flouring", L3.cellH, m3.w, StationLayout.flourGauge(m3.w, true, true).height))
 end
 
 -- Nothing in the gauge overlaps, full and short, narrow to wide.

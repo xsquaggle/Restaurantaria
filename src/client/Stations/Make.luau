@@ -53,6 +53,7 @@ local MakeLayers = require(Parent.MakeLayers)
 local Motion = require(Parent.Motion)
 local MotionPlan = require(Parent.MotionPlan)
 local FlourGauge = require(Parent.FlourGauge)
+local MakeGuide = require(Parent.MakeGuide)
 local Praise = require(Parent.Praise)
 local StationLayout = require(Parent.StationLayout)
 local Theme = require(Parent.Theme)
@@ -379,6 +380,14 @@ function Make.new(ctx: any, container: Frame)
 		return b
 	end
 	local crock = toolButton("FlourCrock", "tool_flour_crock", 0, 1)
+	do
+		-- Held by its middle (same place, same size), so the early-dough cue's pulse swells
+		-- about the crock's centre.
+		local x, y = cell(0, 1)
+		crock.AnchorPoint = Vector2.new(0.5, 0.5)
+		crock.Position = UDim2.fromOffset(x + cellW / 2, y + cellH / 2)
+	end
+	local crockScale = Motion.scale(crock)
 	local tub = toolButton("DoughTub", "tool_dough_tub", 1, 1)
 	-- The ball waiting in the tub (a separate sprite on the tray, as the kit draws them).
 	local tubBall = Ui.new("ImageLabel", {
@@ -536,42 +545,56 @@ function Make.new(ctx: any, container: Frame)
 	-- last resort on a very short wide screen) the gauge takes the cell while flouring and the
 	-- strip steps aside for that step.
 	local stepCell = StationLayout.makeStepCell(cellH, gridW, compact)
-	local gaugeReplaces = stepCell.mode == "replace"
-	local flourGauge = FlourGauge.new(dough, stepCell.gaugeW, stepCell.short)
+	local gaugeInline = stepCell.mode == "inline"
 	local stripH = stepCell.stripH
-	flourGauge.frame.Position = UDim2.fromOffset(stepsX + (if gaugeReplaces then (gridW - stepCell.gaugeW) / 2 else 0), stepsY + stepCell.gaugeY)
+	local flourGauge: FlourGauge.Gauge
+	if gaugeInline then
+		-- The bare meter in the strip's node row, beside the active step (its place does not
+		-- depend on the ticket's number of steps).
+		local meter = StationLayout.stepStrip(gridW, stripH, 5, 1, true).meter :: any
+		flourGauge = FlourGauge.new(dough, meter.w, true, true)
+		flourGauge.frame.Position = UDim2.fromOffset(stepsX + meter.x, stepsY + meter.y + math.max(0, (meter.h - flourGauge.height) / 2))
+	else
+		flourGauge = FlourGauge.new(dough, stepCell.gaugeW, stepCell.short)
+		flourGauge.frame.Position = UDim2.fromOffset(stepsX, stepsY + stepCell.gaugeY)
+	end
 	local stepsBox = Ui.new("Frame", { Name = "Steps", BackgroundTransparency = 1, Position = UDim2.fromOffset(stepsX, stepsY), Size = UDim2.fromOffset(gridW, stripH), ZIndex = 5, Parent = dough })
-	-- The step strip, revision 2 (Lawson 2026-12-02: the top-left steps "just doesn't look
-	-- polished yet"; Astra's make-step-strip-v2.png and hand-off section 1): one connected
-	-- teal plate, 186 x 60 at 667 x 375 and scaled with the cell elsewhere, with the current
-	-- verb ("Roll the dough") and "3 of 5" across the top and the steps as five medallions on
-	-- one connector below. Current: the medallion raised inside a coral ring; done: a teal
-	-- check on it; upcoming: smaller and quieter. Distinct without colour (ring, check, size).
-	-- Read-only. Built from supplied art: the plate is the ticket rail's own teal panel
-	-- (ui_rail_panel, nine-sliced), the medallions the step nodes (ui_step_node_next cream face,
-	-- ui_step_node_current coral ring), the icons icon_step_* (Dough: the dough ball) and the
-	-- r19 check, tinted teal. The connector is a 3 px cream line (a code-drawn UI mark,
-	-- declared); a dedicated strip plate with its connector channel and gold accent is
-	-- requested in ART-REQUESTS-PENDING.md. On a step change the ring and verb change together
-	-- and the current medallion settles over 0.14 s; the strip never moves during a drag.
+	-- The step strip, revision 3 (Astra's QA round 2, MAKE-01 and make-step-strip-design.png,
+	-- relayed by Lawson 2026-12-03: "Make the connected Make strip bigger and more colorful";
+	-- revision 2 was Lawson's 2026-12-02 "just doesn't look polished yet"). One connected teal
+	-- plate with a cream label band across the top: the current verb in dark cocoa ("Roll
+	-- dough") and the count in a teal capsule ("3/5"). Below, the steps as medallions on one
+	-- gold connector. Current: the largest medallion, its full-colour illustration (24 px on a
+	-- 667 x 375 phone) inside a coral disc and a gold ring. Done: the illustration with a mint
+	-- check badge. Upcoming: a smaller, quieter single cream disc. Distinct without colour
+	-- (ring, check badge, size). When every step would crowd the row, the previous, current and
+	-- next are drawn and the count keeps the total. Read-only. All numbers:
+	-- StationLayout.stepStrip (offline-checked).
+	--
+	-- Supplied art: ui_rail_panel (the plate, nine-sliced), ui_hud_pill (the cream label band),
+	-- ui_step_node_current (coral disc), ui_step_node_next (cream face), ui_step_node_done (the
+	-- green check badge's disc), icon_step_* (Dough: the dough ball) and the r19 check mark.
+	-- DECLARED STAND-INS, code-drawn UI marks until a dedicated strip plate arrives (AR-57 in
+	-- ART-REQUESTS-PENDING.md): the gold ring round the current medallion, the gold connector
+	-- line and the count's teal capsule. On a step change the ring and verb change together and
+	-- the current medallion settles over 0.14 s; the strip never changes during a drag.
 	local STEP_ICON = { flour = "icon_step_flour", dough = "food_dough_ball", roll = "icon_step_roll", sauce = "icon_step_sauce", cheese = "icon_step_cheese", toppings = "icon_step_toppings" }
 	local STEP_VERB = { flour = "Flour the board", dough = "Add the dough", roll = "Roll the dough", sauce = "Spread the sauce", cheese = "Add the cheese", toppings = "Add the toppings" }
 	-- A narrow plate (a phone's 161 px column) keeps the type at 16 px with shorter words.
-	local STEP_VERB_SHORT = { flour = "Flour board", dough = "Add dough", roll = "Roll dough", sauce = "Spread sauce", cheese = "Add cheese", toppings = "Toppings" }
+	local STEP_VERB_SHORT = { flour = "Flour board", dough = "Add dough", roll = "Roll dough", sauce = "Add sauce", cheese = "Add cheese", toppings = "Toppings" }
 	local CREAM = Color3.fromHex("#FFF6E3")
-	local CHECK_TEAL = Color3.fromHex("#1E7A6E")
+	local GOLD = Color3.fromHex("#F2B84B")
+	local CAPSULE = Color3.fromHex("#1E4D4A")
 	local STRIP_SETTLE = 0.14
 	local stripStep: string? = nil
-	local function nodeStrip(list: { string }, index: number): boolean
+	Art.preload({ "ui_step_node_done", "ui_hud_pill" })
+	local function nodeStrip(list: { string }, index: number, meter: boolean): boolean
 		if not (Art.has("ui_rail_panel") and Art.has("ui_step_node_current") and Art.has("ui_step_node_next")) then
 			return false
 		end
 		local n = #list
-		-- Astra's 186 x 60 proportion, as large as the cell allows (at most 1.9 times).
-		local h = math.min(stripH, 60 * 1.9)
-		local w = math.min(gridW, h * 186 / 60)
-		h = math.min(h, w * 60 / 186 * 1.15)
-		local k = h / 60
+		local S = StationLayout.stepStrip(gridW, stripH, n, index, meter)
+		local w, h, k, pad = S.w, S.h, S.k, S.pad
 		local plate = Ui.new("ImageLabel", {
 			Name = "Strip",
 			BackgroundTransparency = 1,
@@ -583,90 +606,117 @@ function Make.new(ctx: any, container: Frame)
 			Parent = stepsBox,
 		})
 		Art.apply(plate, "ui_rail_panel")
-		local pad = math.floor(7 * k)
-		local headH = math.floor(h * 0.4)
-		local verbSize = math.max(16, math.floor(15 * k))
-		local countSize = math.max(14, math.floor(12 * k))
 		local current = list[index]
-		local narrow = w < 220
-		local count = Ui.text({
-			Name = "Count",
-			Text = if narrow then string.format("%d/%d", index, n) else string.format("%d of %d", index, n),
-			FontFace = Theme.Font.bodyBold,
-			TextSize = countSize,
-			TextColor3 = CREAM,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			TextWrapped = false,
-			AutomaticSize = Enum.AutomaticSize.X,
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -pad, 0, math.floor(pad * 0.6)),
-			Size = UDim2.fromOffset(0, headH),
+		-- The cream label band: the verb at the left, the count's capsule at the right.
+		local band = Ui.new("ImageLabel", {
+			Name = "Label",
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Slice,
+			SliceCenter = Assets.Meta.hudPill.slice,
+			SliceScale = S.bandH / Assets.Meta.hudPill.height,
+			Position = UDim2.fromOffset(pad, S.bandY),
+			Size = UDim2.fromOffset(w - pad * 2, S.bandH),
 			ZIndex = 7,
 			Parent = plate,
 		})
+		Art.apply(band, "ui_hud_pill")
+		local inset = math.max(6, math.floor(6 * k))
 		local verb = Ui.text({
 			Name = "Verb",
-			Text = (if narrow then STEP_VERB_SHORT[current] else STEP_VERB[current]) or STEP_NAMES[current] or "",
+			Text = (if S.narrow then STEP_VERB_SHORT[current] else STEP_VERB[current]) or STEP_NAMES[current] or "",
 			FontFace = Theme.Font.display,
-			TextSize = verbSize,
-			TextColor3 = CREAM,
+			TextSize = S.verbSize,
+			TextColor3 = C.ink,
 			TextWrapped = false,
 			TextTruncate = Enum.TextTruncate.AtEnd,
-			Position = UDim2.fromOffset(pad, math.floor(pad * 0.6)),
-			Size = UDim2.new(1, -(pad * 2 + 4 + countSize * (if narrow then 1.8 else 3.2)), 0, headH),
-			ZIndex = 7,
-			Parent = plate,
+			Position = UDim2.fromOffset(inset, 0),
+			Size = UDim2.new(0, S.verbW - inset, 1, 0),
+			ZIndex = 8,
+			Parent = band,
 		})
-		-- The medallion row: n slots across, the connector through their centres.
-		local rowTop = math.floor(pad * 0.6) + headH
-		local rowH = h - rowTop - math.floor(pad * 0.7)
-		local slotW = (w - pad * 2) / n
-		local d = math.floor(math.min(rowH, slotW * 0.92))
-		local cy = rowTop + rowH / 2
-		Ui.new("Frame", {
-			Name = "Connector",
-			BackgroundColor3 = CREAM,
-			BackgroundTransparency = 0.15,
+		local capsuleH = S.bandH - math.max(4, math.floor(4 * k))
+		local capsule = Ui.new("Frame", {
+			Name = "CountPlate",
+			BackgroundColor3 = CAPSULE,
 			BorderSizePixel = 0,
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.fromOffset(pad + slotW / 2, cy),
-			Size = UDim2.fromOffset(slotW * (n - 1), math.max(2, math.floor(3 * k))),
-			ZIndex = 7,
-			Parent = plate,
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -math.max(2, math.floor(2 * k)), 0.5, 0),
+			Size = UDim2.fromOffset(S.capsuleW, capsuleH),
+			ZIndex = 8,
+			Parent = band,
+		}, { Ui.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }) })
+		Ui.text({
+			Name = "Count",
+			Text = if S.narrow then string.format("%d/%d", index, n) else string.format("%d of %d", index, n),
+			FontFace = Theme.Font.display,
+			TextSize = S.countSize,
+			TextColor3 = CREAM,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextWrapped = false,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 9,
+			Parent = capsule,
 		})
+		-- The connector through the medallions' centres, running on to the plate's edge where
+		-- more steps lie beyond the ones drawn.
+		local cy = S.cy
+		local firstNode, lastNode = S.nodes[1], S.nodes[#S.nodes]
+		local x0 = if S.before then pad * 0.5 else firstNode.x
+		local x1 = if S.after then w - pad * 0.5 elseif S.meter then S.meter.x else lastNode.x
+		if x1 > x0 then
+			Ui.new("Frame", {
+				Name = "Connector",
+				BackgroundColor3 = GOLD,
+				BorderSizePixel = 0,
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.fromOffset(x0, cy),
+				Size = UDim2.fromOffset(x1 - x0, math.max(3, math.floor(3 * k))),
+				ZIndex = 7,
+				Parent = plate,
+			})
+		end
 		local currentNode: GuiObject? = nil
-		for i, step in list do
-			local state = if i == index then "current" elseif i < index then "done" else "next"
-			local size = if state == "current" then d else math.floor(d * 0.82)
+		for _, node in S.nodes do
+			local step = list[node.index]
+			local state = node.state
 			local slot = Ui.new("Frame", {
 				Name = "Step_" .. step,
 				BackgroundTransparency = 1,
 				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromOffset(pad + slotW * (i - 0.5), cy),
-				Size = UDim2.fromOffset(size, size),
+				Position = UDim2.fromOffset(node.x, cy),
+				Size = UDim2.fromOffset(node.d, node.d),
 				ZIndex = 8,
 				Parent = plate,
 			})
 			if state == "current" then
-				-- The coral ring: the current node's coral disc just behind the cream face.
-				local ring = Ui.new("ImageLabel", {
+				-- The coral disc (supplied) inside a gold ring (a declared stand-in stroke).
+				local ringW = math.max(2, math.floor(2 * k))
+				local coral = Ui.new("ImageLabel", {
 					Name = "Ring",
 					BackgroundTransparency = 1,
 					ScaleType = Enum.ScaleType.Fit,
-					Size = UDim2.fromScale(1, 1),
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(0.5, 0.5),
+					Size = UDim2.fromOffset(node.d - ringW * 2, node.d - ringW * 2),
 					ZIndex = 8,
 					Parent = slot,
+				}, {
+					Ui.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }),
+					Ui.new("UIStroke", { Name = "Gold", Color = GOLD, Thickness = ringW }),
 				})
-				Art.apply(ring, "ui_step_node_current")
+				Art.apply(coral, "ui_step_node_current")
 				currentNode = slot
 			end
+			local faceShare = if state == "current" then 0.78 else 1
 			local face = Ui.new("ImageLabel", {
 				Name = "Face",
 				BackgroundTransparency = 1,
 				ScaleType = Enum.ScaleType.Fit,
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(0.5, 0.5),
-				Size = UDim2.fromScale(if state == "current" then 0.8 else 1, if state == "current" then 0.8 else 1),
+				Size = UDim2.fromScale(faceShare, faceShare),
+				-- Upcoming steps sit quieter.
+				ImageTransparency = if state == "next" then 0.15 else 0,
 				ZIndex = 9,
 				Parent = slot,
 			})
@@ -677,28 +727,39 @@ function Make.new(ctx: any, container: Frame)
 				ScaleType = Enum.ScaleType.Fit,
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(0.5, 0.5),
-				Size = UDim2.fromScale(0.62, 0.62),
-				-- Upcoming steps sit quieter.
-				ImageTransparency = if state == "next" then 0.35 else 0,
+				Size = UDim2.fromOffset(node.icon, node.icon),
+				ImageTransparency = if state == "next" then 0.4 else 0,
 				ZIndex = 10,
-				Parent = face,
+				Parent = slot,
 			})
 			if Art.has(STEP_ICON[step]) then
 				Art.apply(icon, STEP_ICON[step])
 			end
 			if state == "done" and Art.has("icon_save_check_mark") then
-				local check = Ui.new("ImageLabel", {
+				-- The mint check badge: the green node disc with the cream check on it.
+				local badge = Ui.new("ImageLabel", {
 					Name = "Check",
 					BackgroundTransparency = 1,
 					ScaleType = Enum.ScaleType.Fit,
 					AnchorPoint = Vector2.new(0.5, 0.5),
 					Position = UDim2.fromScale(0.82, 0.82),
-					Size = UDim2.fromScale(0.5, 0.5),
-					ImageColor3 = CHECK_TEAL,
+					Size = UDim2.fromScale(0.52, 0.52),
 					ZIndex = 11,
 					Parent = slot,
 				})
-				Art.apply(check, "icon_save_check_mark")
+				local disc = Art.has("ui_step_node_done") and Art.apply(badge, "ui_step_node_done")
+				local mark = Ui.new("ImageLabel", {
+					Name = "Mark",
+					BackgroundTransparency = 1,
+					ScaleType = Enum.ScaleType.Fit,
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(0.5, 0.5),
+					Size = UDim2.fromScale(if disc then 0.68 else 1, if disc then 0.68 else 1),
+					ImageColor3 = if disc then CREAM else Color3.fromHex("#1E7A6E"),
+					ZIndex = 12,
+					Parent = badge,
+				})
+				Art.apply(mark, "icon_save_check_mark")
 			end
 		end
 		-- An actual step change: the verb and the ring arrive together with one short settle.
@@ -713,10 +774,14 @@ function Make.new(ctx: any, container: Frame)
 		stripStep = current
 		return true
 	end
+	-- The meter is in the strip's row (a phone): the strip was drawn with room for it.
+	local stripMeter = false
 	local function renderSteps(list: { string }, currentStep: string)
 		Ui.clear(stepsBox)
 		local index = table.find(list, currentStep) or 1
-		if nodeStrip(list, index) then
+		-- The flour meter shows until the dough is on the board: through "flour" and "dough".
+		stripMeter = gaugeInline and (currentStep == "flour" or currentStep == "dough") and nodeStrip(list, index, true)
+		if stripMeter or nodeStrip(list, index, false) then
 			return
 		end
 		if compact then
@@ -819,6 +884,54 @@ function Make.new(ctx: any, container: Frame)
 	local live: any = nil -- the held drag: { kind = "flour" | "roll" | "ball" | "ladle" | "pot" | "cheese", input, mouse, button, ... }
 	local finishing: number? = nil -- the pizza whose Next is on its way
 	local finishingFrom = "" -- and the step it leaves
+
+	-- The early-dough cue (MakeGuide.cue; MAKE-01): a chip under the flour crock with an arrow up
+	-- at the real scoop, the crock pulsing twice. Supplied art: ui_hint_chip (the footer's own
+	-- chip) and ui_tutorial_arrow; the words are live text. It takes no input.
+	local cue = MakeGuide.cue()
+	local cueL = StationLayout.flourCue(L, compact)
+	local cueChip = Ui.new("ImageLabel", {
+		Name = "FlourFirst",
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Slice,
+		SliceCenter = Assets.Meta.hintChip.slice,
+		SliceScale = math.min(cueL.w / Assets.Meta.hintChip.width, cueL.h / Assets.Meta.hintChip.height),
+		Position = UDim2.fromOffset(cueL.x, cueL.y),
+		Size = UDim2.fromOffset(cueL.w, cueL.h),
+		ZIndex = 14,
+		Visible = false,
+		Parent = dough,
+	})
+	Art.apply(cueChip, "ui_hint_chip")
+	Ui.text({
+		Name = "Text",
+		Text = if cueL.lines == 1 then MakeGuide.EARLY else "Flour the\nboard first.",
+		FontFace = Theme.Font.body,
+		TextSize = cueL.textSize,
+		TextColor3 = C.ink,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextWrapped = false,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 15,
+		Parent = cueChip,
+	})
+	local cueArrow = Ui.new("ImageLabel", {
+		Name = "FlourFirstArrow",
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(cueL.arrowX, cueL.arrowY),
+		Size = UDim2.fromOffset(cueL.arrow, cueL.arrow),
+		ZIndex = 14,
+		Visible = false,
+		Parent = dough,
+	})
+	Art.apply(cueArrow, "ui_tutorial_arrow")
+	-- The line the flour meter and the footer both show (MakeGuide.flour), nil once the dough
+	-- is on the board; and the ticket's steps as last drawn.
+	local guideLine: MakeGuide.Line? = nil
+	local stripList: { string } = {}
+	local stepsKey = ""
 
 	local function queueOf(id: number)
 		local q = queues[id]
@@ -1078,6 +1191,68 @@ function Make.new(ctx: any, container: Frame)
 	end
 
 	-- The record to draw (server + this client's actions) and the live drag's preview.
+	-- The flour on the board as drawn: the stored stamps and the held drag's unsent ones.
+	local function flourCount(m: any): number
+		return MakeDough.stampCount(m) + (if live and live.kind == "flour" then #live.drag.points else 0)
+	end
+	-- The strip's current step. Before the dough is on the board it follows the flour meter,
+	-- as the footer does: "flour" while the meter is short of its Ideal bracket, "dough" from
+	-- there (MakeGuide's reading; the dough can be placed either way).
+	local function stepNameOf(m: any?): string
+		if not m then
+			return "flour"
+		elseif m.step ~= "dough" then
+			return m.step
+		elseif m.placed then
+			return "roll"
+		end
+		return if MakeDough.flourGauge(flourCount(m)).state == "low" then "flour" else "dough"
+	end
+	-- Draws the strip again when the ticket's steps or the current step changed; never during
+	-- a held drag (the strip does not change under the hand), so a pour that reaches the
+	-- bracket moves the strip on when the scoop is let go.
+	local function syncStrip()
+		if live or not current or #stripList == 0 then
+			return
+		end
+		local name = stepNameOf(shown(current))
+		local key = table.concat(stripList, ",") .. "|" .. name
+		if key ~= stepsKey then
+			stepsKey = key
+			renderSteps(stripList, name)
+		end
+	end
+	-- The flour meter, the early-dough cue and the line they share with the footer, from what
+	-- is true this instant. Run on every redraw and every frame of the flour step.
+	local function applyGuide()
+		local m = if current then shown(current) else nil
+		local flouring = m ~= nil and m.step == "dough" and not m.placed
+		local now = os.clock()
+		if not flouring then
+			guideLine = nil
+			cue:clear()
+		else
+			local st = live
+			local held = st ~= nil and st.kind == "flour"
+			local line = MakeGuide.flour({
+				count = flourCount(m),
+				held = held,
+				overBoard = held and st.over == true,
+				landedAt = if held then st.flowAt else nil,
+				now = now,
+				early = cue:showing(now),
+			})
+			guideLine = line
+			flourGauge:set(flourCount(m), if flourGauge.narrow then line.short else line.text, line.warn)
+		end
+		local early = flouring and cue:showing(now)
+		cueChip.Visible, cueArrow.Visible = early, early
+		crockScale.Scale = if early then cue:scale(now, Motion.reduced()) else 1
+		syncStrip()
+		-- The bare meter needs the strip drawn with room for it (it waits for a held drag to end).
+		flourGauge.frame.Visible = flouring and (not gaugeInline or stripMeter)
+	end
+
 	local function redraw()
 		if not current then
 			return
@@ -1094,14 +1269,7 @@ function Make.new(ctx: any, container: Frame)
 		tubBall.Visible = not m.placed and not (live and live.kind == "ball")
 		-- The flour amount gauge: while the board can still take flour (until the dough is
 		-- pulled on), counting the held drag's stamps too.
-		local flouring = m.step == "dough" and not m.placed
-		flourGauge.frame.Visible = flouring
-		if gaugeReplaces then
-			stepsBox.Visible = not flouring
-		end
-		if flouring then
-			flourGauge:set(MakeDough.stampCount(m) + (if live and live.kind == "flour" then #live.drag.points else 0))
-		end
+		applyGuide()
 		guide.Visible = m.step == "dough" and m.placed
 		-- Sauce and cheese, on the dough as it is now (its shape is fixed once rolled).
 		if m.step == "dough" then
@@ -1156,8 +1324,24 @@ function Make.new(ctx: any, container: Frame)
 			return
 		end
 		local room = Config.Make.flourMaxStamps - MakeDough.stampCount(shown(current))
+		local before = #st.drag.points
+		local landed = -before
 		for _, batch in st.drag.move({ x = p.X, y = p.Y }, room) do
+			landed += #batch
 			sendFlour(batch)
+		end
+		landed += #st.drag.points
+		-- "Keep pouring" follows the flour actually landing (MakeGuide): a stamp marks the flow,
+		-- and so does the scoop travelling on over the board between two stamps of one pour.
+		-- Off the board, or with the board full, nothing lands and the flow ends.
+		st.over = p.Magnitude <= MakeDough.BOARD_EDGE
+		if not st.over or room - before <= 0 then
+			st.poured = false
+		elseif landed > 0 then
+			st.poured = true
+			st.flowAt = os.clock()
+		elseif st.poured then
+			st.flowAt = os.clock()
 		end
 	end
 
@@ -1460,6 +1644,9 @@ function Make.new(ctx: any, container: Frame)
 			if commit and batch then
 				sendFlour(batch)
 			end
+			-- Let go (or cancelled, or the station left): the pour words go at once, and the
+			-- strip moves on if the pour reached the bracket.
+			applyGuide()
 		elseif st.kind == "roll" then
 			-- A pin carried but never brought onto the dough rolled nothing.
 			local last = if st.drag then st.drag.close() else nil
@@ -1653,7 +1840,11 @@ function Make.new(ctx: any, container: Frame)
 			-- The scoop comes out of the crock; dust lands once it is over the board.
 			live = hold("flour", input)
 			live.drag = MakeDough.flourDrag()
+			live.over, live.poured, live.flowAt = overBoard(input.Position), false, nil
+			-- Picking up the scoop ends the early-dough cue at once.
+			cue:clear()
 			showScoop(input.Position)
+			applyGuide()
 		end
 	end)
 	pinGrab.InputBegan:Connect(function(input: InputObject)
@@ -1674,6 +1865,12 @@ function Make.new(ctx: any, container: Frame)
 		if isPress(input) and not live and phaseOf() == "dough" then
 			live = hold("ball", input)
 			live.start, live.dragged = input.Position, false
+		elseif isPress(input) and not live and phaseOf() == "flour" then
+			-- Too early (a tap, or the start of a drag): the dough stays in its tub, the real
+			-- scoop pulses twice and the cue says what comes first. Another press starts the
+			-- same cue over.
+			cue:start(os.clock())
+			applyGuide()
 		end
 	end)
 
@@ -1745,7 +1942,7 @@ function Make.new(ctx: any, container: Frame)
 	-- The window losing focus stops a pour at once (the release may never arrive).
 	ctx.connect(UserInputService.WindowFocusReleased, function()
 		local st = live
-		if st and st.kind == "cheese" then
+		if st and (st.kind == "cheese" or st.kind == "flour") then
 			endLive(true)
 		end
 	end)
@@ -1822,7 +2019,7 @@ function Make.new(ctx: any, container: Frame)
 		return w
 	end
 	local function showPraise()
-		local slotY = if gaugeReplaces then stepsY + cellH / 2 else stepsY + stripH + (cellH - stripH) / 2
+		local slotY = if gaugeInline then stepsY + cellH / 2 else stepsY + stripH + (cellH - stripH) / 2
 		Praise.show(frame, Vector2.new(stepsX + gridW / 2, slotY), compact)
 	end
 	-- The step whose chip already showed by itself (pizza id | step), so Next never shows it twice.
@@ -1922,7 +2119,6 @@ function Make.new(ctx: any, container: Frame)
 	------------------------------------------------------------------------------------------
 
 	local station = { frame = frame }
-	local stepsKey = ""
 	local lastBoardStep: string? = nil
 
 	function station.refresh(snap: any)
@@ -1964,13 +2160,8 @@ function Make.new(ctx: any, container: Frame)
 		local m = if current then shown(current) else nil
 		local step = if m then m.step else "dough"
 		local phase = if m then MakeDough.phase(m) else "none"
-		local stepName = if step ~= "dough" then step elseif phase == "none" then "flour" else phase
-		local list = stepsFor(recipe)
-		local key = table.concat(list, ",") .. "|" .. stepName
-		if onBoard and key ~= stepsKey then
-			stepsKey = key
-			renderSteps(list, stepName)
-		end
+		stripList = if onBoard then stepsFor(recipe) else {}
+		syncStrip()
 		if shakerOn and not (onBoard and m and m.step == "cheese") then
 			-- The cheese step is over (or not on screen): the shaker goes back.
 			endLive(true)
@@ -2100,6 +2291,18 @@ function Make.new(ctx: any, container: Frame)
 			redraw()
 		end
 		local st = live
+		if st and st.kind == "flour" and not st.mouse and (st.input.UserInputState == Enum.UserInputState.Cancel or st.input.UserInputState == Enum.UserInputState.End) then
+			-- A cancelled touch ends the pour at once; the flour already on the board stays.
+			endLive(true)
+			redraw()
+		end
+		-- The flour step's line follows the instant (flour landing or not, the cue's time).
+		if current and current.make.step == "dough" then
+			applyGuide()
+		else
+			syncStrip()
+		end
+		st = live
 		if st and st.kind == "cheese" then
 			if not st.mouse and (st.input.UserInputState == Enum.UserInputState.Cancel or st.input.UserInputState == Enum.UserInputState.End) then
 				-- A cancelled touch stops the pour at once.
@@ -2121,7 +2324,11 @@ function Make.new(ctx: any, container: Frame)
 
 	function station.setActive(active: boolean)
 		if not active then
-			endLive(false)
+			-- Leaving the station keeps the flour already poured (the held batch is sent, as a
+			-- release would send it); any other held tool is dropped as before.
+			endLive(live ~= nil and live.kind == "flour")
+			cue:clear()
+			applyGuide()
 			pinHome(false)
 			putShakerBack()
 		end
@@ -2188,10 +2395,9 @@ function Make.new(ctx: any, container: Frame)
 			return if line then { text = line } else nil
 		end
 		local phase = phaseOf()
-		if phase == "flour" then
-			return { text = "Drag the scoop across the board to flour it" }
-		elseif phase == "dough" then
-			return { text = "Drag the dough from the tub onto the board" }
+		if guideLine then
+			-- Flouring, until the dough is on the board: the flour meter's own line.
+			return { text = guideLine.text }
 		elseif phase == "roll" and #shown(current).strokes == 0 then
 			return { text = "Pick up the rolling pin and roll it across the dough" }
 		end
@@ -2200,7 +2406,7 @@ function Make.new(ctx: any, container: Frame)
 
 	-- First-shift pointer, one lesson per part of the dough step, then Topping's own. The
 	-- glove keeps clear of the tool column, the step label and Undo (Tutorial's hint.clear).
-	local keepClear = { stepsBox, crock, tub, pot, bowl, pinGrab, undo.frame, gauge, flourGauge.frame }
+	local keepClear = { stepsBox, crock, tub, pot, bowl, pinGrab, undo.frame, gauge, flourGauge.frame, cueChip }
 	local hintFor: (any) -> any
 	function station.hint(snap: any): any
 		local h = hintFor(snap)
@@ -2273,10 +2479,13 @@ function Make.new(ctx: any, container: Frame)
 			return toppings.hint(snap)
 		end
 		local phase = phaseOf()
-		if phase == "flour" and not ctx.learned["Make.flour"] then
-			return { target = crock, text = "Drag the scoop across the board to flour it", from = if compact then "right" else "below" }
-		elseif phase == "dough" and not ctx.learned["Make.dough"] then
-			return { target = tub, text = "Drag the dough onto the floured board", from = if compact then "right" else "below" }
+		if guideLine and not ctx.learned["Make.dough"] then
+			-- The first shift's pointer follows the same line as the meter and the footer: at the
+			-- scoop until the meter reaches its bracket, then at the dough; while the scoop is in
+			-- the hand the words alone (the glove does not chase the hand).
+			local line = guideLine
+			local target = if line.target == "scoop" then crock elseif line.target == "tub" then tub else nil
+			return { target = target, text = line.text, from = if compact then "right" else "below" }
 		elseif phase == "roll" then
 			local m = shown(current)
 			if #m.strokes == 0 and not ctx.learned["Make.roll"] then
