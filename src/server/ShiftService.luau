@@ -889,9 +889,12 @@ function Actions.buyUpgrade(shift: Shift, args: any, session: Session): (boolean
 		return false, "unknown upgrade"
 	end
 	return saveChange(session, function(data)
-		if Progression.owns(data.pizzeria, upgrade.id) then
+		local state = Progression.shopState(data.pizzeria, data.tips, upgrade)
+		if state == "owned" then
 			return "unchanged"
-		elseif data.tips < upgrade.price then
+		elseif state == "locked" then
+			return "needs another upgrade first"
+		elseif state == "short" then
 			return "not enough coins"
 		end
 		data.tips -= upgrade.price

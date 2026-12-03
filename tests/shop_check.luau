@@ -1,0 +1,76 @@
+-- Checks for the coin shop's card states and wording (ShopLines; Astra Reply 24): owned comes
+-- first, then a requirement, then the wallet; "Need N more" is price minus wallet; the benefit
+-- line is written from the same configured effect the server applies. Text and state only: no
+-- layout. Run offline with tests/offline/run.py, or from the Studio command bar after a sync.
+
+local Shared = game:GetService("ReplicatedStorage").Shared
+local Progression = require(Shared.Progression)
+local ShopLines = require(game:GetService("StarterPlayer").StarterPlayerScripts.Client.ShopLines)
+
+local failures = {}
+local passed = 0
+local function check(name: string, got: any, want: any)
+	if got == want then
+		passed += 1
+	else
+		table.insert(failures, string.format("%s: got %s, want %s", name, tostring(got), tostring(want)))
+	end
+end
+
+local jar, bench, awning = Progression.UpgradeById.tipJar, Progression.UpgradeById.bench, Progression.UpgradeById.awning
+check("order: jar, bench, awning", Progression.Upgrades[1].id .. Progression.Upgrades[2].id .. Progression.Upgrades[3].id, "tipJarbenchawning")
+check("names", jar.name .. "|" .. bench.name .. "|" .. awning.name, "Tip jar|Waiting bench|Striped awning")
+check("benefit: jar", Progression.benefit(jar.effect), "+1 coin per pizza")
+check("benefit: bench", Progression.benefit(bench.effect), "+10 seconds of patience")
+check("benefit: awning", Progression.benefit(awning.effect), "+1 guest per shift")
+check("benefit: bigger tips matches the jar wording", Progression.benefit(Progression.PerkById.biggerTips.effect), "+1 coin per pizza")
+check("benefit: plural", Progression.benefit({ coins = 2 }), "+2 coins per pizza")
+
+-- The offer and the applied effect are the same numbers.
+local e = Progression.effects({ upgrades = { "tipJar", "bench", "awning" }, perks = {} })
+check("applied: jar coins", e.jarCoins, jar.effect.coins)
+check("applied: bench seconds", e.patience, bench.effect.patience)
+check("applied: awning guests", e.guests, awning.effect.guests)
+
+local none: Progression.Business = { upgrades = {}, perks = {} }
+-- Exact-price boundary.
+local v = ShopLines.cardView(none, jar.price, jar)
+check("exact price: buy", v.state, "buy")
+check("exact price: can buy", v.canBuy, true)
+check("exact price: no status", v.status, nil)
+v = ShopLines.cardView(none, jar.price - 1, jar)
+check("one short: state", v.state, "short")
+check("one short: words", v.status, "Need 1 more")
+check("one short: cannot buy", v.canBuy, false)
+check("price shown in full", v.price, tostring(jar.price))
+-- A shortage after buying another item: 44 coins, jar bought, bench then needs the rest.
+local wallet = 44 - jar.price
+v = ShopLines.cardView({ upgrades = { "tipJar" }, perks = {} }, wallet, bench)
+check("after the jar: bench short", v.status, string.format("Need %d more", bench.price - wallet))
+-- Owned wins over everything, even an empty wallet.
+v = ShopLines.cardView({ upgrades = { "tipJar" }, perks = {} }, 0, jar)
+check("owned: state", v.state, "owned")
+check("owned: cannot buy again", v.canBuy, false)
+-- A hypothetical requirement: locked before the wallet is looked at, then the wallet decides.
+local locked: Progression.Upgrade = { id = "bench", name = "Waiting bench", price = 60, effect = { patience = 10 }, requires = "tipJar", art = "shop_waiting_bench" }
+v = ShopLines.cardView(none, 500, locked)
+check("locked: state", v.state, "locked")
+check("locked: words", v.status, "Get tip jar first")
+check("locked: cannot buy", v.canBuy, false)
+v = ShopLines.cardView({ upgrades = { "tipJar" }, perks = {} }, 10, locked)
+check("requirement met: wallet decides", v.status, "Need 50 more")
+check("no requirement between the three live items", jar.requires == nil and bench.requires == nil and awning.requires == nil, true)
+
+-- From a snapshot: the save's coins, the owned upgrades.
+local coins, b = ShopLines.fromSnapshot({ profile = { tips = 31 }, progress = { upgrades = { tipJar = true, bench = false, awning = false } } })
+check("snapshot: coins", coins, 31)
+check("snapshot: owned", table.concat(b.upgrades, ","), "tipJar")
+coins, b = ShopLines.fromSnapshot({})
+check("empty snapshot: 0 coins", coins, 0)
+check("empty snapshot: nothing owned", #b.upgrades, 0)
+
+local report = string.format("shop checks: %d passed, %d failed", passed, #failures)
+if #failures > 0 then
+	error(report .. "\n" .. table.concat(failures, "\n"))
+end
+return report

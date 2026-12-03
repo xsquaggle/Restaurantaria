@@ -219,7 +219,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		button.frame.Parent = col
 		Ui.text({
 			Name = "Benefit",
-			Text = perk.benefit,
+			Text = Progression.benefit(perk.effect),
 			TextSize = if compact then 16 else 18,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			Position = UDim2.new(0, 0, 0, (if compact then 52 else 66) + 4),

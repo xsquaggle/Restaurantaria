@@ -25,6 +25,7 @@ local ResultLines = require(script.Parent.ResultLines)
 local ResultReceipt = require(script.Parent.ResultReceipt)
 local ServeReaction = require(script.Parent.ServeReaction)
 local ServeSequence = require(script.Parent.ServeSequence)
+local Shop = require(script.Parent.Shop)
 local Sounds = require(script.Parent.Sounds)
 local StationLayout = require(script.Parent.StationLayout)
 local SummaryCard = require(script.Parent.SummaryCard)
@@ -173,6 +174,8 @@ local ctx: any = {
 	openShop = nil :: (() -> ())?,
 	-- The level-up card on screen (LevelUpCard), if any.
 	levelCard = nil :: any,
+	-- The coin shop on screen (Shop), if any.
+	shop = nil :: any,
 }
 
 function ctx.send(action: string, args: any, done: any)
@@ -314,6 +317,22 @@ end
 -- behind all of it.
 
 local ui: any = nil
+
+-- The summary's Shop: opens the coin shop over the settled summary (Astra Reply 24). Back
+-- returns to that same summary; only Next Day starts the next shift.
+ctx.openShop = function()
+	local snap = ctx.snapshot
+	if not ui or not snap or not snap.finished or (ctx.shop and ctx.shop.root.Parent) then
+		return
+	end
+	ctx.shop = Shop.open(ui.summary, ui.root.AbsoluteSize, ctx.compact, snap, function(id: string, done: (boolean) -> ())
+		ctx.send("buyUpgrade", { id = id }, function(ok: boolean)
+			done(ok)
+		end)
+	end, function()
+		ctx.shop = nil
+	end)
+end
 local backdropFill = backdrop:FindFirstChild("Fill") :: Frame
 
 local function destroyLayout()
@@ -1755,6 +1774,16 @@ function ctx.refresh()
 	refreshViewReceipt(snap)
 	refreshSummary(snap)
 	refreshLevelUp(snap)
+	-- The shop follows the save: wallet, owned and what can be bought. It goes with the
+	-- summary it was opened from (a rebuilt layout or the next shift).
+	if ctx.shop then
+		if ctx.shop.root.Parent ~= ui.summary or not snap.finished then
+			ctx.shop:close()
+			ctx.shop = nil
+		else
+			ctx.shop:refresh(snap)
+		end
+	end
 end
 
 Remote.onSnapshot = function(snap: any)

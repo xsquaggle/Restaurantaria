@@ -76,24 +76,42 @@ function Progression.recipesThrough(level: number): { string }
 	return out
 end
 
+-- What a purchase or a perk does, per pizza served (coins), per guest (patience seconds) and per
+-- shift (guests). The benefit line the player reads is written from these same numbers
+-- (Progression.benefit), so the offer and the applied effect can never differ (Astra Reply 24).
+export type Effect = { coins: number?, patience: number?, guests: number? }
+
+function Progression.benefit(e: Effect): string
+	if e.coins then
+		return string.format("+%d coin%s per pizza", e.coins, if e.coins == 1 then "" else "s")
+	elseif e.patience then
+		return string.format("+%d seconds of patience", e.patience)
+	elseif e.guests then
+		return string.format("+%d guest%s per shift", e.guests, if e.guests == 1 then "" else "s")
+	end
+	return ""
+end
+
 -- The coin shop: three Order-room upgrades, each a separate piece in the room (model names in
--- OrderRoom.UPGRADE_MODELS) with a real benefit shown before purchase.
-export type Upgrade = { id: string, name: string, price: number, benefit: string }
+-- OrderRoom.UPGRADE_MODELS) with a real benefit shown before purchase, in the shop's fixed
+-- left-to-right order (Astra Reply 24). requires: another upgrade that must be owned first (none
+-- in this cycle; the shop's locked state is built for it). art: the shop card's picture.
+export type Upgrade = { id: string, name: string, price: number, effect: Effect, requires: string?, art: string }
 Progression.Upgrades = {
-	{ id = "tipJar", name = "Tip jar", price = 20, benefit = "Every pizza you serve earns 1 extra coin." },
-	{ id = "bench", name = "Bench", price = 60, benefit = "Waiting guests stay patient 10 seconds longer." },
-	{ id = "awning", name = "Striped awning", price = 120, benefit = "One more guest comes each shift." },
+	{ id = "tipJar", name = "Tip jar", price = 20, effect = { coins = 1 }, art = "shop_tip_jar" },
+	{ id = "bench", name = "Waiting bench", price = 60, effect = { patience = 10 }, art = "shop_waiting_bench" },
+	{ id = "awning", name = "Striped awning", price = 120, effect = { guests = 1 }, art = "shop_striped_awning" },
 } :: { Upgrade }
 
--- The perk choice on every level-up: one of three, applied from the next order on. A perk can
+-- The perk choice on every level-up: one of three, applied from the next shift. A perk can
 -- be taken again at a later level up to its cap; a capped perk is no longer offered.
-export type Perk = { id: string, name: string, benefit: string, cap: number }
+export type Perk = { id: string, name: string, effect: Effect, cap: number }
 Progression.Perks = {
-	{ id = "biggerTips", name = "Bigger tips", benefit = "+1 coin for every pizza", cap = 3 },
-	{ id = "morePatience", name = "More patience", benefit = "Guests wait 10 seconds longer", cap = 3 },
+	{ id = "biggerTips", name = "Bigger tips", effect = { coins = 1 }, cap = 3 },
+	{ id = "morePatience", name = "More patience", effect = { patience = 10 }, cap = 3 },
 	-- Capped at 2 so a shift never has more guests than Config.Shift.arrivals has times for
 	-- (3 + awning + 2 = 6).
-	{ id = "lunchRush", name = "Lunch rush", benefit = "+1 guest every shift", cap = 2 },
+	{ id = "lunchRush", name = "Lunch rush", effect = { guests = 1 }, cap = 2 },
 } :: { Perk }
 
 Progression.UpgradeById = {} :: { [string]: Upgrade }
@@ -163,15 +181,36 @@ end
 -- added to every guest's patience; guests are added to a shift after the tutorial.
 export type Effects = { extraCoins: number, jarCoins: number, perkCoins: number, patience: number, guests: number }
 function Progression.effects(b: Business?): Effects
-	local jar = if Progression.owns(b, "tipJar") then 1 else 0
-	local perkCoins = Progression.perkCount(b, "biggerTips")
-	return {
-		jarCoins = jar,
-		perkCoins = perkCoins,
-		extraCoins = jar + perkCoins,
-		patience = (if Progression.owns(b, "bench") then 10 else 0) + 10 * Progression.perkCount(b, "morePatience"),
-		guests = (if Progression.owns(b, "awning") then 1 else 0) + Progression.perkCount(b, "lunchRush"),
-	}
+	local out = { extraCoins = 0, jarCoins = 0, perkCoins = 0, patience = 0, guests = 0 }
+	for _, u in Progression.Upgrades do
+		if Progression.owns(b, u.id) then
+			out.jarCoins += u.effect.coins or 0
+			out.patience += u.effect.patience or 0
+			out.guests += u.effect.guests or 0
+		end
+	end
+	for _, p in Progression.Perks do
+		local n = Progression.perkCount(b, p.id)
+		out.perkCoins += n * (p.effect.coins or 0)
+		out.patience += n * (p.effect.patience or 0)
+		out.guests += n * (p.effect.guests or 0)
+	end
+	out.extraCoins = out.jarCoins + out.perkCoins
+	return out
+end
+
+-- A shop card's state for a wallet of `coins` (Astra Reply 24, in her order of precedence):
+-- "owned", then "locked" (its requirement not owned), then "short" (need = coins missing), else
+-- "buy".
+function Progression.shopState(b: Business?, coins: number, upgrade: Upgrade): (string, number)
+	if Progression.owns(b, upgrade.id) then
+		return "owned", 0
+	elseif upgrade.requires and not Progression.owns(b, upgrade.requires) then
+		return "locked", 0
+	elseif coins < upgrade.price then
+		return "short", upgrade.price - coins
+	end
+	return "buy", 0
 end
 
 return Progression
