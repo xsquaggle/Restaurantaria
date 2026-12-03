@@ -120,6 +120,9 @@ local function result(over: { [string]: any }): any
 	return r
 end
 
+-- The card stays until dismissed (Astra Reply 23): no timer.
+check("result card: stays until dismissed", ResultLines.STAYS_UNTIL_DISMISSED, true)
+check("result card: no hold timer left", (ResultLines :: any).holdSeconds, nil)
 local m = ResultLines.model(result({}), "Bo")
 check("title", m.title, "Bo · 100%")
 check("split: three grade parts", #m.parts, 3)
@@ -127,6 +130,7 @@ check("split: parts order", m.parts[1].name .. m.parts[2].name .. m.parts[3].nam
 check("split: service not a grade part", m.parts[4], nil)
 check("split: pay row", m.pay, "+12 coins · Service 100")
 check("split: pay lines", table.concat(m.payLines, "|"), "+12 coins|Service 100")
+check("split: receipt Service value", m.service, 100)
 check("perfect: no notes", #m.notes, 0)
 
 m = ResultLines.model(result({ tip = 1, wait = part(62, { "Waited longer than they liked" }) }), "Ana")
@@ -138,6 +142,7 @@ check("average: wait is a grade part", m.parts[1].name, "Wait")
 check("average: four parts", #m.parts, 4)
 check("average: pay coins only", m.pay, "+12 coins")
 check("average: one pay line", #m.payLines, 1)
+check("average: no separate Service row", m.service, nil)
 
 -- A held grade: the food problem first, whatever part held it; the hold is the grade shown,
 -- not spelled out again (Astra 2026-11-30).

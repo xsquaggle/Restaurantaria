@@ -284,6 +284,34 @@ local Assets = {
 	-- Thick sauce material (1024 px over the -1..1 square, opaque), raw and cooked.
 	sauce_material_thick_raw = "rbxassetid://84205781585376",
 	sauce_material_thick_cooked = "rbxassetid://80177540758909",
+	-- PR 4 Studio sync, uploaded 2026-12-01 from the staged originals (sha256 = the batch INVENTORY
+	-- files; the two redos from Lawson's own copies). Processing only: crop to the subject, clear
+	-- stray specks outside it, resize. Exports and measurements: qa-r1/playtest-2026-12-01/studio.
+	-- Make step strip (Batch 1 nodes; prompts-15-30 icons, cheese and roll from the 1 Dec redos), 256 px.
+	ui_step_node_current = "rbxassetid://129780276125344",
+	ui_step_node_done = "rbxassetid://93396431490787",
+	ui_step_node_next = "rbxassetid://119910321602813",
+	icon_step_flour = "rbxassetid://93901642238994",
+	icon_step_roll = "rbxassetid://133543069351686",
+	icon_step_sauce = "rbxassetid://80234310039273",
+	icon_step_cheese = "rbxassetid://84986661336906",
+	icon_step_toppings = "rbxassetid://127612014781699",
+	-- Astra r19 check and confetti atlas (512 px, 4 x 4 cells of 128 px), uploaded byte-exact.
+	icon_save_check_mark = "rbxassetid://83772422380374",
+	fx_confetti_atlas = "rbxassetid://121278560406415",
+	-- Result receipt (prompts-15-30): the panel whole at 1024 x 683, badge 512 px, service icon 256 px.
+	ui_result_card_panel = "rbxassetid://118033140752251",
+	ui_grade_badge = "rbxassetid://83135084569974",
+	icon_service_small = "rbxassetid://140031168279960",
+	-- Make backdrop (batch-03-31-45), whole at 1024 x 683, opaque.
+	bg_make_station = "rbxassetid://72512311128093",
+	-- Batch 7 Cut counter, uploaded 2026-12-02 from Lawson's own copy (sha256 = batch-07 INVENTORY),
+	-- whole at 1024 x 683, opaque.
+	bg_cut_station = "rbxassetid://98281174490934",
+	-- Batch 1 pouring art: the tilted bowl framed as tool_cheese_bowl (512 px, bowl 0.93); the strands
+	-- column on a square canvas (512 px, column 0.98 high), as the code shows it in a square box.
+	tool_cheese_bowl_tilted = "rbxassetid://102991276834727",
+	fx_cheese_falling_strands = "rbxassetid://90236132213659",
 	-- Uploaded 2026-10-19 with the rest; no earlier entry.
 	topping_basil_baked = "rbxassetid://76051026541638",
 	topping_mushroom_baked = "rbxassetid://130710605399267",
@@ -380,6 +408,10 @@ Assets.Meta = {
 		bg_cut = { width = 1920, height = 1080, cols = 2, rows = 2 },
 		-- Astra r13: one plain image, centred, so either axis may crop.
 		bg_cut_clean_ivory = { width = 1024, height = 576, cols = 1, rows = 1, align = Vector2.new(0.5, 0.5) },
+		-- Astra Reply 23: Make's own backdrop, one 3:2 image, centred (uploaded at 1024 x 683).
+		bg_make_station = { width = 1536, height = 1024, cols = 1, rows = 1, align = Vector2.new(0.5, 0.5) },
+		-- Astra Reply 23 / batch 7: Cut's seafoam counter, one 3:2 image, centred (uploaded at 1024 x 683).
+		bg_cut_station = { width = 1536, height = 1024, cols = 1, rows = 1, align = Vector2.new(0.5, 0.5) },
 	},
 	-- Sprite sizes for art whose proportions drive layout.
 	trayAspect = 384 / 313,

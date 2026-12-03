@@ -52,6 +52,8 @@ local CheeseAdvice = require(Parent.CheeseAdvice)
 local MakeLayers = require(Parent.MakeLayers)
 local Motion = require(Parent.Motion)
 local MotionPlan = require(Parent.MotionPlan)
+local FlourGauge = require(Parent.FlourGauge)
+local Praise = require(Parent.Praise)
 local StationLayout = require(Parent.StationLayout)
 local Theme = require(Parent.Theme)
 local Ui = require(Parent.Ui)
@@ -61,7 +63,11 @@ local Topping = require(script.Parent.Topping)
 local C = Theme.Colour
 local Make = {}
 
-Make.background = Topping.background
+-- Astra Reply 23: Make takes its delivered backdrop (bg_make_station: warm wood worktop, a
+-- narrow cream-and-mint tile band) once it is uploaded; until then the flat mint it shared with
+-- Topping. Centred, so a 16:9 screen loses a little top and bottom; check on screen that the
+-- tile band stays clear of the food area.
+Make.background = if Art.has("bg_make_station") then "bg_make_station" else Topping.background
 
 -- Measured registration of the kit's full-canvas bodies (asset-manifest.json, response 13):
 -- alpha share of the canvas on each axis, body centre on the canvas centre.
@@ -75,7 +81,10 @@ local LADLE_SHARE_Y = 0.859375 -- tool_ladle_loaded / _empty alpha height / canv
 local ROLLS = { "food_dough_roll_01", "food_dough_roll_02", "food_dough_roll_03", "food_dough_roll_04", "food_dough_roll_05", "food_dough_roll_06" }
 -- Proposals for how the tools sit (live layout, not balance): the pin's drawn length and the
 -- scoop's drawn height as shares of the pizza frame F; the dust stamps' opacity.
-local PIN_LENGTH = 0.6
+-- True to size (Lawson 2026-12-02: "make it accurate to size. It can be half peeking in from the
+-- side since it would have to be big"): a rolling pin with its handles is about 1.25 times a
+-- 12-inch pizza across (proposal), so it rests half off the station's left edge.
+local PIN_LENGTH = 1.25
 local SCOOP_HEIGHT = 0.32
 local LADLE_HEIGHT = 0.5
 local DUST_OPACITY = 0.55
@@ -88,7 +97,8 @@ local HANDOFF = TweenInfo.new(0.1, Enum.EasingStyle.Linear) -- ball out, rolled 
 local ART_TOL = 1
 local PIN_EASE = 0.045
 local PIN_HOME = 0.26
-local PIN_REST_TURN = -12
+local PIN_REST_TURN = 0 -- lies level, peeking in from the left
+local PIN_SLIDE = 0.22 -- s, the pin sliding in from the edge as the roll begins (220 ms system)
 -- The drawn dough eases onto its shape with time constant DOUGH_EASE s while it grows (a held pass
 -- shows only once the server would keep it, minStroke long, so it takes up its growth here
 -- instead of jumping). Shrinking (Undo) and a new pizza snap. Proposal.
@@ -320,6 +330,35 @@ function Make.new(ctx: any, container: Frame)
 	})
 	Art.apply(shaker, "tool_cheese_bowl")
 	local shakerScale = Motion.scale(shaker)
+	-- While it pours: Lawson's Batch 1 tilted bowl and falling strands
+	-- (tool_cheese_bowl_tilted, fx_cheese_falling_strands) once they are uploaded to the place;
+	-- until then the bowl as it is and no strands (nothing drawn in their place).
+	local strands = Ui.new("ImageLabel", {
+		Name = "Strands",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.new(0.5, 0, 0.5, 4),
+		ZIndex = 20,
+		Visible = false,
+		Parent = shaker,
+	})
+	local tiltedArt = Art.has("tool_cheese_bowl_tilted")
+	local strandsArt = Art.has("fx_cheese_falling_strands")
+	if strandsArt then
+		Art.apply(strands, "fx_cheese_falling_strands")
+	end
+	local pourShown = false
+	local function pouring(on: boolean)
+		if on == pourShown then
+			return
+		end
+		pourShown = on
+		if tiltedArt then
+			Art.apply(shaker, if on then "tool_cheese_bowl_tilted" else "tool_cheese_bowl")
+		end
+		strands.Visible = on and strandsArt
+	end
 	-- The player's sauce and cheese, between the dough and the hand.
 	local food = MakeLayers.new(dough, 5)
 
@@ -347,8 +386,9 @@ function Make.new(ctx: any, container: Frame)
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.45),
-		Size = UDim2.fromScale(0.4, 0.4),
-		SizeConstraint = Enum.SizeConstraint.RelativeYY,
+		-- True to size (Lawson 2026-12-02): the same size as the ball carried and set on the
+		-- board (G.BALL), even where it fills the tub.
+		Size = UDim2.fromOffset(G.BALL * F / DOUGH_BODY.alphaX, G.BALL * F / DOUGH_BODY.alphaX),
 		ZIndex = 6,
 		Parent = tub,
 	})
@@ -356,23 +396,46 @@ function Make.new(ctx: any, container: Frame)
 	-- The sauce and cheese steps' tools take the same two cells.
 	local pot = toolButton("SaucePot", "tool_sauce_pot", 0, 1)
 	local bowl = toolButton("CheeseBowl", "tool_cheese_bowl", 1, 1)
+	-- The resting pin (Lawson 2026-12-02: click and grab it to pick it up, like every other tool;
+	-- true to size). It appears once the dough is on the board, where the crock and tub were
+	-- (row 1, which the roll no longer needs), lying level with its right end at the tool
+	-- column's right edge and the rest off the station's left edge. It slides in from the edge
+	-- (PIN_SLIDE). PinGrab is its hit area: the bar itself, at least 48 px tall.
 	local pinRest: ImageLabel
+	local pinGrab: TextButton
+	local restX, restY
 	do
-		local x, y = cell(0, 2)
+		local x, y = cell(0, 1)
+		restX, restY = x + gridW - pinLen / 2, y + cellH / 2
 		local rest = Ui.new("ImageLabel", {
 			Name = "PinRest",
 			BackgroundTransparency = 1,
 			ScaleType = Enum.ScaleType.Fit,
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(x + cellW / 2, y + cellH / 2),
-			Size = UDim2.fromOffset(cellW * 1.05, cellW * 1.05),
+			Position = UDim2.fromOffset(restX, restY),
+			Size = UDim2.fromOffset(pinLen / PIN_SHARE, pinLen / PIN_SHARE),
 			Rotation = PIN_REST_TURN,
 			ZIndex = 5,
+			Visible = false,
 			Parent = dough,
 		})
 		Art.apply(rest, "tool_rolling_pin")
 		pinRest = rest
+		pinGrab = Ui.new("TextButton", {
+			Name = "PinGrab",
+			BackgroundTransparency = 1,
+			Text = "",
+			AutoButtonColor = false,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(restX, restY),
+			Size = UDim2.fromOffset(pinLen, math.max(48, pinLen * 0.18)),
+			ZIndex = 6,
+			Visible = false,
+			Parent = dough,
+		})
 	end
+	local pinShown = false -- the roll phase's pin is on show (it slid in)
+	local pinSlideKey = {}
 
 	-- Remaining cheese (Lawson 2026-10-29 15:53; Astra r21's track and fill): the shaker's
 	-- supply for this pizza, remaining = the server's cap (PrepFood.MAX_PINCHES) less the
@@ -380,8 +443,8 @@ function Make.new(ctx: any, container: Frame)
 	-- same pinches drawn), never a timer. Shown during the cheese step in the free tool cell
 	-- under the sauce pot (the resting pin's cell in the dough step), level and still while the
 	-- shaker tips, clear of the dough, Next and Undo. The fill shows through a clip that
-	-- shrinks with the supply over the fixed-size fill image (her registration); the count is
-	-- a label above the track, never inside it. Empty: the dark channel and "Empty". A
+	-- shrinks with the supply over the fixed-size fill image (her registration); a word label
+	-- sits above the track, never inside it (no count since 2026-12-01). Empty: the dark channel and "Empty". A
 	-- supply gauge only: not coverage, readiness or grade.
 	local gauge: Frame
 	local gaugeClip: Frame
@@ -447,6 +510,7 @@ function Make.new(ctx: any, container: Frame)
 		Art.apply(gaugeFill, "ui_cheese_remaining_fill")
 	end
 	local gaugeShown = -1
+	local GAUGE_WORD = "Cheese left"
 	local function showGauge(on: boolean, remaining: number)
 		gauge.Visible = on
 		if not on or remaining == gaugeShown then
@@ -458,16 +522,203 @@ function Make.new(ctx: any, container: Frame)
 		local share = math.clamp(remaining / meta.capacity, 0, 1)
 		gaugeClip.Size = UDim2.fromOffset(meta.clipW * k * share, meta.clipH * k)
 		gaugeFill.Visible = remaining > 0
-		gaugeLabel.Text = if remaining > 0 then string.format("%d left", remaining) else "Empty"
+		-- No number (Lawson 2026-12-01: "48 left. 48 what, shreds of cheese?"): a plain label
+		-- over the bar, which alone shows how much is left. Wording is a proposal.
+		gaugeLabel.Text = if remaining > 0 then GAUGE_WORD else "Empty"
 	end
 
 	-- Step list: every step of this ticket in order. The current step sits on the nav's coral
 	-- pill; done steps are muted. Phones show the current step alone with its number.
 	local stepsX, stepsY = cell(0, 0)
-	local stepsBox = Ui.new("Frame", { Name = "Steps", BackgroundTransparency = 1, Position = UDim2.fromOffset(stepsX, stepsY), Size = UDim2.fromOffset(gridW, cellH), ZIndex = 5, Parent = dough })
+	-- The flour amount gauge (FlourGauge; Astra Reply 23 section 1) shares the step strip's
+	-- cell (StationLayout.makeStepCell, offline-checked from 667x375 up): on wide screens it
+	-- sits under the strip, which always keeps at least MIN_STRIP px; on a phone (and only as a
+	-- last resort on a very short wide screen) the gauge takes the cell while flouring and the
+	-- strip steps aside for that step.
+	local stepCell = StationLayout.makeStepCell(cellH, gridW, compact)
+	local gaugeReplaces = stepCell.mode == "replace"
+	local flourGauge = FlourGauge.new(dough, stepCell.gaugeW, stepCell.short)
+	local stripH = stepCell.stripH
+	flourGauge.frame.Position = UDim2.fromOffset(stepsX + (if gaugeReplaces then (gridW - stepCell.gaugeW) / 2 else 0), stepsY + stepCell.gaugeY)
+	local stepsBox = Ui.new("Frame", { Name = "Steps", BackgroundTransparency = 1, Position = UDim2.fromOffset(stepsX, stepsY), Size = UDim2.fromOffset(gridW, stripH), ZIndex = 5, Parent = dough })
+	-- The step strip, revision 2 (Lawson 2026-12-02: the top-left steps "just doesn't look
+	-- polished yet"; Astra's make-step-strip-v2.png and hand-off section 1): one connected
+	-- teal plate, 186 x 60 at 667 x 375 and scaled with the cell elsewhere, with the current
+	-- verb ("Roll the dough") and "3 of 5" across the top and the steps as five medallions on
+	-- one connector below. Current: the medallion raised inside a coral ring; done: a teal
+	-- check on it; upcoming: smaller and quieter. Distinct without colour (ring, check, size).
+	-- Read-only. Built from supplied art: the plate is the ticket rail's own teal panel
+	-- (ui_rail_panel, nine-sliced), the medallions the step nodes (ui_step_node_next cream face,
+	-- ui_step_node_current coral ring), the icons icon_step_* (Dough: the dough ball) and the
+	-- r19 check, tinted teal. The connector is a 3 px cream line (a code-drawn UI mark,
+	-- declared); a dedicated strip plate with its connector channel and gold accent is
+	-- requested in ART-REQUESTS-PENDING.md. On a step change the ring and verb change together
+	-- and the current medallion settles over 0.14 s; the strip never moves during a drag.
+	local STEP_ICON = { flour = "icon_step_flour", dough = "food_dough_ball", roll = "icon_step_roll", sauce = "icon_step_sauce", cheese = "icon_step_cheese", toppings = "icon_step_toppings" }
+	local STEP_VERB = { flour = "Flour the board", dough = "Add the dough", roll = "Roll the dough", sauce = "Spread the sauce", cheese = "Add the cheese", toppings = "Add the toppings" }
+	-- A narrow plate (a phone's 161 px column) keeps the type at 16 px with shorter words.
+	local STEP_VERB_SHORT = { flour = "Flour board", dough = "Add dough", roll = "Roll dough", sauce = "Spread sauce", cheese = "Add cheese", toppings = "Toppings" }
+	local CREAM = Color3.fromHex("#FFF6E3")
+	local CHECK_TEAL = Color3.fromHex("#1E7A6E")
+	local STRIP_SETTLE = 0.14
+	local stripStep: string? = nil
+	local function nodeStrip(list: { string }, index: number): boolean
+		if not (Art.has("ui_rail_panel") and Art.has("ui_step_node_current") and Art.has("ui_step_node_next")) then
+			return false
+		end
+		local n = #list
+		-- Astra's 186 x 60 proportion, as large as the cell allows (at most 1.9 times).
+		local h = math.min(stripH, 60 * 1.9)
+		local w = math.min(gridW, h * 186 / 60)
+		h = math.min(h, w * 60 / 186 * 1.15)
+		local k = h / 60
+		local plate = Ui.new("ImageLabel", {
+			Name = "Strip",
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Slice,
+			SliceCenter = Assets.Meta.railPanel.slice,
+			SliceScale = math.clamp(12 * k / 64, 0.05, 1),
+			Size = UDim2.fromOffset(w, h),
+			ZIndex = 6,
+			Parent = stepsBox,
+		})
+		Art.apply(plate, "ui_rail_panel")
+		local pad = math.floor(7 * k)
+		local headH = math.floor(h * 0.4)
+		local verbSize = math.max(16, math.floor(15 * k))
+		local countSize = math.max(14, math.floor(12 * k))
+		local current = list[index]
+		local narrow = w < 220
+		local count = Ui.text({
+			Name = "Count",
+			Text = if narrow then string.format("%d/%d", index, n) else string.format("%d of %d", index, n),
+			FontFace = Theme.Font.bodyBold,
+			TextSize = countSize,
+			TextColor3 = CREAM,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextWrapped = false,
+			AutomaticSize = Enum.AutomaticSize.X,
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -pad, 0, math.floor(pad * 0.6)),
+			Size = UDim2.fromOffset(0, headH),
+			ZIndex = 7,
+			Parent = plate,
+		})
+		local verb = Ui.text({
+			Name = "Verb",
+			Text = (if narrow then STEP_VERB_SHORT[current] else STEP_VERB[current]) or STEP_NAMES[current] or "",
+			FontFace = Theme.Font.display,
+			TextSize = verbSize,
+			TextColor3 = CREAM,
+			TextWrapped = false,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Position = UDim2.fromOffset(pad, math.floor(pad * 0.6)),
+			Size = UDim2.new(1, -(pad * 2 + 4 + countSize * (if narrow then 1.8 else 3.2)), 0, headH),
+			ZIndex = 7,
+			Parent = plate,
+		})
+		-- The medallion row: n slots across, the connector through their centres.
+		local rowTop = math.floor(pad * 0.6) + headH
+		local rowH = h - rowTop - math.floor(pad * 0.7)
+		local slotW = (w - pad * 2) / n
+		local d = math.floor(math.min(rowH, slotW * 0.92))
+		local cy = rowTop + rowH / 2
+		Ui.new("Frame", {
+			Name = "Connector",
+			BackgroundColor3 = CREAM,
+			BackgroundTransparency = 0.15,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.fromOffset(pad + slotW / 2, cy),
+			Size = UDim2.fromOffset(slotW * (n - 1), math.max(2, math.floor(3 * k))),
+			ZIndex = 7,
+			Parent = plate,
+		})
+		local currentNode: GuiObject? = nil
+		for i, step in list do
+			local state = if i == index then "current" elseif i < index then "done" else "next"
+			local size = if state == "current" then d else math.floor(d * 0.82)
+			local slot = Ui.new("Frame", {
+				Name = "Step_" .. step,
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromOffset(pad + slotW * (i - 0.5), cy),
+				Size = UDim2.fromOffset(size, size),
+				ZIndex = 8,
+				Parent = plate,
+			})
+			if state == "current" then
+				-- The coral ring: the current node's coral disc just behind the cream face.
+				local ring = Ui.new("ImageLabel", {
+					Name = "Ring",
+					BackgroundTransparency = 1,
+					ScaleType = Enum.ScaleType.Fit,
+					Size = UDim2.fromScale(1, 1),
+					ZIndex = 8,
+					Parent = slot,
+				})
+				Art.apply(ring, "ui_step_node_current")
+				currentNode = slot
+			end
+			local face = Ui.new("ImageLabel", {
+				Name = "Face",
+				BackgroundTransparency = 1,
+				ScaleType = Enum.ScaleType.Fit,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(if state == "current" then 0.8 else 1, if state == "current" then 0.8 else 1),
+				ZIndex = 9,
+				Parent = slot,
+			})
+			Art.apply(face, "ui_step_node_next")
+			local icon = Ui.new("ImageLabel", {
+				Name = "Icon",
+				BackgroundTransparency = 1,
+				ScaleType = Enum.ScaleType.Fit,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(0.62, 0.62),
+				-- Upcoming steps sit quieter.
+				ImageTransparency = if state == "next" then 0.35 else 0,
+				ZIndex = 10,
+				Parent = face,
+			})
+			if Art.has(STEP_ICON[step]) then
+				Art.apply(icon, STEP_ICON[step])
+			end
+			if state == "done" and Art.has("icon_save_check_mark") then
+				local check = Ui.new("ImageLabel", {
+					Name = "Check",
+					BackgroundTransparency = 1,
+					ScaleType = Enum.ScaleType.Fit,
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(0.82, 0.82),
+					Size = UDim2.fromScale(0.5, 0.5),
+					ImageColor3 = CHECK_TEAL,
+					ZIndex = 11,
+					Parent = slot,
+				})
+				Art.apply(check, "icon_save_check_mark")
+			end
+		end
+		-- An actual step change: the verb and the ring arrive together with one short settle.
+		if stripStep and stripStep ~= current and currentNode and not Motion.reduced() then
+			local sc = Motion.scale(currentNode)
+			Motion.pop(sc, 0.86, 1.04, STRIP_SETTLE)
+			verb.TextTransparency = 1
+			Motion.run(verb, STRIP_SETTLE, function(t: number)
+				verb.TextTransparency = 1 - MotionPlan.easeOut(t)
+			end)
+		end
+		stripStep = current
+		return true
+	end
 	local function renderSteps(list: { string }, currentStep: string)
 		Ui.clear(stepsBox)
 		local index = table.find(list, currentStep) or 1
+		if nodeStrip(list, index) then
+			return
+		end
 		if compact then
 			Ui.text({
 				Text = string.format("Step %d of %d", index, #list),
@@ -505,12 +756,13 @@ function Make.new(ctx: any, container: Frame)
 			Ui.new("UIStroke", { Color = C.labelStroke, Thickness = 1, Parent = label })
 			return
 		end
-		local cols = 3
+		-- A short strip (under the flour gauge on a short screen) puts the chips in one row.
+		local cols = if stripH < 80 then #list else 3
 		local rows = math.ceil(#list / cols)
 		local chipW = (gridW - gap * (cols - 1)) / cols
-		local chipH = math.min((cellH - gap * (rows - 1)) / rows, 72)
-		local top = (cellH - (chipH * rows + gap * (rows - 1))) / 2
-		local textSize = math.clamp(math.floor(chipH * 0.36), 18, 26)
+		local chipH = math.min((stripH - gap * (rows - 1)) / rows, 72)
+		local top = (stripH - (chipH * rows + gap * (rows - 1))) / 2
+		local textSize = math.clamp(math.floor(chipH * 0.36), if cols > 3 then 14 else 18, 26)
 		for i, step in list do
 			local col, row = (i - 1) % cols, (i - 1) // cols
 			local chip = Ui.new("Frame", {
@@ -538,8 +790,8 @@ function Make.new(ctx: any, container: Frame)
 				Text = string.format("%d %s", i, STEP_NAMES[step]),
 				FontFace = Theme.Font.display,
 				TextSize = textSize,
-				TextColor3 = if on then C.label elseif i < index then C.mutedInk else C.ink,
-				TextTransparency = if i < index then 0.25 else 0,
+				-- Finished steps at full ink (Astra Reply 23: the faded label was 2.8:1).
+				TextColor3 = if on then C.label else C.ink,
 				TextXAlignment = Enum.TextXAlignment.Center,
 				TextWrapped = false,
 				Size = UDim2.fromScale(1, 1),
@@ -562,6 +814,7 @@ function Make.new(ctx: any, container: Frame)
 	local pinHome: (glide: boolean) -> ()
 	local pinTick: () -> ()
 	local readyPulse: () -> ()
+	local autoExcellent: () -> ()
 	local queues: { [number]: { inFlight: any?, waiting: { any } } } = {}
 	local live: any = nil -- the held drag: { kind = "flour" | "roll" | "ball" | "ladle" | "pot" | "cheese", input, mouse, button, ... }
 	local finishing: number? = nil -- the pizza whose Next is on its way
@@ -795,7 +1048,7 @@ function Make.new(ctx: any, container: Frame)
 	-- would keep it (MakeDough.preview). It only grows while a pass is held, and the release
 	-- commits exactly what was shown, so nothing snaps back. Also true when that pass shows.
 	local function shownShape(m: any): (any, boolean)
-		local open = if live and live.kind == "roll" then live.drag.line() else nil
+		local open = if live and live.kind == "roll" and live.drag then live.drag.line() else nil
 		return MakeDough.preview(m, open), MakeDough.keptPass(m, open) ~= nil
 	end
 
@@ -839,6 +1092,16 @@ function Make.new(ctx: any, container: Frame)
 			drawDough(m, S, false)
 		end
 		tubBall.Visible = not m.placed and not (live and live.kind == "ball")
+		-- The flour amount gauge: while the board can still take flour (until the dough is
+		-- pulled on), counting the held drag's stamps too.
+		local flouring = m.step == "dough" and not m.placed
+		flourGauge.frame.Visible = flouring
+		if gaugeReplaces then
+			stepsBox.Visible = not flouring
+		end
+		if flouring then
+			flourGauge:set(MakeDough.stampCount(m) + (if live and live.kind == "flour" then #live.drag.points else 0))
+		end
 		guide.Visible = m.step == "dough" and m.placed
 		-- Sauce and cheese, on the dough as it is now (its shape is fixed once rolled).
 		if m.step == "dough" then
@@ -913,14 +1176,6 @@ function Make.new(ctx: any, container: Frame)
 		return { kind = kind, input = input, mouse = isMouseButton(input), button = input.UserInputType, began = os.clock() }
 	end
 
-	local function beginFlour(input: InputObject)
-		live = hold("flour", input)
-		live.drag = MakeDough.flourDrag()
-		showScoop(input.Position)
-		flourAt(toLocal(input.Position))
-		redraw()
-	end
-
 	local function placeBall()
 		if current and phaseOf() == "dough" then
 			push("placeDough", {})
@@ -953,6 +1208,7 @@ function Make.new(ctx: any, container: Frame)
 		if not pinOut then
 			pinOut = true
 			pinRest.Visible = false
+			pinGrab.Visible = false
 			pinAngle, pinTarget = PIN_REST_TURN, PIN_REST_TURN
 			if not Motion.reduced() then
 				Motion.pop(pinScale, 0.9, 1.06, 0.22)
@@ -967,7 +1223,9 @@ function Make.new(ctx: any, container: Frame)
 		Motion.stop(pinScale)
 		pinScale.Scale = 1
 		pinOut = false
-		pinRest.Visible = current ~= nil and shown(current).step == "dough"
+		local away = current ~= nil and MakeDough.phase(shown(current)) == "roll"
+		pinRest.Visible = away
+		pinGrab.Visible = away
 	end
 	function pinHome(glide: boolean)
 		if not pinOut or (live and live.kind == "roll") then
@@ -1026,6 +1284,7 @@ function Make.new(ctx: any, container: Frame)
 		end
 	end
 	local function putShakerBack()
+		pouring(false)
 		shakerOn = false
 		shaker.Visible = false
 		shaker.Rotation = 0
@@ -1202,7 +1461,8 @@ function Make.new(ctx: any, container: Frame)
 				sendFlour(batch)
 			end
 		elseif st.kind == "roll" then
-			local last = st.drag.close()
+			-- A pin carried but never brought onto the dough rolled nothing.
+			local last = if st.drag then st.drag.close() else nil
 			if commit and last then
 				commitPass(last)
 			end
@@ -1243,6 +1503,8 @@ function Make.new(ctx: any, container: Frame)
 			-- Every pinch already drawn goes out; a ticket switch (commit false) drops them. The
 			-- pour stops at once; the shaker stays in the hand.
 			shaker.Rotation = 0
+			pouring(false)
+			food:drop(nil)
 			if commit then
 				flushCheese(st, true)
 			end
@@ -1256,6 +1518,16 @@ function Make.new(ctx: any, container: Frame)
 			return
 		end
 		local p = toLocal(position)
+		local o = dough.AbsolutePosition
+		pin.Position = UDim2.fromOffset(position.X - o.X, position.Y - o.Y)
+		pin.Visible = true
+		if not st.drag then
+			-- Carried from its rest: the first pass starts where it first comes over the board.
+			if p.Magnitude > 1 / 0.9 then
+				return
+			end
+			st.drag = MakeDough.rollDrag({ x = p.X, y = p.Y })
+		end
 		p = Vector2.new(math.clamp(p.X, -Config.Make.strokeReach, Config.Make.strokeReach), math.clamp(p.Y, -Config.Make.strokeReach, Config.Make.strokeReach))
 		local ended = st.drag.move({ x = p.X, y = p.Y })
 		if ended then
@@ -1268,9 +1540,6 @@ function Make.new(ctx: any, container: Frame)
 			-- its turn (MakeDough.pinTurn). The tick eases it there.
 			pinTarget = MakeDough.pinTurn(axis, pinTarget)
 		end
-		local o = dough.AbsolutePosition
-		pin.Position = UDim2.fromOffset(position.X - o.X, position.Y - o.Y)
-		pin.Visible = true
 		redraw()
 	end
 
@@ -1313,6 +1582,8 @@ function Make.new(ctx: any, container: Frame)
 		live.pour = MakeCheese.pour()
 		live.pending, live.first, live.any, live.gap, live.lastFlush = {}, true, false, false, -math.huge
 		showShaker(input.Position)
+		-- New pinches fall from the shaker's middle to where they land (MakeLayers' FALL).
+		food:drop(Vector2.new(0, -(4 + F * SHAKER_SIZE * 0.5)))
 		emitCheese(live, live.pour.press(toDoughLocal(input.Position), overBoard(input.Position), os.clock()))
 		flushCheese(live, false)
 		redraw()
@@ -1330,17 +1601,9 @@ function Make.new(ctx: any, container: Frame)
 		if p.Magnitude > 1 / 0.9 then
 			return
 		end
-		local phase = phaseOf()
-		if phase == "flour" or (phase == "dough" and flourAllowed()) then
-			if flourAllowed() then
-				beginFlour(input)
-			end
-		elseif phase == "roll" then
-			live = hold("roll", input)
-			live.drag = MakeDough.rollDrag({ x = p.X, y = p.Y })
-			pinPickUp()
-			rollAt(input.Position)
-		elseif shown(current).step == "sauce" then
+		-- Flour and the roll start from their tools (the crock, the resting pin), never from a
+		-- press on the board (Lawson 2026-12-02: pick up every tool, then drag it over).
+		if shown(current).step == "sauce" then
 			-- Undecided until it moves tapPixels (a spread) or ends (a pour).
 			live = hold("ladle", input)
 			live.start = Vector2.new(input.Position.X, input.Position.Y)
@@ -1391,6 +1654,17 @@ function Make.new(ctx: any, container: Frame)
 			live = hold("flour", input)
 			live.drag = MakeDough.flourDrag()
 			showScoop(input.Position)
+		end
+	end)
+	pinGrab.InputBegan:Connect(function(input: InputObject)
+		if isPress(input) then
+			dropStale(input)
+		end
+		if isPress(input) and not live and phaseOf() == "roll" then
+			-- Picked up: it follows the pointer and rolls once it is over the dough.
+			live = hold("roll", input)
+			pinPickUp()
+			rollAt(input.Position)
 		end
 	end)
 	tub.InputBegan:Connect(function(input: InputObject)
@@ -1524,26 +1798,132 @@ function Make.new(ctx: any, container: Frame)
 		return false
 	end
 	local NEXT = { dough = "finishDough", sauce = "finishSauce", cheese = "finishCheese" }
-	local nextButton = Widgets.button("Next: sauce", function()
+	-- A step finished well gets the "Excellent" chip (Praise; Lawson 2026-12-01, laid out by
+	-- Astra Reply 23) in the feedback slot under the step strip: the board stays clear. A phone
+	-- has no slot to spare, so it sits on the step cell for its 1.1 s. The step's own grade from
+	-- the same record the server grades (memoised on the record's signature: the tick asks).
+	local worthyMemo: { sig: string, worthy: boolean }? = nil
+	local function stepWorthy(m: any): boolean
+		local sig = m.step .. "|" .. signature(m)
+		if worthyMemo and worthyMemo.sig == sig then
+			return worthyMemo.worthy
+		end
+		local score, saved = 0, false
+		if m.step == "dough" then
+			score = MakeDough.grade(m).score
+		elseif m.step == "sauce" then
+			local g = MakeSauce.grade(m.sauce)
+			score, saved = g.score, g.detail.saved == true
+		elseif m.step == "cheese" then
+			score = MakeCheese.grade(m.cheese).score
+		end
+		local w = Praise.worthy(score, saved)
+		worthyMemo = { sig = sig, worthy = w }
+		return w
+	end
+	local function showPraise()
+		local slotY = if gaugeReplaces then stepsY + cellH / 2 else stepsY + stripH + (cellH - stripH) / 2
+		Praise.show(frame, Vector2.new(stepsX + gridW / 2, slotY), compact)
+	end
+	-- The step whose chip already showed by itself (pizza id | step), so Next never shows it twice.
+	local praisedKey: string? = nil
+
+	-- On to the next step: the rail's Next, or by itself once the step reaches "Excellent".
+	local function goNext(): boolean
 		dropStale()
 		if live or not current or finishing == current.id then
-			return
+			return false
 		end
 		local m = shown(current)
 		if not NEXT[m.step] or not canFinish(m) then
-			return
+			return false
 		end
 		finishing, finishingFrom = current.id, m.step
 		push(NEXT[m.step], { from = m.step })
+		if praisedKey ~= current.id .. "|" .. m.step and stepWorthy(m) then
+			showPraise()
+		end
+		return true
+	end
+	local nextButton = Widgets.button("Next: sauce", function()
+		goNext()
 	end)
 	nextButton.frame.Size = UDim2.fromScale(1, 1)
 	nextButton.frame.Visible = false
 	nextButton.frame.Parent = ctx.actionHost("Topping")
 
+	-- "Send to oven" straight from the cheese step (Lawson 2026-12-02: "whenever you hover over
+	-- the button, a second option should pop up that says 'Send Oven'"), for a pizza with no
+	-- toppings to add: it finishes the cheese and sends the pizza to the oven in one press.
+	-- With a mouse it rises above Next while the pointer is over either button. A touch screen
+	-- has no hover, so there Next and Send to oven share the slot side by side whenever it
+	-- applies. With both ovens busy it still shows, disabled, saying "Ovens full" (never a dead
+	-- button).
+	local ovenAfter: number? = nil -- the pizza whose finished cheese goes straight to the oven
+	local ovenEligible = false
+	local ovenFree = false
+	local hovering = false
+	local hoverKey = {}
+	local touchFirst = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+	local ovenButton = Widgets.button("Send to oven", function()
+		if not ovenEligible or not ovenFree or not current then
+			return
+		end
+		local id = current.id
+		if goNext() then
+			ovenAfter = id
+		end
+	end)
+	ovenButton:setIcon("icon_oven_white")
+	ovenButton.frame.Name = "SendToOvenShortcut"
+	ovenButton.frame.Visible = false
+	ovenButton.frame.Parent = ctx.actionHost("Topping")
+	local function layoutOven()
+		local split = touchFirst and ovenEligible
+		local show = ovenEligible and nextButton.frame.Visible and (touchFirst or hovering)
+		nextButton.frame.Size = if split then UDim2.new(0.5, -3, 1, 0) else UDim2.fromScale(1, 1)
+		if split then
+			ovenButton.frame.Position = UDim2.new(0.5, 3, 0, 0)
+			ovenButton.frame.Size = UDim2.new(0.5, -3, 1, 0)
+		else
+			ovenButton.frame.Position = UDim2.new(0, 0, -1, -8)
+			ovenButton.frame.Size = UDim2.fromScale(1, 1)
+		end
+		if show and not ovenButton.frame.Visible and not split and not Motion.reduced() then
+			ovenButton.frame.Visible = true
+			Motion.settle(ovenButton.frame, 6, Motion.T.stateFade)
+		end
+		ovenButton.frame.Visible = show
+	end
+	local function hover(on: boolean)
+		if on then
+			Motion.stop(hoverKey)
+			if not hovering then
+				hovering = true
+				layoutOven()
+			end
+		else
+			-- A short grace so the pointer can travel from Next up to the option.
+			Motion.after(hoverKey, 0.3, function()
+				hovering = false
+				layoutOven()
+			end)
+		end
+	end
+	for _, f in { nextButton.frame, ovenButton.frame } do
+		f.MouseEnter:Connect(function()
+			hover(true)
+		end)
+		f.MouseLeave:Connect(function()
+			hover(false)
+		end)
+	end
+
 	------------------------------------------------------------------------------------------
 
 	local station = { frame = frame }
 	local stepsKey = ""
+	local lastBoardStep: string? = nil
 
 	function station.refresh(snap: any)
 		toppings.refresh(snap)
@@ -1561,9 +1941,23 @@ function Make.new(ctx: any, container: Frame)
 		if finishing and (not current or current.id ~= finishing or current.make.step ~= finishingFrom) then
 			finishing = nil
 		end
+		-- A pizza sent from the cheese step goes on to the oven once its cheese is done.
+		if ovenAfter then
+			if not current or current.id ~= ovenAfter then
+				ovenAfter = nil
+			elseif current.make.step == "toppings" then
+				ovenAfter = nil
+				toppings.sendNow()
+			elseif current.make.step == "cheese" and finishing == nil then
+				ovenAfter = nil -- the finish was refused
+			end
+		end
 		dough.Visible = onBoard
 		toppingHolder.Visible = not onBoard
 		nextButton.frame.Visible = onBoard
+		if not onBoard then
+			ovenEligible = false
+		end
 		toppings.sendButton.frame.Visible = not onBoard
 		local customer = current and ctx.customer(snap, current.ticketId)
 		local recipe = customer and Recipes.ById[customer.order.recipe]
@@ -1585,10 +1979,40 @@ function Make.new(ctx: any, container: Frame)
 		if onBoard and m then
 			-- Each step's own tools in the two tool cells.
 			local inDough = step == "dough"
-			crock.Visible, tub.Visible = inDough, inDough
+			-- Once the dough is on the board the crock and tub make way for the pin.
+			local rolling = inDough and phase == "roll"
+			crock.Visible, tub.Visible = inDough and not rolling, inDough and not rolling
 			-- The resting pin is away while it is in the hand or gliding back.
-			pinRest.Visible = inDough and not pinOut
+			pinRest.Visible = rolling and not pinOut
+			pinGrab.Visible = rolling and not pinOut
+			if rolling ~= pinShown then
+				pinShown = rolling
+				if rolling and not pinOut and not Motion.reduced() then
+					-- In from the station's left edge, along the ease-out.
+					Motion.run(pinSlideKey, PIN_SLIDE, function(t: number)
+						local e = MotionPlan.easeOut(t)
+						pinRest.Position = UDim2.fromOffset(restX - (restX + pinLen / 2) * (1 - e), restY)
+					end)
+				else
+					Motion.stop(pinSlideKey)
+					pinRest.Position = UDim2.fromOffset(restX, restY)
+				end
+			end
 			pot.Visible, bowl.Visible = not inDough, not inDough
+			-- A step change (Next, or Excellent moving on by itself) settles the step's own tools
+			-- in: up 8 px over the default 0.22 s transition. Reduced motion: no movement.
+			local boardStep = current.id .. "|" .. step
+			if boardStep ~= lastBoardStep then
+				local first = lastBoardStep == nil
+				lastBoardStep = boardStep
+				if not first and not Motion.reduced() then
+					for _, tool in { crock, tub, pot, bowl } do
+						if tool.Visible then
+							Motion.settle(tool, 8, Motion.T.stateFade)
+						end
+					end
+				end
+			end
 			undo:setEnabled(canUndo(m))
 			local busy = finishing ~= nil
 			nextButton:setEnabled(not busy and ON_BOARD[step] == true and canFinish(m))
@@ -1597,12 +2021,17 @@ function Make.new(ctx: any, container: Frame)
 				elseif recipe and #recipe.toppings > 0 then "Next: toppings"
 				else "Next: finish"
 			nextButton:setLabel(if busy then "Adding..." elseif compact then "Next" else nextLabel)
+			ovenEligible = not busy and step == "cheese" and not (recipe and #recipe.toppings > 0) and canFinish(m)
+			ovenFree = ctx.freeOvenSlot(snap) == true
+			ovenButton:setEnabled(ovenFree)
+			ovenButton:setLabel(if not ovenFree then "Ovens full" elseif touchFirst or compact then "To oven" else "Send to oven")
 			crock.ImageTransparency = if flourAllowed() then 0 else 0.45
 			tub.ImageTransparency = if phase == "dough" then 0 else 0.45
 			pot.ImageTransparency = if step == "sauce" then 0 else 0.45
 			bowl.ImageTransparency = if step == "cheese" then 0 else 0.45
 			redraw()
 		end
+		layoutOven()
 	end
 
 	-- One modest pulse of Next the moment the dough shows ready (Astra r19), on every shift; it
@@ -1622,6 +2051,40 @@ function Make.new(ctx: any, container: Frame)
 		pulsed[current.id] = isReady
 	end
 
+	-- "Excellent" moves on by itself (Lawson 2026-12-02: "once it reaches excellent, the
+	-- excellent thing can pop up, and it can automatically then move you on to the next step in
+	-- a smooth transition"). Once the hand is off the tools and the step's own grade is
+	-- Excellent (Praise.worthy: saved sauce or a step score of 95+), the chip shows, and as it
+	-- finishes its hold (Praise.ENTER + Praise.HOLD) the step moves on as Next would. A new
+	-- press in that time, an Undo below Excellent, or another ticket cancels it.
+	local autoKey = {}
+	function autoExcellent()
+		if live or not current or finishing then
+			return
+		end
+		local m = shown(current)
+		if not NEXT[m.step] or not canFinish(m) then
+			return
+		end
+		local key = current.id .. "|" .. m.step
+		if praisedKey == key or not stepWorthy(m) then
+			return
+		end
+		praisedKey = key
+		showPraise()
+		Motion.after(autoKey, Praise.ENTER + Praise.HOLD, function()
+			local now = if current then shown(current) else nil
+			if live or not now or current.id .. "|" .. now.step ~= key or not stepWorthy(now) or not canFinish(now) then
+				-- Not this time: it may show again once the step is Excellent with the hand off.
+				if praisedKey == key and not (now and current and current.id .. "|" .. now.step ~= key) then
+					praisedKey = nil
+				end
+				return
+			end
+			goNext()
+		end)
+	end
+
 	function station.tick(now: number)
 		toppings.tick(now)
 		pinTick()
@@ -1630,6 +2093,7 @@ function Make.new(ctx: any, container: Frame)
 			redraw()
 		end
 		readyPulse()
+		autoExcellent()
 		-- A base key drawn before its picture loaded: draw again once it has (drawDough).
 		if waitKey and waitKey.IsLoaded then
 			waitKey = nil
@@ -1646,6 +2110,7 @@ function Make.new(ctx: any, container: Frame)
 				flushCheese(st, false)
 				-- The shake stops with the flow: off the board, or no pinches left (the server's cap).
 				local flowing = not st.pour.stopped and cheeseRoom(st) > 0
+				pouring(flowing)
 				shaker.Rotation = if not flowing or Motion.reduced() then 0 else SHAKE_DEGREES * math.sin(os.clock() * SHAKE_RATE)
 				if added > 0 then
 					redraw()
@@ -1728,14 +2193,14 @@ function Make.new(ctx: any, container: Frame)
 		elseif phase == "dough" then
 			return { text = "Drag the dough from the tub onto the board" }
 		elseif phase == "roll" and #shown(current).strokes == 0 then
-			return { text = "Drag across the dough to roll it out" }
+			return { text = "Pick up the rolling pin and roll it across the dough" }
 		end
 		return nil
 	end
 
 	-- First-shift pointer, one lesson per part of the dough step, then Topping's own. The
 	-- glove keeps clear of the tool column, the step label and Undo (Tutorial's hint.clear).
-	local keepClear = { stepsBox, crock, tub, pot, bowl, pinRest, undo.frame, gauge }
+	local keepClear = { stepsBox, crock, tub, pot, bowl, pinGrab, undo.frame, gauge, flourGauge.frame }
 	local hintFor: (any) -> any
 	function station.hint(snap: any): any
 		local h = hintFor(snap)
@@ -1764,10 +2229,11 @@ function Make.new(ctx: any, container: Frame)
 			local m = shown(current)
 			if m.step == "sauce" and not ctx.learned["Make.sauceNext"] then
 				local field, pours, spreadMet = MakeSauce.replay(m.sauce)
-				local coverage = MakeSauce.measure(field)
+				local saved, savedCoverage = MakeSauce.saved(field, pours)
+				local coverage = if saved then savedCoverage :: number else MakeSauce.measure(field)
 				if pours == 0 then
 					return { target = pad, text = "Tap the dough to pour a ladle of sauce", from = side }
-				elseif pours < Config.Sauce.targetPours then
+				elseif pours < Config.Sauce.targetPours and not (spreadMet and saved) then
 					return { target = pad, text = string.format("Pour %d ladles in all, spread apart", Config.Sauce.targetPours), from = side }
 				elseif not spreadMet then
 					return { target = pad, text = "Drag across the sauce to spread it", from = side }
@@ -1814,7 +2280,7 @@ function Make.new(ctx: any, container: Frame)
 		elseif phase == "roll" then
 			local m = shown(current)
 			if #m.strokes == 0 and not ctx.learned["Make.roll"] then
-				return { target = ball, text = "Drag across the dough to roll it out", from = "below" }
+				return { target = pinGrab, text = "Pick up the rolling pin and roll it across the dough", from = "below" }
 			end
 			-- Next works from the first roll, so until the first Next the pointer says what the
 			-- dough still needs and points at Next only when size and roundness get full marks.

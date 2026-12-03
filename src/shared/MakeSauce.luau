@@ -442,13 +442,16 @@ end
 
 -- Coverage of the edible area, and the sauce on the crust band and off the dough (shares of
 -- the total).
-function MakeSauce.measure(field: Field): (number, number, number, number)
+-- half: the full-credit thickness (default MakeSauce.HALF; MakeSauce.saved passes half an even
+-- layer of the sauce actually poured).
+function MakeSauce.measure(field: Field, half: number?): (number, number, number, number)
+	local full = half or MakeSauce.HALF
 	local coverage, total, crust, off = 0, 0, 0, 0
 	for i = 1, #rs do
 		local t = field[i]
 		total += t
 		if rs[i] <= EDGE then
-			coverage += math.min(1, t / MakeSauce.HALF)
+			coverage += math.min(1, t / full)
 		elseif rs[i] <= CRUST then
 			crust += t
 		else
@@ -462,18 +465,66 @@ function MakeSauce.measure(field: Field): (number, number, number, number)
 	return coverage, crust / total, off / total, total * CELL_AREA
 end
 
+-- Saving sauce (Lawson 2026-12-01: "if the player manages to perfectly cover the pizza with two
+-- scoops instead of three, it should let it pass ... and should give you a slight bonus"). With
+-- fewer ladles than targetPours, the coverage is also measured against half an even layer of the
+-- sauce actually poured (the plan's "half an even share" rule, of what was poured: two ladles
+-- spread thin over the whole pizza is the job done with less sauce; the picture draws a cell as
+-- covered sauce from a quarter of a three-ladle layer, SauceCover.SOLID, so it shows covered
+-- before this credits it). When that coverage reaches Config.Sauce.savedCover with no spill note
+-- (sauce on the crust still costs its clean part and its note), the pass saved sauce: it is the full amount (no "Not enough sauce", no amount
+-- ceiling), its coverage is that measure, and the order grade gets Config.Sauce.savedBonus
+-- (Scoring.order). Returns whether it saved, and the coverage to grade with. Proposals.
+-- The credit at which the picture draws a cell as solid sauce (SauceCover.SOLID reads this):
+-- half of HALF, so a patch at half an even three-ladle layer reads as covered.
+MakeSauce.PICTURE_SOLID = 0.5
+
+-- The share of the edible area the picture draws as solid sauce (not specks or bare).
+function MakeSauce.pictureSolid(field: Field): number
+	local solid = 0
+	for i = 1, #rs do
+		if rs[i] <= EDGE and field[i] / MakeSauce.HALF >= MakeSauce.PICTURE_SOLID then
+			solid += 1
+		end
+	end
+	return solid / edible
+end
+
+function MakeSauce.saved(field: Field, pours: number): (boolean, number?)
+	local cfg = Config.Sauce
+	if pours <= 0 or pours >= cfg.targetPours then
+		return false, nil
+	end
+	local coverage, _, off = MakeSauce.measure(field, MakeSauce.HALF * pours / cfg.targetPours)
+	-- Option B (Lawson 2026-12-02): and the picture shows it covered (savedSolid).
+	if coverage >= cfg.savedCover and off <= cfg.spillAbove and MakeSauce.pictureSolid(field) >= cfg.savedSolid then
+		return true, coverage
+	end
+	return false, nil
+end
+
+-- The same, read from a record.
+function MakeSauce.isSaved(sauce: Sauce): boolean
+	local field, pours = MakeSauce.replay(sauce)
+	return (MakeSauce.saved(field, pours))
+end
+
 function MakeSauce.grade(sauce: Sauce): Grade
 	local cfg = Config.Sauce
 	local field, pours = MakeSauce.replay(sauce)
 	local coverage, crust, off = MakeSauce.measure(field)
-	local amount = math.clamp(1 - math.abs(pours - cfg.targetPours) / cfg.targetPours, 0, 1)
+	local saved, savedCoverage = MakeSauce.saved(field, pours)
+	if saved then
+		coverage = savedCoverage :: number
+	end
+	local amount = if saved then 1 else math.clamp(1 - math.abs(pours - cfg.targetPours) / cfg.targetPours, 0, 1)
 	-- No sauce earns no clean credit either: an empty step scores 0.
 	local clean = if pours == 0 then 0 else math.clamp(1 - crust - cfg.offWeight * off, 0, 1)
 	local score = math.floor(100 * (cfg.amountWeight * amount + cfg.coverWeight * coverage + cfg.cleanWeight * clean) + 0.5 + 1e-9)
 	local notes = {}
 	if pours == 0 then
 		table.insert(notes, "No sauce")
-	elseif pours < cfg.targetPours then
+	elseif pours < cfg.targetPours and not saved then
 		table.insert(notes, "Not enough sauce")
 	elseif pours > cfg.targetPours then
 		table.insert(notes, "Too much sauce")
@@ -498,6 +549,7 @@ function MakeSauce.grade(sauce: Sauce): Grade
 			crust = crust,
 			off = off,
 			ceiling = MakeSauce.ceiling(coverage),
+			saved = saved,
 		},
 	}
 end

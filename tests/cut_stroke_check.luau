@@ -36,12 +36,12 @@ local A = cfg.assist
 check("proposal: max points", cfg.maxPoints, 48)
 check("proposal: spacing", cfg.spacing, 0.07)
 check("proposal: detour", cfg.detour, 0.21)
-check("proposal: assist off by default", A.on, false)
+check("proposal: assist on for every shift (2026-12-01)", A.on, true)
 check("proposal: strength", A.strength, 0.10)
 check("proposal: travel gate (u)", A.travel, 0.10)
 check("proposal: deviation gate (u)", A.deviation, 0.15)
 check("proposal: backtrack gate (u)", A.backtrack, 0.05)
-check("proposal: centre gate (u)", A.centre, 0.10)
+check("proposal: centre gate (u), 0.10 until 2026-12-01", A.centre, 0.20)
 check("proposal: decay", A.decay, 0.5)
 
 local function ser(path: { any }): string

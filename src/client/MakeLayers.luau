@@ -44,6 +44,7 @@ local SauceCover = require(Shared.SauceCover)
 local CheeseMap = require(Shared.CheeseMap)
 local SurfaceTiles = require(Shared.SurfaceTiles)
 local Ui = require(script.Parent.Ui)
+local Motion = require(script.Parent.Motion)
 local FoodSurface = require(script.Parent.FoodSurface)
 
 local MakeLayers = {}
@@ -157,6 +158,15 @@ local BASE_STATES = {
 local BASE_PX = 1024
 local function baseArt(variant: string, state: string): string
 	return "cheese_base_" .. variant .. "_" .. state
+end
+-- How a raw pinch is turned. It was the pinch's number times the golden angle, so a pile from a
+-- still hold (many pinches on one point) fanned the same strands out all round into a star.
+-- Now the turn comes from where the pinch is, with a little spread by its number (+-20 degrees),
+-- so pinches on one spot read as a dense clump while scattered pinches still vary.
+-- Presentation only: the footprint, the map and the grade are unchanged.
+local function shredTurn(p: any, n: number): number
+	local h = math.floor(math.abs(p.x * 7919 + p.y * 104729) * 1000) % 360
+	return (h + ((n * 53) % 5 - 2) * 10) % 360
 end
 -- The raw shreds: six authored pinches in turn (each on food_cheese_raw's footprint canvas).
 local RAW_PINCHES = { "cheese_raw_pinch_1", "cheese_raw_pinch_2", "cheese_raw_pinch_3", "cheese_raw_pinch_4", "cheese_raw_pinch_5", "cheese_raw_pinch_6" }
@@ -286,6 +296,15 @@ local function blend(states: { any }, seconds: number): (number, number)
 	end
 	return #states - 1, 1
 end
+-- Falling cheese (Lawson 2026-12-01: the drop looked "like a whole bunch of stickers are being
+-- instantly slapped onto the pizza"): while the Make station pours (layers.drop), each new raw
+-- pinch falls from the shaker to its place over FALL s, speeding up as it falls (gravity), turning
+-- a little and coming in from FALL_FADE transparency, then lands where the record puts it. The
+-- record, the map and the grade never wait for it: the pinch is on the pizza from the start, only
+-- its picture travels. Reduced motion: no fall. Proposals.
+local FALL = 0.3
+local FALL_TURN = 30 -- degrees the pinch turns on the way down
+local FALL_FADE = 0.4
 local ROLLS = { "food_dough_roll_01", "food_dough_roll_02", "food_dough_roll_03", "food_dough_roll_04", "food_dough_roll_05", "food_dough_roll_06" }
 
 export type Options = {
@@ -333,6 +352,7 @@ export type Layers = {
 	bake: (Layers, number?) -> (),
 	sauce: (Layers, { number }?, { any }?) -> (),
 	cheese: (Layers, { any }?) -> (),
+	drop: (Layers, Vector2?) -> (),
 	cheeseInfo: (Layers) -> CheeseInfo,
 	sauceInfo: (Layers) -> SauceInfo,
 }
@@ -420,6 +440,7 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 	local cheeseLower = group("Lower", 1, cheeseLayer)
 	local cheeseUpper = group("Upper", 2, cheeseLayer)
 	cheeseUpper.Visible = false
+	local fallLayer = Ui.new("Frame", { Name = "Falling", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = cheeseLayer })
 	local cheeseView = opts.cheeseView or Config.FoodArt.cheeseView
 	-- Slice 8a surfaces (FoodSurface): the strict outline, the baked base and its piles.
 	-- The strict outline and the base lie under the piles, and all three under the shreds'
@@ -527,6 +548,14 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 	local drawn: { number }? = nil
 	-- The cheese last drawn (pinches, place and the pair of cooking states).
 	local cheeseKey = ""
+	-- Falling pinches (see FALL): where new pinches fall from (px from their place; nil: they
+	-- appear in place), how many pinches were drawn last time, and the falling pictures by
+	-- pinch number (a copy of the pinch in fallLayer, above the groups so nothing clips it).
+	local dropOffset: Vector2? = nil
+	local landed = 0
+	type Fall = { img: ImageLabel, to: Vector2, from: Vector2, turn: number }
+	local falls: { [number]: Fall } = {}
+	local startFall: (number, Vector2, Vector2) -> ()
 
 	local function screen(q: any): Vector2
 		local o = G.screenOf(S, F, flat, q)
@@ -650,6 +679,12 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 		end
 		table.clear(pinches)
 		cheeseKey = ""
+		for n in falls do
+			Motion.stop(falls[n])
+			falls[n].img:Destroy()
+		end
+		table.clear(falls)
+		landed = 0
 	end
 
 	local layers = {} :: Layers
@@ -1029,6 +1064,31 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 		end
 	end
 
+	-- Starts pinch n's fall: a copy in fallLayer from (to + from) to `to` (px in the frame);
+	-- when it lands the pinch itself shows and the copy goes.
+	startFall = function(n: number, to: Vector2, from: Vector2)
+		local img = Ui.new("ImageLabel", { Name = "Pinch", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Parent = fallLayer })
+		local fall: Fall = { img = img, to = to, from = from, turn = 0 }
+		falls[n] = fall
+		Motion.run(fall, FALL, function(p)
+			local e = p * p
+			local at = fall.to + fall.from * (1 - e)
+			img.Position = UDim2.fromOffset(at.X, at.Y)
+			img.Rotation = fall.turn + FALL_TURN * (1 - p)
+			img.ImageTransparency = FALL_FADE * math.max(0, 1 - p / 0.3)
+		end, function()
+			img:Destroy()
+			if falls[n] == fall then
+				falls[n] = nil
+				local pair = pinches[n]
+				if pair then
+					pair[1].ImageTransparency = 0
+					pair[2].ImageTransparency = 0
+				end
+			end
+		end)
+	end
+
 	-- The cheese pinches (dough-local), in placement order, in the cooking state of the bake
 	-- (raw when not baked). Slice 8a (Config.FoodArt.cheeseView):
 	--  * "base": the loose shreds (Astra's raw pinch art) until the melt; then the finished base
@@ -1054,10 +1114,17 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 				pinches[n] = pair
 			end
 			local centre, radius = CheeseMap.shred(p)
-			local s = screen(centre) - cheeseOrigin
+			local at = screen(centre)
+			local s = at - cheeseOrigin
+			-- A new pinch while the station pours: its picture falls (FALL), the pinch itself
+			-- hidden until it lands.
+			if n > landed and dropOffset and fadeOut == 0 and not Motion.reduced() and not falls[n] then
+				startFall(n, at, (dropOffset :: Vector2) + Vector2.new(((n * 37) % 11 - 5) * 0.6, 0))
+			end
+			local fall = falls[n]
 			for j, img in pair do
 				img.Position = UDim2.fromOffset(s.X, s.Y)
-				fit(img, 2 * radius, CHEESE_SHARE, (n * 137.5) % 360)
+				fit(img, 2 * radius, CHEESE_SHARE, shredTurn(p, n))
 				local art = if j == 1 then CHEESES[i].art else CHEESES[i + 1].art
 				if batch1 and art == "food_cheese_raw" then
 					art = RAW_PINCHES[(n - 1) % #RAW_PINCHES + 1]
@@ -1066,14 +1133,34 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 					img:SetAttribute("Look", art)
 					Art.apply(img, art)
 				end
-				img.ImageTransparency = fadeOut
+				img.ImageTransparency = if fall then 1 else fadeOut
 				img.Visible = fadeOut < 1
+			end
+			if fall then
+				-- The falling copy takes the pinch's look and lands where it is drawn now.
+				local lower = pair[1]
+				fall.to = at
+				fall.img.Size = lower.Size
+				fall.turn = lower.Rotation
+				if fall.img:GetAttribute("Look") ~= lower:GetAttribute("Look") then
+					fall.img:SetAttribute("Look", lower:GetAttribute("Look"))
+					Art.apply(fall.img, lower:GetAttribute("Look") :: string)
+				end
 			end
 		end
 		for j = n + 1, #pinches do
 			pinches[j][1].Visible = false
 			pinches[j][2].Visible = false
 		end
+		-- Pinches taken away (Undo, another pizza) stop falling.
+		for k, fall in falls do
+			if k > n then
+				Motion.stop(fall)
+				fall.img:Destroy()
+				falls[k] = nil
+			end
+		end
+		landed = n
 	end
 
 	local cheeseFields: { { number } }? = nil
@@ -1146,6 +1233,12 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 			img.Visible = false
 		end
 		heapsShown = 0
+	end
+
+	-- Where new raw pinches fall from while the station pours (px above their place), or nil
+	-- when they should appear in place (FALL).
+	function layers.drop(_self: Layers, offset: Vector2?)
+		dropOffset = offset
 	end
 
 	function layers.cheese(_self: Layers, list: { any }?)
