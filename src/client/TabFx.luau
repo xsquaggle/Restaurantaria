@@ -7,14 +7,16 @@
 --
 -- An animation lives in a layer over the icon and never moves the icon's box, the label or
 -- the tap target. It plays once when the tab is chosen; what belongs to the chosen state
--- (the filled paper and its pencil, the food on the dough) stays while the tab is chosen and
--- goes when another is. Reduced motion, and a tab shown already chosen (a layout rebuild),
--- show that resting state at once with nothing moving.
+-- (the pencil on the paper, the food on the dough) stays while the tab is chosen and goes
+-- when another is. Reduced motion, and a tab shown already chosen (a layout rebuild), show
+-- that resting state at once with nothing moving.
 --
+-- A chosen tab's icon is its picture in colour (NavPlan.tabPicture). The pale "selected"
+-- pictures of the V2 pack, the same drawings in cream, are the light here:
+--   Order   the pale paper lies over the warm one and is taken away from the bottom up.
+--   Cut     the pale cutter, seen through a moving band, is the streak on the blade.
 -- Art: delivered pictures only, moved, clipped and faded by code.
---   Order   the idle Order icon (the paper in its warm colours), revealed over the white one.
 --   Make    sauce_pour_1, cheese_raw_pinch_1, topping_pepperoni_1, topping_basil_1.
---   Cut     the selected Cut icon again, as the mask of the streak of light.
 -- Declared stand-ins, until the art named in TabFx.ART is supplied and uploaded:
 --   the pencil is a live pencil glyph (text, like the shop's lock), not a drawing;
 --   a puff of smoke is Shine's soft disc glow (the summary's cool-glow stand-in), used until
@@ -26,7 +28,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Art = require(ReplicatedStorage.Shared.Art)
 local Motion = require(script.Parent.Motion)
-local MotionPlan = require(script.Parent.MotionPlan)
 local NavPlan = require(script.Parent.NavPlan)
 local Shine = require(script.Parent.Shine)
 local Ui = require(script.Parent.Ui)
@@ -46,13 +47,14 @@ local PENCIL_GLYPH = utf8.char(0x270F, 0xFE0F)
 -- Smoke: a warm off-white, a little short of solid so the bar still reads through it.
 local SMOKE = Color3.fromRGB(240, 236, 228)
 local SMOKE_SOLID = 0.9
--- The streak across the white blade: a pale steel teal (white on white would not show).
-local STEEL = Color3.fromRGB(150, 208, 222)
+-- The band the streak on the blade is seen through: clear but for NavPlan.CUT.glintWide of
+-- the picture's width around the middle.
+local GLINT_HALF = NavPlan.CUT.glintWide / 2
 local BAND = NumberSequence.new({
 	NumberSequenceKeypoint.new(0, 1),
-	NumberSequenceKeypoint.new(0.36, 1),
+	NumberSequenceKeypoint.new(0.5 - GLINT_HALF, 1),
 	NumberSequenceKeypoint.new(0.5, 0.1),
-	NumberSequenceKeypoint.new(0.64, 1),
+	NumberSequenceKeypoint.new(0.5 + GLINT_HALF, 1),
 	NumberSequenceKeypoint.new(1, 1),
 })
 
@@ -63,27 +65,24 @@ local BUILD: { [string]: Build } = {}
 
 BUILD.Order = function(layer: Frame, _icon: ImageLabel, px: number, _animate: boolean): Step
 	local o = NavPlan.ORDER
-	-- The warm paper is the idle icon, drawn in register over the white one and shown through
-	-- a window that grows from the bottom edge.
+	-- The icon is the paper in its warm colours. The pale paper (the same drawing) lies over
+	-- it in register, in a window hung from the top edge that closes as the colour rises
+	-- from the bottom: at rest it is shut and only the warm paper shows.
 	local window = Ui.new("Frame", {
-		Name = "Fill",
+		Name = "Unfilled",
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.fromScale(1, 0),
+		Size = UDim2.fromScale(1, 1),
 		Parent = layer,
 	})
-	local warm = Ui.new("ImageLabel", {
-		Name = "Warm",
+	local pale = Ui.new("ImageLabel", {
+		Name = "Pale",
 		BackgroundTransparency = 1,
 		ScaleType = Enum.ScaleType.Fit,
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
 		Size = UDim2.fromOffset(px, px),
 		Parent = window,
 	})
-	Art.apply(warm, "icon_nav_order_idle")
+	Art.apply(pale, "icon_nav_order_selected")
 	local size = math.round(px * o.pencilSize)
 	local supplied = Art.has(TabFx.ART.pencil)
 	local pencil: any
@@ -113,7 +112,7 @@ BUILD.Order = function(layer: Frame, _icon: ImageLabel, px: number, _animate: bo
 		})
 	end
 	return function(t: number)
-		window.Size = UDim2.fromScale(1, NavPlan.orderFill(t))
+		window.Size = UDim2.fromScale(1, 1 - NavPlan.orderFill(t))
 		local x, y, turn, show = NavPlan.pencil(t)
 		pencil.Position = UDim2.fromScale(x, y)
 		pencil.Rotation = turn
@@ -210,18 +209,18 @@ BUILD.Cut = function(layer: Frame, icon: ImageLabel, px: number, animate: boolea
 		return function(_t: number) end
 	end
 	local c = NavPlan.CUT
-	-- The streak takes the blade's own shape: the same picture, tinted, seen through a moving
-	-- band of a gradient.
+	-- The streak takes the blade's own shape: the pale cutter (the same drawing as the icon,
+	-- in cream) seen through a band of a gradient that crosses the blade.
 	local streak = Ui.new("ImageLabel", {
 		Name = "Streak",
 		BackgroundTransparency = 1,
 		ScaleType = Enum.ScaleType.Fit,
 		Size = UDim2.fromScale(1, 1),
-		ImageColor3 = STEEL,
+		ImageTransparency = 1,
 		Parent = layer,
 	})
 	Art.apply(streak, "icon_nav_cut_selected")
-	local gradient = Ui.new("UIGradient", { Rotation = 25, Transparency = BAND, Offset = Vector2.new(-MotionPlan.SWEEP, 0), Parent = streak })
+	local gradient = Ui.new("UIGradient", { Rotation = 25, Transparency = BAND, Offset = Vector2.new(c.glintFrom - 0.5, 0), Parent = streak })
 	for _, tw in c.twinkles do
 		Shine.twinkle(nil, layer, {
 			at = UDim2.fromScale(tw.x, tw.y),
@@ -235,7 +234,9 @@ BUILD.Cut = function(layer: Frame, icon: ImageLabel, px: number, animate: boolea
 	end
 	return function(t: number)
 		icon.Rotation = NavPlan.rock(t)
-		gradient.Offset = Vector2.new(MotionPlan.sweep((t - c.sweepAt) / c.sweep), 0)
+		local at, solid = NavPlan.glint(t)
+		gradient.Offset = Vector2.new(at - 0.5, 0)
+		streak.ImageTransparency = 1 - solid
 	end
 end
 
@@ -286,7 +287,7 @@ end
 
 -- Loads the pictures the animations use ahead of the first tap. Never yields.
 function TabFx.preload()
-	local names = { "icon_nav_order_idle", "icon_nav_cut_selected" }
+	local names = { "icon_nav_order_selected", "icon_nav_cut_selected" }
 	for _, piece in NavPlan.MAKE.pieces do
 		table.insert(names, piece.art)
 	end

@@ -84,6 +84,16 @@ do
 	check("picture: a flat Order uses its own", NavPlan.picture("Cut", "Order", all), "Order")
 end
 
+-- A chosen tab keeps its colours (Lawson 2026-12-03: "The "Bake" and "Cut" tab icons lose
+-- color when selected"): Order, Bake and Cut show the same picture chosen or not, never the
+-- pale "selected" one; Make has its own coloured chosen picture.
+for _, name in { "Order", "Bake", "Cut" } do
+	check(name .. ": chosen, the same picture as not chosen", NavPlan.tabPicture(name, true), NavPlan.tabPicture(name, false))
+	check(name .. ": chosen, the picture in colour", NavPlan.tabPicture(name, true), "icon_nav_" .. name:lower() .. "_idle")
+end
+check("Make: its own coloured chosen picture", NavPlan.tabPicture("Topping", true), "icon_nav_topping_selected")
+check("Make: not chosen", NavPlan.tabPicture("Topping", false), "icon_nav_topping_idle")
+
 -- The sounds are over inside their limits whatever the file's length: the click inside the
 -- sound style's 35 to 80 ms, the swish with the change.
 check("click over within 80 ms", NavPlan.T.clickOver <= 0.08 and NavPlan.T.clickOver >= 0.035, true)
@@ -345,6 +355,24 @@ do
 	near("rock: never further out than rockBy", least, c.rockBy, 1e-6)
 	check("rock: swings past upright once", most > 0 and most <= -c.rockBy * c.rockBack + 1e-6, true)
 	check("the streak is over by the end", c.sweepAt + c.sweep <= c.length, true)
+	-- The streak of light: nothing before it starts or once it has crossed; it crosses the
+	-- blade (0.30 to 0.93 of the picture's width) and never the wooden handle left of it.
+	check("glint: nothing before it starts", select(2, NavPlan.glint(0)), 0)
+	check("glint: nothing once it has crossed", select(2, NavPlan.glint(c.sweepAt + c.sweep)), 0)
+	check("glint: nothing at the end", select(2, NavPlan.glint(c.length)), 0)
+	local between, forward, shown, last = true, true, 0, -math.huge
+	for i = 1, 299 do
+		local at, solid = NavPlan.glint(c.sweepAt + c.sweep * i / 300)
+		between = between and at >= c.glintFrom - 1e-9 and at <= c.glintTo + 1e-9
+		forward = forward and at >= last
+		last = at
+		shown = math.max(shown, solid)
+	end
+	check("glint: stays between its ends", between, true)
+	check("glint: only moves forward", forward, true)
+	check("glint: is fully shown on the way", shown, 1)
+	check("glint: starts at the blade's edge, not on the handle", c.glintFrom - c.glintWide / 2 >= 0.25, true)
+	check("glint: has left the blade at the end", c.glintTo - c.glintWide / 2 >= 0.93, true)
 	local inTime = true
 	for _, tw in c.twinkles do
 		inTime = inTime and tw.at + tw.life <= c.length + 1e-9

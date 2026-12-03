@@ -841,8 +841,12 @@ local function buildLayout()
 	Art.apply(selected, "ui_nav_tab_selected")
 	local iconNames = {}
 	for _, name in STATION_ORDER do
-		table.insert(iconNames, "icon_nav_" .. name:lower() .. "_idle")
-		table.insert(iconNames, "icon_nav_" .. name:lower() .. "_selected")
+		for _, chosen in { false, true } do
+			local picture = NavPlan.tabPicture(name, chosen)
+			if not table.find(iconNames, picture) then
+				table.insert(iconNames, picture)
+			end
+		end
 	end
 	Art.preload(iconNames)
 	TabFx.preload()
@@ -1019,7 +1023,8 @@ local function showTabs(name: string, instant: boolean, changed: boolean, travel
 	local animated = prototype("RestaurantariaTabFx", NavPlan.TAB_FX)
 	for n, t in ui.tabs do
 		local on = n == name
-		Art.apply(t.icon, string.format("icon_nav_%s_%s", n:lower(), if on then "selected" else "idle"))
+		-- A chosen tab keeps its colours (NavPlan.tabPicture).
+		Art.apply(t.icon, NavPlan.tabPicture(n, on))
 		t.label.TextColor3 = if on then C.label else C.ink
 		t.stroke.Enabled = on
 		if on then

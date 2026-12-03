@@ -22,7 +22,8 @@ local NavPlan = {}
 -- silence). In Studio a LocalPlayer attribute of the same purpose flips it during play
 -- (RestaurantariaScreenChange = false or true), so both can be compared without a new build.
 NavPlan.SCREEN_CHANGE = true
--- The four tab pictures' animations (Studio attribute RestaurantariaTabFx).
+-- The four tab pictures' animations (Studio attribute RestaurantariaTabFx). Off, nothing
+-- moves; the chosen tab still keeps its colours (NavPlan.tabPicture).
 NavPlan.TAB_FX = true
 
 NavPlan.T = {
@@ -57,6 +58,23 @@ end
 
 local function lerp(a: number, b: number, t: number): number
 	return a + (b - a) * t
+end
+
+------------------------------------------------------------------------------------------
+-- The tab pictures
+
+-- The picture a tab shows. Lawson 2026-12-03, playing the first build: "The "Bake" and "Cut"
+-- tab icons lose color when selected". The V2 pack's "selected" pictures of Order, Bake and
+-- Cut are the same drawings in pale cream, made for the coral pill; only Make's (Astra r14)
+-- is in colour. So a chosen tab keeps the picture it has when it is not chosen, and all four
+-- are in colour. DECLARED INTERIM: coloured "selected" pictures for the three are asked for
+-- (ART-REQUESTS-PENDING AR-55); name a tab here once its own has arrived. The pale pictures
+-- stay in use as the light in two animations (TabFx: Order's paper before it fills, the
+-- streak on the cutter's blade).
+NavPlan.COLOURED_SELECTED = { Topping = true } :: { [string]: boolean }
+
+function NavPlan.tabPicture(name: string, chosen: boolean): string
+	return string.format("icon_nav_%s_%s", name:lower(), if chosen and NavPlan.COLOURED_SELECTED[name] then "selected" else "idle")
 end
 
 ------------------------------------------------------------------------------------------
@@ -296,6 +314,14 @@ NavPlan.CUT = {
 	rockBack = 0.25, -- share of the rock it swings past upright on the way back
 	sweepAt = 0.04,
 	sweep = 0.42,
+	-- The streak of light crosses the blade only: the blade is the right two thirds of the
+	-- picture (0.30 to 0.93 of its width), and over the wooden handle a pale streak would be
+	-- a stripe. The middle of the band goes from `glintFrom` to `glintTo` of the picture's
+	-- width (the band is `glintWide` wide), coming up over the first `glintIn` of the way.
+	glintFrom = 0.40,
+	glintTo = 1.10,
+	glintWide = 0.28,
+	glintIn = 0.3,
 	twinkles = {
 		{ x = 0.8, y = 0.16, size = 0.46, at = 0.16, life = 0.5 },
 		{ x = 0.4, y = 0.5, size = 0.28, at = 0.34, life = 0.42 },
@@ -311,6 +337,18 @@ function NavPlan.rock(t: number): number
 		return c.rockBy * MotionPlan.easeOut(q / 0.3)
 	end
 	return c.rockBy * (1 - MotionPlan.pop((q - 0.3) / 0.7, 0, 1 + c.rockBack))
+end
+
+-- The streak on the cutter's blade at `t`: where the middle of the band is (share of the
+-- picture's width) and how solid the streak is (0 nothing, 1 all of it). Nothing before it
+-- starts and nothing once it has crossed.
+function NavPlan.glint(t: number): (number, number)
+	local c = NavPlan.CUT
+	local q = (t - c.sweepAt) / c.sweep
+	if q <= 0 or q >= 1 then
+		return if q <= 0 then c.glintFrom else c.glintTo, 0
+	end
+	return lerp(c.glintFrom, c.glintTo, MotionPlan.easeInOut(q)), clamp01(q / c.glintIn)
 end
 
 -- Seconds a tab picture's animation runs ("Order", "Topping", "Bake", "Cut").
