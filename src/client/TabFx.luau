@@ -20,7 +20,7 @@
 --   a puff of smoke is Shine's soft disc glow (the summary's cool-glow stand-in), used until
 --   the eight delivered smoke frames are uploaded;
 --   a twinkle is Shine's drawn twinkle (Shine.skin.sparkle swaps every twinkle to art).
--- Requests with prompts: restaurantaria/rundown/ART-REQUESTS-PENDING.md (AR-47 to AR-50).
+-- Requests with prompts: restaurantaria/rundown/ART-REQUESTS-PENDING.md (AR-51 to AR-54).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 

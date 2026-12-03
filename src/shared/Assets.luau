@@ -315,7 +315,7 @@ local Assets = {
 	-- Tab animations (TabFx, 2026-12-03). NOT UPLOADED YET: an empty id shows the declared
 	-- stand-in. Smoke: eight frames cut from the delivered fx_smoke_puff_sheet (batch-03-31-45),
 	-- 256 px each, the puff's foot at the bottom centre (repo art/ui/nav-fx). The pencil has not
-	-- been made (ART-REQUESTS-PENDING AR-47): a live pencil glyph stands in.
+	-- been made (ART-REQUESTS-PENDING AR-51): a live pencil glyph stands in.
 	fx_smoke_puff_1 = "",
 	fx_smoke_puff_2 = "",
 	fx_smoke_puff_3 = "",
