@@ -70,6 +70,10 @@ export type Hooks = {
 	-- the Done stamp landing.
 	clink: ((beat: number, beats: number) -> ())?,
 	stamp: (() -> ())?,
+	-- Between screens (ScreenChange, Sounds; prototype): an accepted tab press and the
+	-- screens changing.
+	tab: (() -> ())?,
+	screen: (() -> ())?,
 }
 Motion.hooks = {} :: Hooks
 

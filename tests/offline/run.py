@@ -53,6 +53,9 @@ DEFAULT_CHECKS = [
     "tests/menu_check.luau",
     "tests/progression_check.luau",
     "tests/shop_check.luau",
+    "tests/nav_plan_check.luau",
+    # After motion_order_check: it swaps in its own stand-in Heartbeat and puts the old one back.
+    "tests/screen_change_check.luau",
     # Last: it starts CustomerLooks, after which arrivals in any later check would find looks.
     "tests/looks_folder_check.luau",
     # After it: needs customers to arrive, so it starts CustomerLooks too (start is idempotent).
