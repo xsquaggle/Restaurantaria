@@ -284,6 +284,17 @@ local GLOBALS: any = setmetatable({
 			return { R = r, G = g, B = b }
 		end,
 	},
+	-- Plain value stand-ins, enough for layout code that only stores them.
+	UDim = {
+		new = function(scale, offset)
+			return { Scale = scale, Offset = offset }
+		end,
+	},
+	UDim2 = {
+		fromOffset = function(x, y)
+			return { X = { Scale = 0, Offset = x }, Y = { Scale = 0, Offset = y } }
+		end,
+	},
 	typeof = function(v: any): string
 		return if getmetatable(v) == Inst then "Instance" else type(v)
 	end,
