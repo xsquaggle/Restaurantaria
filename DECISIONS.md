@@ -19,3 +19,5 @@ One line each: what, why, how to reverse. Newest at the bottom. Calls made by Cl
 - 2026-12-16 Appliances in order bread, drinks, dessert | Lawson's 1 Dec order; dessert is the biggest build | swap slices 6/7
 - 2026-12-16 Straight-line cutter left out of the first 2 h | changes cut grading; revisit after launch data | add as shop item later
 - 2026-12-16 Analytics via Roblox AnalyticsService funnel + economy events in slice 3 | tune from real numbers | remove the calls
+- 2026-12-16 Shop cards use crops of the prop sheets as stand-in pictures | empty cream boxes looked broken | replace the three shop_ ids in Assets
+- 2026-12-16 Keep the "VC coin clink 1" sound from Studio | it was already in the place; a silent payout is worse | clink = "" in Sounds.IDS
