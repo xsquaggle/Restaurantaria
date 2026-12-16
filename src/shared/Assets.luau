@@ -331,6 +331,10 @@ local Assets = {
 	topping_olive_baked = "rbxassetid://87651552393192",
 	topping_pepper_baked = "rbxassetid://75899040861071",
 	topping_pepperoni_baked = "rbxassetid://93061253255306",
+	-- Coin shop cards: declared stand-ins (art/ui/shop-standin), uploaded 2026-12-16.
+	shop_tip_jar = "rbxassetid://73886904328995",
+	shop_waiting_bench = "rbxassetid://131644379950626",
+	shop_striped_awning = "rbxassetid://113055620006839",
 }
 
 -- Layout metadata measured from the runtime exports (fractions of the exported image).

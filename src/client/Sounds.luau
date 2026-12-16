@@ -32,7 +32,7 @@ local Sounds = {}
 -- "rbxassetid://<id>" or "rbxasset://sounds/<file>" once chosen; "" is silent. A list is a set
 -- of candidates in order of preference.
 Sounds.IDS = {
-	clink = "",
+	clink = "rbxassetid://73232555352581", -- proposal: "VC coin clink 1" (Vanta Systems), not yet heard by Lawson
 	stamp = "",
 	tab = { "rbxasset://sounds/clickfast.wav", "rbxasset://sounds/clickfast.mp3", "rbxasset://sounds/switch.wav", "rbxasset://sounds/switch.mp3" },
 	screen = { "rbxasset://sounds/swoosh.wav", "rbxasset://sounds/swoosh.mp3" },
