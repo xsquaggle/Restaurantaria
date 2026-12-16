@@ -1,18 +1,20 @@
 # What a player can do in Pete's Pizzeria today
 
-A box is ticked only when it is live on Roblox and the game can be played. The game is private today, so no box counts for strangers until slice 8.
+A box is ticked only when it is live on Roblox. The game is private until slice 9, so until then "a player" means Lawson and his playtesters. The number is the roadmap slice that ticks it.
 
-- [ ] Take an order from a customer at the counter
-- [ ] Make a pizza by hand: flour, roll, sauce, cheese, toppings
-- [ ] Bake it, and burn it
-- [ ] Cut it freehand and be graded
-- [ ] Serve it and get paid with a receipt
-- [ ] Level up and unlock pepperoni, then basil
-- [ ] Buy an upgrade with coins
-- [ ] See a bought upgrade change the shop
-- [ ] Climb to level 10
-- [ ] Come back tomorrow and get a reward
-- [ ] Make 10 different pizzas
-- [ ] Add a side to an order
-- [ ] Serve all twelve dishes
-- [ ] Find the game and play it on a phone
+- [ ] Take an order, make a pizza by hand, bake it, cut it, serve it and get paid (1)
+- [ ] Level up, unlock pepperoni and basil, buy an upgrade (1)
+- [ ] See the rundown shop change with each thing they buy, and finish each fix themselves (2)
+- [ ] Fix the broken second oven (2)
+- [ ] Earn their first two stars from a goals card (2)
+- [ ] Climb the new level ladder with a dozen things to save for (3)
+- [ ] Play a different day every day, face the critic on Sunday, read the Daily Slice (4)
+- [ ] Place skills on the Skill Pizza and earn medals for each dish (5)
+- [ ] Come back tomorrow to a postcard, a hungry Doughy and a full tip jar (6)
+- [ ] Open Pete's safe (6)
+- [ ] Make 10 pizzas and find lucky toppings (7)
+- [ ] Turn guests into regulars and see their photos on the wall (8)
+- [ ] Invent a House Special that friends' shops serve (8)
+- [ ] Find the game and play it on a phone (9)
+- [ ] Take call-in orders and run the Back Office (10)
+- [ ] Serve sides, reach 5 stars and meet Pete (11)

@@ -19,3 +19,35 @@ One line each: what, why, how to reverse. Newest at the bottom. Calls made by Cl
 - 2026-12-16 Appliances in order bread, drinks, dessert | Lawson's 1 Dec order; dessert is the biggest build | swap slices 6/7
 - 2026-12-16 Straight-line cutter left out of the first 2 h | changes cut grading; revisit after launch data | add as shop item later
 - 2026-12-16 Analytics via Roblox AnalyticsService funnel + economy events in slice 3 | tune from real numbers | remove the calls
+
+## Re-audit, 16 Dec (version 2 of the roadmap). Replaces the v1 lines on slices, XP, level gaps, unlock order past L6, shop size, return hooks, appliances and the cutter.
+
+- 2026-12-16 Roadmap = 11 slices; soft launch after slice 9; slices 10-11 are the first weekly updates | every slice changes the live game; players average ~14 min a visit so return hooks come before launch | reorder ROADMAP.md section 4
+- 2026-12-16 Seven progress tracks (level, coins, stars, Skill Pizza, medals, people, collections) | Lawson: don't confine progress to levels | drop a track by leaving its slice out
+- 2026-12-16 XP 20 a pizza + 20 a day; thresholds 60, 160, 270, 390, 520, 660, 810, 970, 1140, 1320, 1510, 1710, then +220 | pacing model: level 12 at ~2 h, a level every 7-13 min | Progression.THRESHOLDS, Config.Rewards.xpPerOrder
+- 2026-12-16 Each dish has its own menu price (12 to 32) in place of one flat 12 | unlocking recipes should raise income; gives the economy growth | one price for all in Config.Rewards.baseTip
+- 2026-12-16 Skill tree = the Skill Pizza: 4 slices x 8 skills, 60 Chef Points, re-bake for 50 coins | Lawson asked for skill points and a tree; a pizza is the on-theme shape and reuses delivered topping art | keep the built 3-perk card (say KEEP PERKS)
+- 2026-12-16 Built perks become Tip magnet, Warm welcome, Word of mouth (no longer stackable); a chosen perk returns as a point | one system instead of two | Progression.Perks as built
+- 2026-12-16 Chef skills that touch grading state the change on the card | grades stay truthful (project rule) | remove the skill
+- 2026-12-16 Stars 1-5 from a goals card shown up front; goals never need Robux, luck, pets or playing friends | Lawson's 1 Dec "goals shown up front" and 22 Oct checklist rule | edit CONTENT.md section 6
+- 2026-12-16 Shop grows to 52 items in four families; 27 by slice 11, the rest in weekly updates | Lawson asked for as many upgrades as possible; items are data, models are the cost | trim the list
+- 2026-12-16 "Machines" open systems, not stats: telephone (call-in orders), Pete's computer (Back Office), loyalty stamp, neon sign (late nights), Help Wanted | Lawson's manager-computer idea, generalised | sell them as plain stat items
+- 2026-12-16 Second oven starts broken; 80 coins to fix | makes the kitchen part of the restoration and gives an early upgrade you feel | Config.Oven.slots = 2 from day 1 (say TWO OVENS)
+- 2026-12-16 3D room shell switched on with the 15 existing pieces as declared stand-ins | repairs need a room that can change; the painted backdrop cannot | ReplicatedStorage.LobbyShell unset (say BACKDROP)
+- 2026-12-16 Every purchase ends with the player doing one last step | cheap, and makes each repair theirs | play the reveal without input
+- 2026-12-16 Guests capped at 8 a day; three tickets at once unchanged | a late day stays near 10 min, inside one visit | Config.Shift
+- 2026-12-16 Day cards (15), fixed week (Pizza Friday, Mr. Crumb on Sunday), The Daily Slice front page | day 10 must not play like day 2; no new art needed | plain days only
+- 2026-12-16 Critic: rave at 90+, +1 coin a pizza next week, no penalty for a miss | a weekly high point that never punishes a kid | drop Critic Sunday
+- 2026-12-16 Medals per dish at 3 / 10 / 25 good serves, +1 coin each, gold = 1 Chef Point | steady small goals between levels | Recipe Book without medals
+- 2026-12-16 Customer pool starts at 3 faces and grows with the shop | regulars form fast, new faces become events | full pool from day 1
+- 2026-12-16 Regulars shown as Roblox headshots on a wall | personal, and needs no new art | list only
+- 2026-12-16 House Special named from word wheels, read by friends' games, 1 coin per order there (cap 25 a day), kept in its own data store | the one social feature a solo game can have safely; no free text, no risk to the main save | keep it local to the player
+- 2026-12-16 Return = postcards that wait (no streak to lose), Doughy (pauses, never resets), overnight jar, chalkboard special | reasons to come back that never punish missing a day | swap for a plain streak reward
+- 2026-12-16 Pete's safe: four digits on postcard stamps, opens on visit 7 with Pete's Original | a small mystery that pays off a week of visits | hand the recipe over at level 13
+- 2026-12-16 Lucky toppings ~1 in 25, +3 coins when used | a find, not a purchased benefit, so Lawson's no-chance rule for purchases holds | set the rate to 0
+- 2026-12-16 Pete's wheel cutter back in (350 coins, level 7): straightness always full, aim and centre graded | Lawson's own idea; the grading answer is now stated | leave it out
+- 2026-12-16 Pizzeria ships first; later businesses arrive by Pete's postcard | brief: finish the pizzeria first; keeps every existing save | build the Lemonade Stand as the opening (say LEMONADE FIRST)
+- 2026-12-16 Pete's visit at 5 stars brings the deed, the stray cat and the next business | matches "pets after the first pizzeria is complete" (Lawson, 22 Oct) | end on the deed only
+- 2026-12-16 Launch has one appliance (bread oven); drinks and desserts are weekly updates | shortest path to open doors | pull them before slice 9
+- 2026-12-16 No pre-rolled dough or any tool that cooks for the player | "nothing is cooked for the player" (Oct) | n/a
+- 2026-12-16 Staff only as an order-taker, at 4 stars and 8 medals | Lawson's 22 Oct gate: late, and never from renovation alone | CONTENT.md section 8

@@ -1,0 +1,1 @@
+Pacing model behind ROADMAP.md section 6. `python3 tools/pacing/pace.py` prints the median minute of each level, purchase, medal, regular and star for 300 simulated average players. Assumptions are at the top of the file; replace them with measured numbers once analytics exist.
