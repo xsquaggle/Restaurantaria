@@ -42,6 +42,7 @@ PaperCard.NOTE = {
 export type Spec = {
 	title: string,
 	lines: { string }?,
+	centred: boolean?, -- the lines under the middle of the title (a single short one)
 	sign: string?,
 	stars: number?, -- the star row: how many are earned
 	goals: { Goals.Line }?,
@@ -134,7 +135,7 @@ function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec:
 			Text = line,
 			FontFace = Theme.Font.bodySemi,
 			TextSize = textSize,
-			TextXAlignment = Enum.TextXAlignment.Left,
+			TextXAlignment = if spec.centred then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left,
 			AutomaticSize = Enum.AutomaticSize.Y,
 			Size = UDim2.new(1, 0, 0, 0),
 			LayoutOrder = 1 + i,
@@ -211,7 +212,7 @@ end
 -- DAY_CARDS_01): words only.
 function PaperCard.day(snap: any): Spec?
 	local card = if snap.card then DayCards.ById[snap.card] else nil
-	return if card then { title = string.format("Day %d: %s", snap.day, card.name), lines = { card.line }, button = "Open up" } else nil
+	return if card then { title = string.format("Day %d: %s", snap.day, card.name), lines = { card.line }, centred = true, button = "Open up" } else nil
 end
 
 -- The goals card's words for a snapshot: the star being worked on, or the last one earned.

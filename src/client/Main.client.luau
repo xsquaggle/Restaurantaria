@@ -2287,6 +2287,18 @@ end
 -- The serve payoff's sound slots (silent until a sound is chosen in Studio).
 Sounds.install()
 
+-- The interface's own pictures (plates, icons, medallions, trays, toppings) are fetched at once, in
+-- the background: over a phone's connection a ticket or a hint showed its words before its plate.
+do
+	local names = {}
+	for name, id in Assets :: any do
+		if type(id) == "string" and (string.find(name, "^ui_") or string.find(name, "^icon_") or string.find(name, "^tray_") or string.find(name, "^topping_")) then
+			table.insert(names, name)
+		end
+	end
+	Art.preload(names)
+end
+
 task.wait()
 checkLandscape()
 buildLayout()
