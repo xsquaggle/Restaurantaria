@@ -14,7 +14,7 @@ local AvatarFace = {}
 -- narrow field of view (less perspective, like a portrait).
 AvatarFace.ROOM = 1.18
 AvatarFace.FOV = 22
--- Accessory parts further than this (studs) above the head are left out of the box, as in
+-- Accessory parts further than this (studs) from the head are left out of the box, as in
 -- OrderCrowd (some accessories carry stray invisible parts high above the avatar).
 local HEAD_REACH = 3
 local CREAM = Color3.fromRGB(0xFB, 0xF4, 0xE8)
@@ -28,6 +28,28 @@ end
 function AvatarFace.headshot(look: string?): string?
 	local id = AvatarFace.friendId(look)
 	return if id then string.format("rbxthumb://type=AvatarHeadShot&id=%s&w=150&h=150", id) else nil
+end
+
+-- Puts every accessory where it is worn. A model that has never stood in the world can still have
+-- one lying far away (its weld has not been solved), which left the face out of the picture.
+local function wear(model: Model)
+	local at: { [string]: CFrame } = {}
+	for _, part in model:GetChildren() do
+		if part:IsA("BasePart") then
+			for _, a in part:GetChildren() do
+				if a:IsA("Attachment") then
+					at[a.Name] = part.CFrame * a.CFrame
+				end
+			end
+		end
+	end
+	for _, accessory in model:GetChildren() do
+		local handle = if accessory:IsA("Accessory") then accessory:FindFirstChild("Handle") else nil
+		local own = if handle then handle:FindFirstChildOfClass("Attachment") else nil
+		if handle and handle:IsA("BasePart") and own and at[own.Name] then
+			handle.CFrame = at[own.Name] * own.CFrame:Inverse()
+		end
+	end
 end
 
 -- The head and the accessory handles worn round it, as one box in the head's own space:
@@ -45,7 +67,7 @@ local function headBox(model: Model, head: BasePart): (number, number, number)
 	for _, part in parts do
 		local cf, half = part.CFrame, part.Size / 2
 		local centre = head.CFrame:PointToObjectSpace(cf.Position)
-		if centre.Y - half.Y > limit then
+		if centre.Y - half.Y > limit or math.abs(centre.X) > limit or math.abs(centre.Z) > limit then
 			continue
 		end
 		for _, c in { Vector3.new(-1, -1, -1), Vector3.new(1, -1, -1), Vector3.new(-1, 1, -1), Vector3.new(1, 1, -1), Vector3.new(-1, -1, 1), Vector3.new(1, -1, 1), Vector3.new(-1, 1, 1), Vector3.new(1, 1, 1) } do
@@ -112,6 +134,7 @@ function AvatarFace.fill(slot: GuiObject, size: number, look: string?, model: Mo
 		view.ZIndex = slot.ZIndex
 		view.Ambient = Color3.fromRGB(178, 170, 160)
 		view.LightColor = Color3.fromRGB(255, 246, 232)
+		wear(clone)
 		clone.Parent = view
 		local cx, cy, box = headBox(clone, head)
 		local half = math.rad(AvatarFace.FOV) / 2

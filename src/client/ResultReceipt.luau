@@ -365,16 +365,20 @@ function ResultReceipt.build(parent: Instance, size: Vector2, model: any, look: 
 		thumb(slot, thumbSide)
 		noteX = thumbSide + px(6)
 	end
+	-- Two lines must fit: on the smallest receipt (a 360 px high phone) they take the 14 px
+	-- floor and a pixel or two of the cream above and below.
+	local noteSize = if footH >= valueSize * 2.4 then valueSize else smallSize
 	Ui.text({
 		Name = "Text",
 		Text = model.notes[1] or "Perfect!",
 		FontFace = Theme.Font.bodyBold,
-		TextSize = valueSize,
+		TextSize = noteSize,
 		TextColor3 = ESPRESSO,
 		TextYAlignment = Enum.TextYAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		Position = UDim2.fromOffset(noteX, 0),
-		Size = UDim2.new(1, -(noteX + stampW + px(6)), 1, 0),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, noteX, 0.5, 0),
+		Size = UDim2.new(1, -(noteX + stampW + px(6)), 0, math.max(math.floor(footH), math.ceil(noteSize * 2.5))),
 		ZIndex = 10,
 		Parent = foot,
 	})

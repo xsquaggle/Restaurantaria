@@ -189,6 +189,18 @@ function Topping.new(ctx: any, container: Frame)
 			ZIndex = 8,
 			Parent = left,
 		})
+		Art.apply(Ui.new("ImageLabel", {
+			Name = "Check",
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			ImageColor3 = C.white,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(0.66, 0.66),
+			Visible = false,
+			ZIndex = 8,
+			Parent = left,
+		}), "icon_save_check_mark")
 		trays[id] = { button = button, scale = Ui.new("UIScale", { Scale = 1, Parent = button }), home = home, rim = rim, left = left }
 	end
 	-- Trays shown: only the ingredients this shift's recipes use (none on a cheese-only start).
@@ -598,6 +610,7 @@ function Topping.new(ctx: any, container: Frame)
 			if need then
 				Art.apply(t.left, if need > 0 then "ui_badge_info" else "ui_step_node_done")
 				;(t.left:FindFirstChild("Count") :: TextLabel).Text = if need > 0 then tostring(need) else ""
+				;(t.left:FindFirstChild("Check") :: ImageLabel).Visible = need == 0
 			end
 			t.left.Visible = need ~= nil
 		end
