@@ -18,3 +18,5 @@ A box is ticked only when it is live on Roblox. The game is private until slice 
 - [ ] Find the game and play it on a phone (9)
 - [ ] Take call-in orders and run the Back Office (10)
 - [ ] Serve sides, reach 5 stars and meet Pete (11)
+
+Built and saved but not published, so not ticked (18 Dec): fix the broken second oven; the first two stars; levels 4 to 6; ten day cards (the critic and the front page are still to come). It fits phones, iPads and desktops in Studio's simulator; a real phone has not been tried.

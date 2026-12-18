@@ -53,3 +53,22 @@ One line each: what, why, how to reverse. Newest at the bottom. Calls made by Cl
 - 2026-12-16 Launch has one appliance (bread oven); drinks and desserts are weekly updates | shortest path to open doors | pull them before slice 9
 - 2026-12-16 No pre-rolled dough or any tool that cooks for the player | "nothing is cooked for the player" (Oct) | n/a
 - 2026-12-16 Staff only as an order-taker, at 4 stars and 8 medals | Lawson's 22 Oct gate: late, and never from renovation alone | CONTENT.md section 8
+
+## Device pass and slice 2, 18 Dec
+
+- 2026-12-18 Pictures and bars run past the safe area to the screen's edge; words and controls stay inside it | notched phones showed sky and brown strips | ScreenArea.luau
+- 2026-12-18 Summary, level and goal cards draw larger on tall screens (height / 700, at most 1.8) | they looked lost on a desktop | ScreenArea.cardScale
+- 2026-12-18 Make's board takes 85 % of the station's height on iPads, tool cells down to 110 px | it was 241 px wide on an iPad | StationLayout BOARD_SHARE, CELL_MIN
+- 2026-12-18 A finger dragged from the cheese bowl onto the pizza pours | on touch nothing happened | Make.luau
+- 2026-12-18 Studio-only art (DevArt, DevModels, 69 MB) moved from ReplicatedStorage to ServerStorage | every player downloaded it | move the two folders back
+- 2026-12-18 The 3D room shell stays off | restored, it looks plainer than the painting, and phones hide most of it; needs Astra's eye | ReplicatedStorage.LobbyShell
+- 2026-12-18 The second oven starts broken on every save, Lawson's too; 80 coins from level 2 | roadmap slice 2 | Config.Oven.startWorking = 2 (say TWO OVENS)
+- 2026-12-18 Portion cups open at level 3, not 6 | levels past 3 opened nothing else in the shop | Progression.Upgrades
+- 2026-12-18 Star 2 asks for "buy 3 things" in place of "patch the roof" | the painted room has no leak to patch yet | Goals.Stars
+- 2026-12-18 A new star is shown between the summary and the next day | it covered the summary | Main.client (the summary's button)
+- 2026-12-18 Pizzas served is a new save field beside the old ones; older saves start from the fewest their days can hold | star 2 counts pizzas | SaveService businesses.pizzeria.served
+- 2026-12-18 Upgrade ids a server does not know are kept in the save and written back | an older server would have dropped a newer purchase; version 47 and older still would, so restart the servers when publishing | SaveService unknownUpgrades
+- 2026-12-18 Levels 4, 5 and 6 open mushroom, bell pepper and olive at Lawson's 100 XP a level; the roadmap's new XP numbers are NOT in | content without touching his numbers | Progression.Unlocks
+- 2026-12-18 From four recipes up, orders are dealt by the day: nothing repeats until all were asked for, each three orders hold every bake and slice count | every day asked for the same pizzas | Recipes.dayOrder
+- 2026-12-18 Ten day cards, the gentle first week, Fridays always Pizza Friday; weekends plain until Mr. Crumb is built | days played alike; needs no art | Config.Shift.dayCards = false (say PLAIN DAYS)
+- 2026-12-18 A card's coins are paid beside the order's own and named on the receipt; no card changes a grade | grades stay truthful | DayCards.pay
