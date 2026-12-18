@@ -203,12 +203,13 @@ function ChefPill.new(parent: Instance, pillH: number, compact: boolean, order: 
 		-- The level's line over the bar, the two centred in the pill together.
 		local lineH = textSize + 2
 		local top = math.max(0, math.floor((pillH - (lineH + trackH - insetY)) / 2))
-		level.Position = UDim2.fromOffset(x, top)
+		-- A pixel apart each way: the words' feet stood on the track (device pass 2026-12-18).
+		level.Position = UDim2.fromOffset(x, top - 1)
 		level.Size = UDim2.fromOffset(plan.textW, lineH)
 		fraction.Visible = plan.mode == "wide"
-		fraction.Position = UDim2.fromOffset(x, top)
+		fraction.Position = UDim2.fromOffset(x, top - 1)
 		fraction.Size = UDim2.fromOffset(plan.textW, lineH)
-		track.Position = UDim2.fromOffset(x, top + lineH - insetY)
+		track.Position = UDim2.fromOffset(x, top + lineH - insetY + 1)
 		track.Size = UDim2.fromOffset(plan.bar, trackH)
 		fillW = plan.bar - insetX * 2
 		fill.Size = UDim2.fromOffset(fillW, fillH)

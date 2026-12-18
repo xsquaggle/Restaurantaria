@@ -134,6 +134,9 @@ function Bake.new(ctx: any, container: Frame)
 		if ctx.compact then
 			local pm = Assets.Meta.hudPill
 			local plateH = math.round(reading.TextSize * 1.45)
+			-- The pill is taller than the drawn plate too, and centred on it covered the needle: it
+			-- starts just under the needle's hub instead.
+			reading.Position = UDim2.new(OVEN.plate.x, 0, 0, math.max(ovenH * OVEN.plate.y, ovenH * OVEN.dial.y + ovenW * 0.025 + plateH / 2))
 			local plate = Ui.new("ImageLabel", {
 				Name = "PlateWide",
 				BackgroundTransparency = 1,

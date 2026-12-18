@@ -70,7 +70,8 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 
 	local meta = Assets.Meta.panelSummary
 	local w = math.min(area.X - 32, if compact then 600 else 760)
-	local h = math.min(area.Y - 24, if compact then 330 else 400)
+	-- At least as tall as the summary behind it, which must not peek out above or below.
+	local h = math.min(area.Y - 14, if compact then 330 else 440)
 	local card = Ui.new("ImageLabel", {
 		Name = "Card",
 		BackgroundTransparency = 1,

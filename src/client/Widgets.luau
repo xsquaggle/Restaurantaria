@@ -659,16 +659,22 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 	local fitBody = Widgets.ticketBody(frame, size.X, size.Y)
 	-- Astra's content insets: 12/14 px on the 168 px phone ticket, 28/32 px at 420 px.
 	local padX = if compact then 12 else math.round(size.X * 28 / 420)
-	local padTop = if compact then 14 else math.round(size.X * 32 / 420)
-	local padBottom = padTop
+	-- The shortest phones (device pass 2026-12-18: a 360 px high Android left 138 px, and the
+	-- longest order's lines lay over each other): number and name share one line, the margins
+	-- and icons tighten, and the rows get what that frees.
+	local short = compact and size.Y < 165
+	local padTop = if short then 10 elseif compact then 14 else math.round(size.X * 32 / 420)
+	local padBottom = if short then 8 else padTop
 	local inner = Vector2.new(size.X - padX * 2, size.Y - padTop - padBottom)
-	local headerH = math.clamp(math.round(inner.Y * 0.2), 28, 70)
+	local headerH = if short then 20 else math.clamp(math.round(inner.Y * 0.2), 28, 70)
+	local numberSize = if short then 18 else math.floor(headerH * 0.72)
+	local meterW = inner.X * (if short then 0.4 else 0.5)
 	local number = Ui.text({
 		FontFace = Theme.Font.display,
-		TextSize = math.floor(headerH * 0.72),
+		TextSize = numberSize,
 		TextWrapped = false,
 		Position = UDim2.fromOffset(padX, padTop),
-		Size = UDim2.fromOffset(inner.X * 0.5, headerH * 0.72),
+		Size = UDim2.fromOffset(inner.X * 0.5, if short then headerH else headerH * 0.72),
 		Parent = frame,
 	})
 	local nameSize = math.max(16, math.floor(headerH * 0.34))
@@ -677,14 +683,15 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 		TextSize = nameSize,
 		TextColor3 = C.ink,
 		TextWrapped = false,
-		Position = UDim2.fromOffset(padX, padTop + headerH * 0.68),
-		Size = UDim2.fromOffset(inner.X * 0.5, nameSize),
+		TextTruncate = if short then Enum.TextTruncate.AtEnd else Enum.TextTruncate.None,
+		Position = if short then UDim2.fromOffset(padX + 36, padTop) else UDim2.fromOffset(padX, padTop + headerH * 0.72),
+		Size = if short then UDim2.fromOffset(inner.X - 36 - meterW - 4, headerH) else UDim2.fromOffset(inner.X * 0.5, nameSize),
 		Parent = frame,
 	})
 	local meter = Widgets.patience()
 	meter.frame.AnchorPoint = Vector2.new(1, 0)
 	meter.frame.Position = UDim2.fromOffset(padX + inner.X, padTop + headerH * 0.1)
-	meter.frame.Size = UDim2.fromOffset(inner.X * 0.5, headerH * 0.8)
+	meter.frame.Size = UDim2.fromOffset(meterW, headerH * 0.8)
 	meter.frame.Parent = frame
 	local body = Ui.new("Frame", {
 		BackgroundTransparency = 1,
@@ -719,7 +726,7 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 				total += weights[i]
 			end
 			local unit = math.min(body.Size.Y.Offset / math.max(total, 3), if compact then 40 else 76)
-			local icon = if compact then math.clamp(math.floor(unit * 0.8), 24, 30) else math.floor(unit * 0.78)
+			local icon = if short then math.clamp(math.floor(unit * 0.95), 20, 30) elseif compact then math.clamp(math.floor(unit * 0.8), 24, 30) else math.floor(unit * 0.78)
 			local y = 0
 			for i, line in lines do
 				local rowH = unit * weights[i]
@@ -941,11 +948,14 @@ function Widgets.railTab(customer: any, height: number, compact: boolean?, width
 	end
 	local faceSize = if compact then 28 else math.floor(height * 0.72)
 	local faceX = if compact then 4 else 6
+	-- The one-line phone tab (under 56 px): the face and the number; the ticket itself is a tap
+	-- away for its toppings.
+	local oneLine = compact and height < 56
 	local face = Ui.new("ImageLabel", {
 		BackgroundTransparency = 1,
 		ScaleType = Enum.ScaleType.Fit,
 		AnchorPoint = Vector2.new(0, 0.5),
-		Position = if compact then UDim2.fromOffset(faceX, 4 + faceSize / 2) else UDim2.new(0, faceX, 0.5, 0),
+		Position = if compact and not oneLine then UDim2.fromOffset(faceX, 4 + faceSize / 2) else UDim2.new(0, faceX, 0.5, 0),
 		Size = UDim2.fromOffset(faceSize, faceSize),
 		Parent = button,
 	})
@@ -958,12 +968,12 @@ function Widgets.railTab(customer: any, height: number, compact: boolean?, width
 			TextSize = 16,
 			TextWrapped = false,
 			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.fromOffset(faceX + faceSize + 4, 4 + faceSize / 2),
+			Position = if oneLine then UDim2.new(0, faceX + faceSize + 6, 0.5, 0) else UDim2.fromOffset(faceX + faceSize + 4, 4 + faceSize / 2),
 			Size = UDim2.fromOffset(40, faceSize),
 			Parent = button,
 		})
 		local icon = 20
-		local list = if #recipe.toppings > 0 then recipe.toppings else { { ingredient = "" } }
+		local list = if oneLine then {} elseif #recipe.toppings > 0 then recipe.toppings else { { ingredient = "" } }
 		for i, req in list do
 			local img = Ui.new("ImageLabel", {
 				BackgroundTransparency = 1,

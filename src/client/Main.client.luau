@@ -788,8 +788,10 @@ local function buildLayout()
 	-- Phones keep the 48 px touch floor by putting the waiting tabs side by side.
 	-- 56 px on phones keeps the drawn button (its art, without the shadow margin) at 48 px or more.
 	local actionH = if compact then 56 else math.clamp(math.round(railH * 0.121), 56, 110)
-	-- Phone tabs are two lines (face and number, then the toppings), still two to a row.
-	local tabH = if compact then 60 else math.clamp(math.round(railH * 0.085), 48, 72)
+	-- Phone tabs are two lines (face and number, then the toppings), still two to a row. The
+	-- shortest phones (360 px high with a home bar: a 281 px rail) take the one-line tab, so the
+	-- active ticket keeps room for its longest order at the type floors.
+	local tabH = if compact then (if railH < 300 then 48 else 60) else math.clamp(math.round(railH * 0.085), 48, 72)
 	local tabsN = Config.Shift.maxActiveTickets - 1
 	local tabRows = if compact then math.ceil(tabsN / 2) else tabsN
 	-- Astra's mounting rail grips the active ticket's top edge. The ticket hangs a little
