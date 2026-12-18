@@ -21,7 +21,8 @@
 -- Sauce: a press on the dough is a pour unless it moves Config.Sauce.tapPixels first, then it is
 -- a spread (plan rev 6, D8); a drag from the pot pours where it is released. The live spread is
 -- the server's own spread function applied to the path so far. Cheese: tap the bowl to pick up
--- the shaker (that pours nothing), then press and hold over the board to pour (MakeCheese.pour:
+-- the shaker (that pours nothing), then press and hold over the board to pour; a finger may also
+-- drag straight from the bowl, and pours once it is over the board (MakeCheese.pour:
 -- by travel and, held still, by time); pinches are drawn at once and sent in batches of up to
 -- Config.Cheese.batchSize, one batch every Config.Cheese.batchGap s while held, the rest on
 -- release.
@@ -1924,6 +1925,13 @@ function Make.new(ctx: any, container: Frame)
 			cheeseAt(input.Position)
 			return
 		elseif st.kind == "carry" then
+			if not st.mouse and overBoard(input.Position) then
+				-- A finger dragged from the bowl onto the pizza pours, as the flour and the sauce do
+				-- from their tools; it used to carry the shaker across and pour nothing until it was
+				-- lifted and pressed again (device pass 2026-12-18). A mouse keeps the two steps.
+				beginCheese(input)
+				return
+			end
 			showShaker(input.Position)
 			return
 		end
