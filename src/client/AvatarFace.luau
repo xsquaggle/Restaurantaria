@@ -67,7 +67,8 @@ local function headBox(model: Model, head: BasePart): (number, number, number)
 	for _, part in parts do
 		local cf, half = part.CFrame, part.Size / 2
 		local centre = head.CFrame:PointToObjectSpace(cf.Position)
-		if centre.Y - half.Y > limit or math.abs(centre.X) > limit or math.abs(centre.Z) > limit then
+		-- Nor one centred under the chin: layered hair is drawn on the head wherever its handle is.
+		if centre.Y - half.Y > limit or centre.Y < -head.Size.Y / 2 or math.abs(centre.X) > limit or math.abs(centre.Z) > limit then
 			continue
 		end
 		for _, c in { Vector3.new(-1, -1, -1), Vector3.new(1, -1, -1), Vector3.new(-1, 1, -1), Vector3.new(1, 1, -1), Vector3.new(-1, -1, 1), Vector3.new(1, -1, 1), Vector3.new(-1, 1, 1), Vector3.new(1, 1, 1) } do
