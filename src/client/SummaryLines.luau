@@ -5,6 +5,7 @@
 -- a client.
 
 local Shared = game:GetService("ReplicatedStorage").Shared
+local DayCards = require(Shared.DayCards)
 local Progression = require(Shared.Progression)
 local Recipes = require(Shared.Recipes)
 
@@ -55,6 +56,8 @@ export type XpBar = {
 
 export type Model = {
 	day: number?,
+	-- The day's card by name ("Pizza Friday"); nil on a plain day.
+	cardName: string?,
 	served: number,
 	coins: number,
 	bonus: number,
@@ -202,6 +205,7 @@ function SummaryLines.model(snap: any, xpPerRank: any, nextUnlock: ((number) -> 
 	local tone = if snap.settlement == "saved" then "saved" elseif settled or snap.settlement == "retry" then "warn" else "pending"
 	return {
 		day = day,
+		cardName = if snap.card and DayCards.ById[snap.card] then DayCards.ById[snap.card].name else nil,
 		served = served,
 		coins = snap.tips or 0,
 		bonus = snap.tutorialBonus or 0,

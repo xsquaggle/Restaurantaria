@@ -30,6 +30,7 @@ local players = {} :: { any }
 local store: any
 local savedStore = SaveService.store
 local savedProduction = SaveService.productionStore
+local savedCards = Config.Shift.dayCards
 
 local function newPlayer(raw: any?): any
 	store = FakeStore.new()
@@ -62,6 +63,8 @@ end
 local function run()
 	SaveService.retryWait = function() end
 	SaveService.productionStore = FakeStore.new()
+	-- Plain days: the day cards have their own checks (day_cards_check) and section 11.
+	Config.Shift.dayCards = false
 
 	-- 1. Level curve (Lawson 00:48 UTC 2 Dec): L2 at 60, L3 at 160, then every 100.
 	for _, case in { { 0, 1 }, { 59, 1 }, { 60, 2 }, { 159, 2 }, { 160, 3 }, { 259, 3 }, { 260, 4 }, { 1000, 11 }, { -5, 1 }, { 0 / 0, 1 } } do
@@ -251,11 +254,24 @@ local function run()
 	check("ovens: in slot 2", (s.shift.pizzas :: any)[8].slot, 2)
 	ok, why = act(s, "sendToOven", { pizzaId = 9 })
 	check("ovens: two ovens, reason", why, "both oven slots are full")
+
+	-- 11. A day card on a real shift: day 5 is Pizza Friday.
+	Config.Shift.dayCards = true
+	p = newPlayer({ version = 2, tips = 0, xp = 170, shiftsCompleted = 4, recentShiftIds = {}, unlockedRecipes = { "cheese" }, tutorialBonusPaid = true })
+	s = ShiftService.start(p)
+	check("card: in the snapshot", ShiftService.snapshot(p).card, "friday")
+	check("card: one more guest", s.shift.customerCount, Config.Shift.customerCount + 1)
+	check("card: patience unchanged", s.shift.patience, Config.Patience.seconds)
+	Config.Shift.dayCards = false
+	s = ShiftService.start(p)
+	check("cards off: a plain day", ShiftService.snapshot(p).card, nil)
+	check("cards off: the plain count", s.shift.customerCount, Config.Shift.customerCount)
 end
 
 local ok, err = pcall(run)
 SaveService.store = savedStore
 SaveService.productionStore = savedProduction
+Config.Shift.dayCards = savedCards
 SaveService.retryWait = task.wait
 for _, player in players do
 	ShiftService.sessions[player] = nil

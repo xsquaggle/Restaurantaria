@@ -1,7 +1,7 @@
 --!strict
 -- One cream card over everything, for words the game shows up front (slice 2): Pete's handover
--- note on a save's first day, and the goals card (the star being worked on, its goals with their
--- counts and the stars earned). Laid out from what it has to hold, so it is as tall as its
+-- note on a save's first day, the goals card (the star being worked on, its goals with their
+-- counts and the stars earned) and the day's card (DayCards). Laid out from what it has to hold, so it is as tall as its
 -- content and never taller than the screen; the rows tighten on the shortest phones and every
 -- word keeps the type floors. Takes all input until its button closes it.
 --
@@ -16,6 +16,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Art = require(Shared.Art)
 local Assets = require(Shared.Assets)
+local DayCards = require(Shared.DayCards)
 local Goals = require(Shared.Goals)
 local Motion = require(script.Parent.Motion)
 local ScreenArea = require(script.Parent.ScreenArea)
@@ -204,6 +205,13 @@ function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec:
 		end,
 	}
 	return view
+end
+
+-- The day card's words, or nil on a plain day. Art for each card is not drawn yet (asked for as
+-- DAY_CARDS_01): words only.
+function PaperCard.day(snap: any): Spec?
+	local card = if snap.card then DayCards.ById[snap.card] else nil
+	return if card then { title = string.format("Day %d: %s", snap.day, card.name), lines = { card.line }, button = "Open up" } else nil
 end
 
 -- The goals card's words for a snapshot: the star being worked on, or the last one earned.

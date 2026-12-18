@@ -219,12 +219,14 @@ local ctx: any = {
 	levelCard = nil :: any,
 	-- The coin shop on screen (Shop), if any.
 	shop = nil :: any,
-	-- The card over everything (PaperCard) and what it is: "note" (Pete's, on a save's first day)
-	-- or "goals"; fresh when a star has just been earned; after: what its button goes on to. A
+	-- The card over everything (PaperCard) and what it is: "note" (Pete's, on a save's first day),
+	-- "day" (the day's card) or "goals"; fresh when a star has just been earned; after: what its button goes on to. A
 	-- rebuilt layout shows the same one again.
 	paper = nil :: any,
 	paperAs = nil :: { kind: string, fresh: boolean?, after: (() -> ())? }?,
 	noteSeen = false,
+	-- The shift whose day card has been shown.
+	dayCardShift = nil :: string?,
 	-- Stars earned when last looked at; more of them shows the goals card between the summary
 	-- and the next day.
 	starsSeen = nil :: number?,
@@ -380,7 +382,7 @@ local ui: any = nil
 
 -- The summary's Shop: opens the coin shop over the settled summary (Astra Reply 24). Back
 -- returns to that same summary; only Next Day starts the next shift.
-ctx.openShop = function()
+ctx.openShop = function(page: number?)
 	local snap = ctx.snapshot
 	if not ui or not snap or not snap.finished or (ctx.shop and ctx.shop.root.Parent) then
 		return
@@ -395,7 +397,7 @@ ctx.openShop = function()
 		end)
 	end, function()
 		ctx.shop = nil
-	end)
+	end, page)
 	-- The summary layer draws its cards larger on a tall screen; the shop already fills one.
 	if k ~= 1 then
 		local root = ctx.shop.root
@@ -416,8 +418,9 @@ local function showPaper(kind: string, fresh: boolean?, after: (() -> ())?)
 	end
 	local k = ui.cardScale
 	local layer = Ui.new("Frame", { Name = "PaperLayer", BackgroundTransparency = 1, Size = UDim2.fromScale(1 / k, 1 / k), ZIndex = 60, Parent = ui.root }, { Ui.new("UIScale", { Scale = k }) })
+	local spec = if kind == "note" then PaperCard.NOTE elseif kind == "day" then PaperCard.day(snap) else nil
 	ctx.paperAs = { kind = kind, fresh = fresh, after = after }
-	ctx.paper = PaperCard.show(layer, ui.cardArea, ctx.compact, if kind == "note" then PaperCard.NOTE else PaperCard.goals(snap, fresh), function()
+	ctx.paper = PaperCard.show(layer, ui.cardArea, ctx.compact, spec or PaperCard.goals(snap, fresh), function()
 		layer:Destroy()
 		ctx.paper, ctx.paperAs = nil, nil
 		if kind == "note" then
@@ -536,6 +539,8 @@ local function background(name: string): Frame
 end
 
 local function buildLayout()
+	local shop = ctx.shop
+	local shopPage = if shop and shop.root.Parent and not shop.root:GetAttribute("Closing") then shop.page() else nil
 	destroyLayout()
 	ScreenArea.current = ScreenArea.read()
 	local bleed = ScreenArea.current.bleed
@@ -1194,6 +1199,10 @@ local function buildLayout()
 	if paperAs and not ctx.paper then
 		showPaper(paperAs.kind, paperAs.fresh, paperAs.after)
 	end
+	-- So does the shop, at the page it was on (a phone turned round, a window resized).
+	if shopPage then
+		ctx.openShop(shopPage)
+	end
 end
 
 ------------------------------------------------------------------------------------------
@@ -1620,7 +1629,8 @@ local function refreshLevelUp(snap: any)
 	end
 end
 
--- Pete's note before a save's first order. (A new star's card: the summary's button.)
+-- Pete's note before a save's first order, and the day's card before a day's first guest. (A new
+-- star's card: the summary's button.)
 -- A save that failed to load stands in as a new one, so nothing is decided from it.
 local function refreshPaper(snap: any)
 	if not snap.profile or snap.profile.status == "failed" then
@@ -1641,6 +1651,9 @@ local function refreshPaper(snap: any)
 			end
 		end
 		showPaper("note")
+	elseif snap.card and not snap.finished and ctx.dayCardShift ~= snap.shiftId then
+		ctx.dayCardShift = snap.shiftId
+		showPaper("day")
 	end
 end
 

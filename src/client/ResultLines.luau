@@ -108,7 +108,7 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 	table.insert(parts, { name = "Cut", score = r.cut.score })
 	-- The tip jar and Bigger tips pay certain coins on top of the order's own (Progression);
 	-- the line names them so the grade's coins stay readable.
-	local extra = (r.jarCoins or 0) + (r.perkCoins or 0)
+	local extra = (r.jarCoins or 0) + (r.perkCoins or 0) + (r.dayCoins or 0)
 	local paid = r.tip + extra
 	local coins = string.format("+%d coin%s", paid, if paid == 1 then "" else "s")
 	local named = {}
@@ -117,6 +117,9 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 	end
 	if (r.perkCoins or 0) > 0 then
 		table.insert(named, string.format("+%d bigger tips", r.perkCoins))
+	end
+	if (r.dayCoins or 0) > 0 then
+		table.insert(named, string.format("+%d %s", r.dayCoins, r.dayWord or "today"))
 	end
 	if #named > 0 then
 		coins ..= " (" .. table.concat(named, ", ") .. ")"

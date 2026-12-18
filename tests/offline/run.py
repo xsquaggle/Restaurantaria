@@ -58,6 +58,7 @@ DEFAULT_CHECKS = [
     "tests/progression_check.luau",
     "tests/shop_check.luau",
     "tests/goals_check.luau",
+    "tests/day_cards_check.luau",
     "tests/nav_plan_check.luau",
     # After motion_order_check: it swaps in its own stand-in Heartbeat and puts the old one back.
     "tests/screen_change_check.luau",

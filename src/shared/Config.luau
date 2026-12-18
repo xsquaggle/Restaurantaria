@@ -14,6 +14,10 @@ Config.Shift = {
 	-- Seconds after shift start when each customer arrives.
 	arrivals = { 1, 10, 24, 50, 64, 90 },
 	maxActiveTickets = 3,
+	-- Days differ by a card (DayCards); false makes every day a plain one.
+	dayCards = true,
+	-- Seconds the first guest waits outside while the day's card is read.
+	cardReading = 4,
 }
 
 Config.Patience = {

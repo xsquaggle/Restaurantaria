@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
+local DayCards = require(Shared.DayCards)
 local MakeCheese = require(Shared.MakeCheese)
 local MakeDough = require(Shared.MakeDough)
 local MakeSauce = require(Shared.MakeSauce)
@@ -82,6 +83,8 @@ type Shift = {
 	-- Orders are dealt by the day (Recipes.dayOrder); not under the mixed-orders test setting,
 	-- which keeps the written list, and left out by older tests.
 	dealt: boolean?,
+	-- The day's card (DayCards id), nil on a plain day.
+	card: string?,
 	-- The save's first shift. Its first served order may earn the one-time tutorial bonus,
 	-- kept apart from tips.
 	tutorial: boolean,
@@ -172,14 +175,17 @@ function ShiftService.newShift(player: Player): Shift
 	local menu = menuFor(player)
 	local profile = SaveService.profiles[player]
 	local effects = Progression.effects(business(player))
+	local day = (if profile then profile.data.shiftsCompleted else 0) + 1
+	local dealt = not Config.Dev.mixedOrders
+	local card = if Config.Shift.dayCards and dealt then DayCards.forDay(day, #menu) else nil
 	return {
 		id = HttpService:GenerateGUID(false),
 		menu = menu,
 		ingredients = Recipes.ingredientsFor(menu),
-		customerCount = customerCountFor(player, effects),
+		customerCount = DayCards.guests(card, customerCountFor(player, effects), #Config.Shift.arrivals),
 		effects = effects,
-		patience = Config.Patience.seconds + effects.patience,
-		startedAt = now(),
+		patience = DayCards.patience(card, Config.Patience.seconds + effects.patience),
+		startedAt = now() + (if card then Config.Shift.cardReading else 0),
 		nextArrival = 1,
 		nextId = 1,
 		customers = {},
@@ -188,8 +194,9 @@ function ShiftService.newShift(player: Player): Shift
 		ovenSlots = math.clamp(Config.Oven.startWorking + effects.ovens, 1, Config.Oven.slots),
 		tips = 0,
 		xp = 0,
-		day = (if profile then profile.data.shiftsCompleted else 0) + 1,
-		dealt = not Config.Dev.mixedOrders,
+		day = day,
+		dealt = dealt,
+		card = if card then card.id else nil,
 		tutorial = isTutorial(player),
 		tutorialBonus = nil,
 		finished = false,
@@ -256,7 +263,8 @@ function ShiftService.tick(session: Session): boolean
 	local changed = false
 	local t = now()
 	local elapsed = t - shift.startedAt
-	while shift.nextArrival <= shift.customerCount and elapsed >= Config.Shift.arrivals[shift.nextArrival] do
+	local card = if shift.card then DayCards.ById[shift.card] else nil
+	while shift.nextArrival <= shift.customerCount and elapsed >= DayCards.arrival(card, Config.Shift.arrivals, shift.nextArrival) do
 		local i = shift.nextArrival
 		local present, visits, names = {}, {}, {}
 		for _, c in shift.customers do
@@ -272,7 +280,9 @@ function ShiftService.tick(session: Session): boolean
 		if not look then
 			break
 		end
-		local order = if shift.dealt then Recipes.dayOrder(shift.menu, shift.day, i) else Recipes.menuOrder(shift.menu, i)
+		local order = DayCards.order(card, shift.menu, i, function(n: number)
+			return if shift.dealt then Recipes.dayOrder(shift.menu, shift.day, n) else Recipes.menuOrder(shift.menu, n)
+		end)
 		table.insert(shift.customers, {
 			id = shift.nextId,
 			cast = look.pool,
@@ -281,7 +291,7 @@ function ShiftService.tick(session: Session): boolean
 			username = look.username,
 			label = look.name,
 			order = order,
-			arrivedAt = math.max(shift.startedAt + Config.Shift.arrivals[i], t - 1),
+			arrivedAt = math.max(shift.startedAt + DayCards.arrival(card, Config.Shift.arrivals, i), t - 1),
 			patience = shift.patience,
 			status = "waiting",
 		})
@@ -809,6 +819,10 @@ function Actions.serve(shift: Shift, args: any, session: Session): (boolean, str
 		shift.tutorialBonus = tutorialBonus
 	end
 
+	-- The day's card pays beside the order's own coins too, named on the receipt.
+	local card = if shift.card then DayCards.ById[shift.card] else nil
+	local dayCoins, dayXp = DayCards.pay(card, tip, overall, order_.xp)
+
 	pizza.stage = "served"
 	customer.status = "served"
 	customer.result = {
@@ -824,7 +838,7 @@ function Actions.serve(shift: Shift, args: any, session: Session): (boolean, str
 		-- Bonus points in the grade (Scoring.bonus: saving sauce) and the line naming them.
 		bonus = order_.bonus,
 		bonusLine = select(2, Scoring.bonus(make)),
-		xp = order_.xp,
+		xp = dayXp,
 		tip = tip,
 		tutorialBonus = tutorialBonus,
 	}
@@ -833,8 +847,10 @@ function Actions.serve(shift: Shift, args: any, session: Session): (boolean, str
 	local effects = shift.effects or Progression.effects(nil)
 	customer.result.jarCoins = effects.jarCoins
 	customer.result.perkCoins = effects.perkCoins
-	shift.tips += tip + effects.extraCoins
-	shift.xp += order_.xp
+	customer.result.dayCoins = dayCoins
+	customer.result.dayWord = if card then card.coinWord else nil
+	shift.tips += tip + effects.extraCoins + dayCoins
+	shift.xp += dayXp
 	finishIfDone(session)
 	return true, nil
 end
@@ -1098,6 +1114,7 @@ function ShiftService.snapshot(player: Player, seen: number?): any
 		tutorialBonus = shift.tutorialBonus or 0,
 		xp = shift.xp,
 		day = shift.day,
+		card = shift.card,
 		cutAssist = shift.cutAssist,
 		-- From the receipt: set once the shift has finished, never moved by the save result.
 		completedShiftDay = if shift.receipt then shift.receipt.completedShiftDay else nil,

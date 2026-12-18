@@ -302,8 +302,9 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 	local title = line(headText, "Title", Theme.Font.display, size("title", compact), C.ink, 1)
 	title.Text = "Shift complete!"
 	local served = string.format("%d customer%s served", model.served, if model.served == 1 then "" else "s")
-	line(headText, "Day", Theme.Font.bodyBold, size("subtitle", compact), C.mutedInk, 2).Text = if model.day
-		then string.format("Day %d · %s", model.day, served)
+	line(headText, "Day", Theme.Font.bodyBold, size("subtitle", compact), C.mutedInk, 2).Text = if model.day and model.cardName
+		then string.format("Day %d · %s · %d served", model.day, model.cardName, model.served)
+		elseif model.day then string.format("Day %d · %s", model.day, served)
 		else served
 	local headGroup = lift(head)
 

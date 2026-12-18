@@ -162,7 +162,7 @@ end
 
 -- 1..n in an order fixed by `seed` (Park-Miller steps, exact in a double), the same on every
 -- server and in the checks.
-local function shuffled(n: number, seed: number): { number }
+function Recipes.shuffled(n: number, seed: number): { number }
 	local out = table.create(n)
 	for k = 1, n do
 		out[k] = k
@@ -192,7 +192,7 @@ function Recipes.dayOrder(menu: { string }, day: number, i: number): { recipe: s
 	for round = 0, (i - 1) // n do
 		last = deck[n]
 		deck = {}
-		for k, at in shuffled(n, day * 64 + round) do
+		for k, at in Recipes.shuffled(n, day * 64 + round) do
 			deck[k] = menu[at]
 		end
 		if round == 0 then
@@ -208,8 +208,8 @@ function Recipes.dayOrder(menu: { string }, day: number, i: number): { recipe: s
 	local three, at = (i - 1) // 3, (i - 1) % 3 + 1
 	return {
 		recipe = deck[(i - 1) % n + 1],
-		bake = BAKES[shuffled(3, day * 64 + 32 + three)[at]],
-		slices = SLICES[shuffled(3, day * 64 + 48 + three)[at]],
+		bake = BAKES[Recipes.shuffled(3, day * 64 + 32 + three)[at]],
+		slices = SLICES[Recipes.shuffled(3, day * 64 + 48 + three)[at]],
 	}
 end
 

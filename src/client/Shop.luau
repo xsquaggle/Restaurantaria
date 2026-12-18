@@ -44,11 +44,12 @@ export type View = {
 	root: GuiObject,
 	refresh: (View, any) -> (),
 	close: (View) -> (),
+	page: () -> number,
 }
 
 -- parent: the summary layer; area: its size; snap: the current snapshot; send(id, done) asks the
--- server to buy; onBack: called after the shop has faded out.
-function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any, send: (string, (boolean) -> ()) -> (), onBack: () -> ()): View
+-- server to buy; onBack: called after the shop has faded out; startPage: the page to open at.
+function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any, send: (string, (boolean) -> ()) -> (), onBack: () -> (), startPage: number?): View
 	local root = Ui.new("CanvasGroup", {
 		Name = "Shop",
 		BackgroundTransparency = 1,
@@ -312,7 +313,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		arrows[-1]:setEnabled(page > 1)
 		arrows[1]:setEnabled(page < pages)
 	end
-	showPage(1)
+	showPage(startPage or 1)
 
 	local view: View
 	view = {
@@ -336,6 +337,9 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		end,
 		close = function(v: View)
 			v.root:Destroy()
+		end,
+		page = function(): number
+			return page
 		end,
 	}
 	view:refresh(snap)
