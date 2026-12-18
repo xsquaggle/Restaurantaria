@@ -48,6 +48,8 @@ export type Data = {
 	unknown: { [string]: any },
 	otherBusinesses: { [string]: any },
 	pizzeriaUnknown: { [string]: any },
+	-- Upgrade ids this server does not sell (bought on a newer one): kept and written back.
+	unknownUpgrades: { string },
 	-- The version the save was written with, when newer than SaveService.VERSION.
 	newer: number?,
 }
@@ -107,6 +109,7 @@ local function defaultData(): Data
 		unknown = {},
 		otherBusinesses = {},
 		pizzeriaUnknown = {},
+		unknownUpgrades = {},
 	}
 end
 
@@ -133,8 +136,11 @@ local function readBusiness(raw: any, data: Data)
 	end
 	if type(raw.upgrades) == "table" then
 		for _, id in raw.upgrades do
-			if type(id) == "string" and Progression.UpgradeById[id] and not table.find(data.pizzeria.upgrades, id) then
-				table.insert(data.pizzeria.upgrades, id)
+			if type(id) == "string" then
+				local list = if Progression.UpgradeById[id] then data.pizzeria.upgrades else data.unknownUpgrades
+				if not table.find(list, id) then
+					table.insert(list, id)
+				end
 			end
 		end
 	end
@@ -235,6 +241,7 @@ local function encode(data: Data): any
 		pizzeria[k] = v
 	end
 	pizzeria.upgrades = table.clone(data.pizzeria.upgrades)
+	table.move(data.unknownUpgrades, 1, #data.unknownUpgrades, #pizzeria.upgrades + 1, pizzeria.upgrades)
 	local perks = {}
 	for _, p in data.pizzeria.perks do
 		table.insert(perks, { level = p.level, id = p.id })

@@ -316,7 +316,11 @@ function StationLayout.stepStrip(gridW: number, stripH: number, n: number, index
 			state = if i == index then "current" elseif i < index then "done" else "next",
 			x = x + d / 2,
 			d = d,
-			icon = math.floor(d * (if i == index then StationLayout.STRIP_ICON else 0.62)),
+			-- Kept at 24 and 14 px on the shortest phones (360 px high), where the shares alone
+			-- would draw them at 20 and 13.
+			icon = if i == index
+				then math.max(math.floor(d * StationLayout.STRIP_ICON), math.min(24, math.floor(d * 0.84)))
+				else math.max(math.floor(d * 0.62), math.min(14, math.floor(d * 0.72))),
 		})
 		x += d + gap
 	end

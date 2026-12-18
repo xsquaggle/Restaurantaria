@@ -38,6 +38,12 @@ local sizes = {
 	{ 1700, 567, 0, "Studio window" },
 	{ 1366, 768, 0, "laptop" },
 	{ 1920, 1080, 0, "HD" },
+	{ 1024, 710, 0, "iPad" },
+	{ 1180, 762, 0, "iPad, 10th generation" },
+	{ 1376, 974, 0, "iPad Pro" },
+	{ 960, 542, 0, "10 inch tablet" },
+	{ 800, 302, 0, "short Android phone, 800x360" },
+	{ 750, 324, 0, "notched phone" },
 }
 for _, sz in sizes do
 	local L, c = cellFor(sz[1], sz[2], sz[3])
@@ -126,6 +132,8 @@ do
 	local L2, c2 = cellFor(1920, 1080, 0)
 	local S2 = StationLayout.stepStrip(L2.gridW, c2.stripH, 5, 3, false)
 	check("1920: every step drawn", S2.windowed, false)
+	local Li, ci = cellFor(1024, 710, 0)
+	check("iPad: all five steps drawn", StationLayout.stepStrip(Li.gridW, ci.stripH, 5, 3, false).windowed, false)
 	check("1920: bigger than revision 2's 1.9 times cap", S2.h > 60 * 1.9, true)
 	print(string.format("  1920x1080: plate %.0f x %.0f, verb %d px, count %d px, current medallion %d with a %d px icon", S2.w, S2.h, S2.verbSize, S2.countSize, S2.nodes[3].d, S2.nodes[3].icon))
 end

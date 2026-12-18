@@ -312,6 +312,9 @@ function Bake.new(ctx: any, container: Frame)
 	function station.refresh(snap: any)
 		for i, slot in slots do
 			local pizzaId = snap.ovens[i]
+			if pizzaId and i == Config.Oven.slots then
+				ctx.freshOven = false -- A pizza went in before the switch was pressed: it is on.
+			end
 			if i > ctx.workingOvens(snap) then
 				setState(slot, "broken")
 			elseif i == Config.Oven.slots and ctx.freshOven and not pizzaId then

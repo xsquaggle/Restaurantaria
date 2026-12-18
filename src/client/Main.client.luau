@@ -220,12 +220,13 @@ local ctx: any = {
 	-- The coin shop on screen (Shop), if any.
 	shop = nil :: any,
 	-- The card over everything (PaperCard) and what it is: "note" (Pete's, on a save's first day)
-	-- or "goals". A rebuilt layout shows the same one again.
+	-- or "goals"; fresh when a star has just been earned; after: what its button goes on to. A
+	-- rebuilt layout shows the same one again.
 	paper = nil :: any,
-	paperKind = nil :: string?,
+	paperAs = nil :: { kind: string, fresh: boolean?, after: (() -> ())? }?,
 	noteSeen = false,
-	-- Stars earned when last looked at; more of them opens the goals card once the day's own
-	-- cards are done.
+	-- Stars earned when last looked at; more of them shows the goals card between the summary
+	-- and the next day.
 	starsSeen = nil :: number?,
 	-- The second oven was bought in this visit and not switched on yet (the last step is the
 	-- player's: roadmap version 2, "you finish each fix yourself").
@@ -405,7 +406,7 @@ end
 
 -- The card over everything. Built in a layer of its own that draws larger on a tall screen, as
 -- the summary's does.
-local function showPaper(kind: string, fresh: boolean?)
+local function showPaper(kind: string, fresh: boolean?, after: (() -> ())?)
 	local snap = ctx.snapshot
 	if not ui or not snap then
 		return
@@ -415,14 +416,17 @@ local function showPaper(kind: string, fresh: boolean?)
 	end
 	local k = ui.cardScale
 	local layer = Ui.new("Frame", { Name = "PaperLayer", BackgroundTransparency = 1, Size = UDim2.fromScale(1 / k, 1 / k), ZIndex = 60, Parent = ui.root }, { Ui.new("UIScale", { Scale = k }) })
-	ctx.paperKind = kind
+	ctx.paperAs = { kind = kind, fresh = fresh, after = after }
 	ctx.paper = PaperCard.show(layer, ui.cardArea, ctx.compact, if kind == "note" then PaperCard.NOTE else PaperCard.goals(snap, fresh), function()
 		layer:Destroy()
-		ctx.paper, ctx.paperKind = nil, nil
+		ctx.paper, ctx.paperAs = nil, nil
 		if kind == "note" then
 			ctx.noteSeen = true
 		end
 		ctx.refresh()
+		if after then
+			after()
+		end
 	end)
 	ctx.refresh()
 end
@@ -1182,11 +1186,13 @@ local function buildLayout()
 		cardArea = size / cardScale,
 		summaryShift = nil,
 	}
-	ctx.switchTo(ctx.station, true)
 	-- The card that was up before the rebuild comes back (its old layer went with the old root).
+	-- Pete's note may have opened itself again in the first refresh.
 	ctx.paper = nil
-	if ctx.paperKind then
-		showPaper(ctx.paperKind)
+	ctx.switchTo(ctx.station, true)
+	local paperAs = ctx.paperAs
+	if paperAs and not ctx.paper then
+		showPaper(paperAs.kind, paperAs.fresh, paperAs.after)
 	end
 end
 
@@ -1553,8 +1559,20 @@ local function refreshSummary(snap: any)
 		local latest = ctx.summarySnap
 		if latest.settlement == "retry" then
 			ctx.send("retrySave", {})
-		elseif SummaryLines.settled(latest) then
-			ctx.send("newShift", {})
+		elseif SummaryLines.settled(latest) and not ctx.paper then
+			local function nextDay()
+				ctx.send("newShift", {})
+			end
+			-- A star earned by this day or by what was bought after it is shown on the way out, so
+			-- it never covers the summary; its button starts the next day.
+			-- The newest snapshot: the summary's own is not renewed by a purchase.
+			local stars = Goals.progress(Goals.fromSnapshot(ctx.snapshot)).stars
+			if ctx.starsSeen ~= nil and stars > ctx.starsSeen then
+				ctx.starsSeen = stars
+				showPaper("goals", true, nextDay)
+			else
+				nextDay()
+			end
 		end
 	end, function()
 		-- A tap on the scrolling rows skips like a tap anywhere else; a scroll never does.
@@ -1602,10 +1620,15 @@ local function refreshLevelUp(snap: any)
 	end
 end
 
--- Pete's note before a save's first order, and the goals card when a star has been earned (after
--- the day's own cards: the reward, the level-up choice and the shop).
+-- Pete's note before a save's first order. (A new star's card: the summary's button.)
+-- A save that failed to load stands in as a new one, so nothing is decided from it.
 local function refreshPaper(snap: any)
-	local progress = Goals.progress(Goals.fromSnapshot(snap))
+	if not snap.profile or snap.profile.status == "failed" then
+		return
+	end
+	if ctx.starsSeen == nil then
+		ctx.starsSeen = Goals.progress(Goals.fromSnapshot(snap)).stars
+	end
 	if ctx.paper then
 		return
 	end
@@ -1618,22 +1641,6 @@ local function refreshPaper(snap: any)
 			end
 		end
 		showPaper("note")
-		return
-	end
-	if ctx.starsSeen == nil then
-		ctx.starsSeen = progress.stars
-	elseif progress.stars > ctx.starsSeen then
-		local busy = not snap.finished
-			or not ui.summary.Visible
-			or not SummaryLines.settled(snap)
-			or ctx.levelCard ~= nil
-			or (snap.progress and snap.progress.perkChoice) ~= nil
-			or (ctx.shop and ctx.shop.root.Parent) ~= nil
-			or (ctx.summaryShow and SummaryCard.playing(ctx.summaryShow))
-		if not busy then
-			ctx.starsSeen = progress.stars
-			showPaper("goals", true)
-		end
 	end
 end
 
@@ -2237,10 +2244,9 @@ RunService.RenderStepped:Connect(function()
 	-- Anything shown again (the strip, the summary, a station) gets back art freed while hidden.
 	Art.restore(Players.LocalPlayer.PlayerGui)
 	ui.stations.Order.tick(now)
-	-- The level-up card waits for the summary's reward motion to end, and a new star for both.
+	-- The level-up card waits for the summary's reward motion to end.
 	if snap.finished then
 		refreshLevelUp(snap)
-		refreshPaper(snap)
 	end
 end)
 

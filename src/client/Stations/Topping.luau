@@ -585,15 +585,17 @@ function Topping.new(ctx: any, container: Frame)
 			local need = nil
 			for _, req in (if customer then Recipes.ById[customer.order.recipe].toppings else {}) do
 				if req.ingredient == id then
-					need = (need or 0) + req.count
+					-- Only pieces on the asked part of the pizza count, as in the grade.
+					local left = req.count
+					for _, piece in pieces do
+						if piece.ingredient == id and Scoring.inRegion(req.region, piece.x) then
+							left -= 1
+						end
+					end
+					need = (need or 0) + math.max(0, left)
 				end
 			end
 			if need then
-				for _, piece in pieces do
-					if piece.ingredient == id then
-						need -= 1
-					end
-				end
 				Art.apply(t.left, if need > 0 then "ui_badge_info" else "ui_step_node_done")
 				;(t.left:FindFirstChild("Count") :: TextLabel).Text = if need > 0 then tostring(need) else ""
 			end

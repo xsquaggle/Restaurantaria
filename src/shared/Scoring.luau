@@ -46,6 +46,7 @@ local function inRegion(region: string, x: number): boolean
 	end
 	return true
 end
+Scoring.inRegion = inRegion
 
 -- Sector index used to judge spread: quadrants for a whole pizza, top/bottom for a half.
 local function sectorOf(region: string, x: number, y: number): number

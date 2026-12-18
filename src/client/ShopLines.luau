@@ -30,6 +30,14 @@ function ShopLines.pages(): number
 	return math.max(1, math.ceil(#Progression.Upgrades / ShopLines.PER_PAGE))
 end
 
+-- Where card i stands in its row, from 1 at the left; the last page's cards are centred when they
+-- do not fill it (so a place can be a half).
+function ShopLines.place(i: number): number
+	local row = (i - 1) // ShopLines.PER_PAGE
+	local onPage = math.min(ShopLines.PER_PAGE, #Progression.Upgrades - row * ShopLines.PER_PAGE)
+	return (i - 1) % ShopLines.PER_PAGE + 1 + (ShopLines.PER_PAGE - onPage) / 2
+end
+
 -- The live progress the shop reads from a snapshot: the save's coins, the upgrades owned and the
 -- player's level.
 function ShopLines.fromSnapshot(snap: any): (number, Progression.Business, number)

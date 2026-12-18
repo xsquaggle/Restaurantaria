@@ -26,6 +26,8 @@ for i, u in Progression.Upgrades do
 end
 check("order", table.concat(order, " "), "tipJar bench secondOven awning portionCups")
 check("pages of three", ShopLines.pages(), 2)
+check("a full page fills the row", ShopLines.place(1) .. " " .. ShopLines.place(2) .. " " .. ShopLines.place(3), "1 2 3")
+check("a page of two stands in the middle", ShopLines.place(4) .. " " .. ShopLines.place(5), "1.5 2.5")
 check("names", jar.name .. "|" .. bench.name .. "|" .. awning.name, "Tip jar|Waiting bench|Striped awning")
 check("benefit: jar", Progression.benefit(jar.effect), "+1 coin per pizza")
 check("benefit: bench", Progression.benefit(bench.effect), "+10 seconds of patience")

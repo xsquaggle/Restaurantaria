@@ -114,7 +114,10 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	local backW, walletW = if compact then 93 else 180, if compact then 132 else 260
 	local pages, page = ShopLines.pages(), 1
 	local midX = (pad + backW + (w - pad - walletW)) / 2
-	local titleW = if compact then 116 else 270
+	-- The title and its arrows share what Back and the wallet leave (least on an iPad).
+	local arrowGap = if compact then 4 else 10
+	local span = w - pad * 2 - backW - walletW
+	local titleW = math.min(if compact then 116 else 270, if pages > 1 then span - 2 * (headH + 2 * arrowGap) else span)
 	local title = Ui.text({
 		Name = "Title",
 		Text = "Coin shop",
@@ -151,7 +154,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		end, "secondary")
 		arrow.frame.Name = if step < 0 then "PrevPage" else "NextPage"
 		arrow.frame.AnchorPoint = Vector2.new(0.5, 0)
-		arrow.frame.Position = UDim2.fromOffset(midX + step * (titleW / 2 + headH / 2 + (if compact then 2 else 10)), pad)
+		arrow.frame.Position = UDim2.fromOffset(midX + step * (titleW / 2 + headH / 2 + arrowGap), pad)
 		arrow.frame.Size = UDim2.fromOffset(headH, headH)
 		arrow.frame.Visible = pages > 1
 		arrow.frame.Parent = panel
@@ -220,7 +223,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 			Name = upgrade.id,
 			BackgroundColor3 = C.paper,
 			BorderSizePixel = 0,
-			Position = UDim2.fromOffset(pad + ((i - 1) % ShopLines.PER_PAGE) * (cardW + gap), rowTop),
+			Position = UDim2.fromOffset(pad + (ShopLines.place(i) - 1) * (cardW + gap), rowTop),
 			Visible = i <= ShopLines.PER_PAGE,
 			Size = UDim2.fromOffset(cardW, rowH),
 			Parent = panel,

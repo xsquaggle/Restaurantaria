@@ -179,6 +179,7 @@ local function run()
 	local encoded = SaveService.encode(d)
 	check("damaged: other business kept", encoded.businesses.lemonade.cups, 2)
 	check("damaged: pizzeria unknown kept", encoded.businesses.pizzeria.futureCounter, 4)
+	check("damaged: an upgrade from a newer server is written back", table.concat(encoded.businesses.pizzeria.upgrades, ","), "tipJar,spaceship")
 
 	-- 8. A save from a newer version is played without saving.
 	p = newPlayer({ version = 3, tips = 50, xp = 70, shiftsCompleted = 4, recentShiftIds = {}, unlockedRecipes = { "cheese" } })
