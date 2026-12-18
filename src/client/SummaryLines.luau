@@ -4,6 +4,10 @@
 -- Kept apart from the layout (SummaryCard) so the values and wording can be checked without
 -- a client.
 
+local Shared = game:GetService("ReplicatedStorage").Shared
+local Progression = require(Shared.Progression)
+local Recipes = require(Shared.Recipes)
+
 local SummaryLines = {}
 
 -- True once this shift's rewards are settled: saved, or kept for this session by design.
@@ -61,6 +65,8 @@ export type Model = {
 	rank: number?,
 	bar: XpBar?, -- nil: XP and rank show as text only (no threshold or profile XP to hand)
 	xpCaption: string?,
+	-- What the next level that opens something brings ("Next: Mushroom"); nil past the last one.
+	upNext: string?,
 	status: string,
 	tone: string, -- "saved" | "pending" | "warn"
 	action: { label: string, mode: string }, -- mode "ready" | "standby" | "retry"
@@ -137,6 +143,17 @@ function SummaryLines.sameFill(a: XpBar?, b: XpBar?): boolean
 	return a.fromXp == b.fromXp and a.toXp == b.toXp and a.need == b.need
 end
 
+-- "Next: Mushroom", or "Level 6: Olive" when it is more than one level away.
+function SummaryLines.upNext(rank: number): string?
+	local level, topping = Progression.nextUnlock(rank)
+	if not level or not topping then
+		return nil
+	end
+	local ingredient = Recipes.Ingredients[topping]
+	local name = if ingredient then ingredient.name else topping
+	return if level == rank + 1 then "Next: " .. name else string.format("Level %d: %s", level, name)
+end
+
 -- The bar's caption at `rank` and `fraction` (any point of its fill). The XP inside the rank
 -- rounds down like the counting award label, so the two always add up. A projection says so.
 function SummaryLines.caption(bar: XpBar, rank: number, fraction: number): string
@@ -159,7 +176,8 @@ function SummaryLines.rankText(bar: XpBar, rank: number, final: boolean, tight: 
 	return string.format("Level %d", rank), false
 end
 
-function SummaryLines.model(snap: any, xpPerRank: any): Model
+-- nextUnlock: the words for what comes after a level (Main passes SummaryLines.upNext).
+function SummaryLines.model(snap: any, xpPerRank: any, nextUnlock: ((number) -> string?)?): Model
 	local profile = snap.profile or {}
 	local served = 0
 	for _, c in snap.customers or {} do
@@ -192,6 +210,7 @@ function SummaryLines.model(snap: any, xpPerRank: any): Model
 		rank = if bar then bar.rank else profile.rank,
 		bar = bar,
 		xpCaption = caption,
+		upNext = if caption and nextUnlock then nextUnlock((bar :: XpBar).rank) else nil,
 		status = SummaryLines.build(snap)[3],
 		tone = tone,
 		-- Astra's hand-off r24: "Next Day" (the card names the completed day), the coral primary.

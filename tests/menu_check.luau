@@ -50,6 +50,62 @@ check("cheese + pepperoni needs the pepperoni tray only", #trays == 1 and trays[
 
 check("known() drops unknown ids and repeats, keeps list order", table.concat(Recipes.known({ "garden", "nope", "cheese", "garden" }), ",") == "cheese,garden")
 
+-- The dealt days (dayOrder), from three recipes up.
+local early = true
+for _, small in { { "cheese" }, menu } do
+	for i = 1, 6 do
+		local a, b = Recipes.dayOrder(small, 9, i), Recipes.menuOrder(small, i)
+		early = early and a.recipe == b.recipe and a.bake == b.bake and a.slices == b.slices
+	end
+end
+check("one or two recipes: the written list", early)
+for size = Recipes.DEAL_FROM, #Recipes.List do
+	local big = {}
+	for k = 1, size do
+		big[k] = Recipes.List[k].id
+	end
+	local newest, threes, onMenu, apart, again, deal = true, true, true, true, true, true
+	local kinds: { [string]: boolean } = {}
+	for day = 2, 60 do
+		local days, key = {}, {}
+		for i = 1, 8 do
+			days[i] = Recipes.dayOrder(big, day, i)
+			key[i] = days[i].recipe .. days[i].bake .. days[i].slices
+			onMenu = onMenu and table.find(big, days[i].recipe) ~= nil
+			local twice = Recipes.dayOrder(big, day, i)
+			again = again and twice.recipe == days[i].recipe and twice.bake == days[i].bake and twice.slices == days[i].slices
+			apart = apart and (i == 1 or days[i].recipe ~= days[i - 1].recipe)
+		end
+		kinds[table.concat(key, " ", 1, 3)] = true
+		newest = newest and (days[1].recipe == big[size] or days[2].recipe == big[size] or days[3].recipe == big[size])
+		for _, from in { 1, 4 } do
+			local bakes, cuts = {}, {}
+			for i = from, from + 2 do
+				bakes[days[i].bake], cuts[days[i].slices] = true, true
+			end
+			threes = threes and bakes.light and bakes.regular and bakes.well and cuts[4] and cuts[6] and cuts[8] or false
+		end
+		local seenOnce = {}
+		for i = 1, math.min(size, 8) do
+			deal = deal and not seenOnce[days[i].recipe]
+			seenOnce[days[i].recipe] = true
+		end
+	end
+	local n = 0
+	for _ in kinds do
+		n += 1
+	end
+	local name = size .. " recipes: "
+	check(name .. "only the menu", onMenu)
+	check(name .. "the newest within the first three", newest)
+	check(name .. "every bake and slice count in each three", threes)
+	check(name .. "no recipe back before the others", deal)
+	check(name .. "never the same twice running", apart)
+	check(name .. "a day replayed is the same", again)
+	-- (No level gives exactly three: level 3 goes from two recipes to four.)
+	check(name .. "days differ", n >= (if size == 3 then 12 else 45), n .. " different first three orders in 59 days")
+end
+
 local report = string.format("%d checks, %d failed\n%s", #lines, failures, table.concat(lines, "\n"))
 if failures > 0 then
 	error(report)

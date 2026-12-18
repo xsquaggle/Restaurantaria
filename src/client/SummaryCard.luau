@@ -434,6 +434,19 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 			LayoutOrder = 3,
 			Parent = xpBlock,
 		})
+		-- What the next level brings, on the caption's line at the left: a reason for one more day.
+		if caption and model.upNext then
+			Ui.text({
+				Name = "UpNext",
+				Text = model.upNext,
+				FontFace = Theme.Font.bodyBold,
+				TextSize = size("caption", compact),
+				TextColor3 = C.action,
+				TextWrapped = false,
+				Size = UDim2.fromScale(0.5, 1),
+				Parent = caption,
+			})
+		end
 	end
 
 	-- 4 and 5. The footer: the one save line and the continuation action, fixed at the

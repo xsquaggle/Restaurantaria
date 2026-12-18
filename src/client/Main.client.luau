@@ -1513,7 +1513,7 @@ local function refreshSummary(snap: any)
 	local cue = SummaryLines.presentation(ctx.presented, snap, Progression.curve, Motion.now())
 	-- Values from SummaryLines, layout from SummaryCard (V25-01..03); the XP bar uses the
 	-- server's own per-rank threshold (Astra r12 rule), never a number of the UI's own.
-	local model = SummaryLines.model(snap, Progression.curve)
+	local model = SummaryLines.model(snap, Progression.curve, SummaryLines.upNext)
 	-- A save result or a corrected amount for the card already on screen updates it in place,
 	-- so a count or fill in progress carries on; anything that changes the card's rows or
 	-- size rebuilds it (on final values, never replayed).

@@ -79,6 +79,9 @@ type Shift = {
 	-- The day this shift is (the save's completed shifts + 1 when it began). The summary names
 	-- it as the completed day and the HUD keeps it until the next shift starts (QA-013).
 	day: number,
+	-- Orders are dealt by the day (Recipes.dayOrder); not under the mixed-orders test setting,
+	-- which keeps the written list, and left out by older tests.
+	dealt: boolean?,
 	-- The save's first shift. Its first served order may earn the one-time tutorial bonus,
 	-- kept apart from tips.
 	tutorial: boolean,
@@ -186,6 +189,7 @@ function ShiftService.newShift(player: Player): Shift
 		tips = 0,
 		xp = 0,
 		day = (if profile then profile.data.shiftsCompleted else 0) + 1,
+		dealt = not Config.Dev.mixedOrders,
 		tutorial = isTutorial(player),
 		tutorialBonus = nil,
 		finished = false,
@@ -268,7 +272,7 @@ function ShiftService.tick(session: Session): boolean
 		if not look then
 			break
 		end
-		local order = Recipes.menuOrder(shift.menu, i)
+		local order = if shift.dealt then Recipes.dayOrder(shift.menu, shift.day, i) else Recipes.menuOrder(shift.menu, i)
 		table.insert(shift.customers, {
 			id = shift.nextId,
 			cast = look.pool,

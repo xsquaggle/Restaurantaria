@@ -72,6 +72,12 @@ local function run()
 	check("span of level 1", Progression.levelSpan(1), 60)
 	check("span of level 2", Progression.levelSpan(2), 100)
 	check("span of level 5", Progression.levelSpan(5), 100)
+	local at, topping = Progression.nextUnlock(1)
+	check("next unlock from level 1", tostring(at) .. tostring(topping), "2pepperoni")
+	at, topping = Progression.nextUnlock(5)
+	check("next unlock from level 5", tostring(at) .. tostring(topping), "6olive")
+	check("nothing after the last unlock", Progression.nextUnlock(6), nil)
+	check("every recipe opens by level 6", #Progression.recipesThrough(6) + #Recipes.Starting, #Recipes.List)
 
 	-- 2. A version 1 save migrates: coins, XP, shifts and recipes kept; reached levels unlock.
 	local p = newPlayer({ tips = 87, xp = 170, shiftsCompleted = 9, recentShiftIds = { "a" }, unlockedRecipes = { "cheese" }, tutorialBonusPaid = true, futureThing = { x = 1 } })

@@ -60,6 +60,11 @@ Progression.curve = table.freeze({
 Progression.Unlocks = {
 	[2] = { topping = "pepperoni", recipes = { "pepperoni" } },
 	[3] = { topping = "basil", recipes = { "margherita", "pepbasil" } },
+	-- Levels 4 to 6 (roadmap version 2, CONTENT.md section 2): Lawson's 2 Dec topping order, all
+	-- with delivered art.
+	[4] = { topping = "mushroom", recipes = { "mushpep" } },
+	[5] = { topping = "pepper", recipes = { "garden" } },
+	[6] = { topping = "olive", recipes = { "halfolive" } },
 } :: { [number]: { topping: string, recipes: { string } } }
 
 -- Every recipe a save at `level` has from levels (on top of Recipes.Starting).
@@ -74,6 +79,17 @@ function Progression.recipesThrough(level: number): { string }
 		end
 	end
 	return out
+end
+
+-- The next level above `level` that opens a topping, and that topping; nil past the last one.
+function Progression.nextUnlock(level: number): (number?, string?)
+	local at: number? = nil
+	for l in Progression.Unlocks do
+		if l > level and (at == nil or l < at) then
+			at = l
+		end
+	end
+	return at, if at then Progression.Unlocks[at].topping else nil
 end
 
 -- What a purchase or a perk does, per pizza served (coins), per guest (patience seconds) and per

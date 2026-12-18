@@ -43,10 +43,23 @@ Recipes.Doneness = {
 }
 Recipes.DonenessOrder = { "light", "regular", "well" }
 
--- Regions: "whole", "left", "right". Left/right are halves split by the vertical axis.
+-- Regions: "whole", "left", "right". Left/right are halves split by the vertical axis. In the
+-- order levels unlock them (Progression.Unlocks), so a menu's last recipe is its newest.
 Recipes.List = {
 	{ id = "cheese", name = "Cheese", toppings = {} },
 	{ id = "pepperoni", name = "Pepperoni", toppings = { { ingredient = "pepperoni", count = 8, region = "whole" } } },
+	{ id = "pepbasil", name = "Pepperoni Basil", toppings = {
+		{ ingredient = "pepperoni", count = 6, region = "whole" },
+		{ ingredient = "basil", count = 4, region = "whole" },
+	} },
+	-- Basil alone on sauce and cheese, given the moment basil unlocks (Lawson, 1 Dec). Five
+	-- leaves is a proposal.
+	{ id = "margherita", name = "Margherita", toppings = { { ingredient = "basil", count = 5, region = "whole" } } },
+	-- Opens with mushroom at level 4, where nothing else would (roadmap version 2, 16 Dec).
+	{ id = "mushpep", name = "Mushroom Pepperoni", toppings = {
+		{ ingredient = "mushroom", count = 5, region = "whole" },
+		{ ingredient = "pepperoni", count = 5, region = "whole" },
+	} },
 	{ id = "garden", name = "Garden", toppings = {
 		{ ingredient = "mushroom", count = 6, region = "whole" },
 		{ ingredient = "pepper", count = 6, region = "whole" },
@@ -55,13 +68,6 @@ Recipes.List = {
 		{ ingredient = "olive", count = 6, region = "left" },
 		{ ingredient = "pepperoni", count = 4, region = "right" },
 	} },
-	{ id = "pepbasil", name = "Pepperoni Basil", toppings = {
-		{ ingredient = "pepperoni", count = 6, region = "whole" },
-		{ ingredient = "basil", count = 4, region = "whole" },
-	} },
-	-- Basil alone on sauce and cheese, given the moment basil unlocks (Lawson, 1 Dec). Five
-	-- leaves is a proposal.
-	{ id = "margherita", name = "Margherita", toppings = { { ingredient = "basil", count = 5, region = "whole" } } },
 } :: { Recipe }
 
 Recipes.ById = {} :: { [string]: Recipe }
@@ -152,6 +158,59 @@ function Recipes.menuOrder(menu: { string }, i: number): { recipe: string, bake:
 	end
 	local def = Recipes.ShiftOrders[((i - 1) % #Recipes.ShiftOrders) + 1]
 	return { recipe = recipe, bake = def.bake, slices = def.slices }
+end
+
+-- 1..n in an order fixed by `seed` (Park-Miller steps, exact in a double), the same on every
+-- server and in the checks.
+local function shuffled(n: number, seed: number): { number }
+	local out = table.create(n)
+	for k = 1, n do
+		out[k] = k
+	end
+	local s = (seed * 7919 + 104729) % 2147483646 + 1
+	for k = n, 2, -1 do
+		s = s * 16807 % 2147483647
+		local j = s % k + 1
+		out[k], out[j] = out[j], out[k]
+	end
+	return out
+end
+
+-- The i-th order of day `day` once the menu has something to choose from (three recipes, level
+-- 3): the menu is dealt like a deck, so no recipe comes back before the others have been asked
+-- for, the newest one is always among the first three, and each three orders hold every bake and
+-- every slice count once. Days differ from each other and a day replayed is the same. Until then
+-- the early days keep the written list (menuOrder).
+Recipes.DEAL_FROM = 3
+local BAKES, SLICES = { "light", "regular", "well" }, { 4, 6, 8 }
+function Recipes.dayOrder(menu: { string }, day: number, i: number): { recipe: string, bake: string, slices: number }
+	local n = #menu
+	if n < Recipes.DEAL_FROM then
+		return Recipes.menuOrder(menu, i)
+	end
+	local last, deck = nil :: string?, {} :: { string }
+	for round = 0, (i - 1) // n do
+		last = deck[n]
+		deck = {}
+		for k, at in shuffled(n, day * 64 + round) do
+			deck[k] = menu[at]
+		end
+		if round == 0 then
+			local at = table.find(deck, menu[n]) :: number
+			if at > 3 then
+				local to = day % 3 + 1
+				deck[at], deck[to] = deck[to], deck[at]
+			end
+		elseif deck[1] == last then
+			deck[1], deck[2] = deck[2], deck[1]
+		end
+	end
+	local three, at = (i - 1) // 3, (i - 1) % 3 + 1
+	return {
+		recipe = deck[(i - 1) % n + 1],
+		bake = BAKES[shuffled(3, day * 64 + 32 + three)[at]],
+		slices = SLICES[shuffled(3, day * 64 + 48 + three)[at]],
+	}
 end
 
 Recipes.Cast = {
