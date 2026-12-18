@@ -72,3 +72,5 @@ One line each: what, why, how to reverse. Newest at the bottom. Calls made by Cl
 - 2026-12-18 From four recipes up, orders are dealt by the day: nothing repeats until all were asked for, each three orders hold every bake and slice count | every day asked for the same pizzas | Recipes.dayOrder
 - 2026-12-18 Ten day cards, the gentle first week, Fridays always Pizza Friday; weekends plain until Mr. Crumb is built | days played alike; needs no art | Config.Shift.dayCards = false (say PLAIN DAYS)
 - 2026-12-18 A card's coins are paid beside the order's own and named on the receipt; no card changes a grade | grades stay truthful | DayCards.pay
+- 2026-12-18 A day with a card starts when the player closes the card, at the latest after 20 s | reading it cost patience | Config.Shift.cardHold
+- 2026-12-18 A seventh arrival time (104 s), only for Pizza Friday's extra guest at full upgrades | the card would have promised a guest who never came | Config.Shift.arrivals
