@@ -13,6 +13,7 @@ local CheeseProofs = require(ReplicatedStorage.Shared.CheeseProofs)
 local MakeDough = require(ReplicatedStorage.Shared.MakeDough)
 local MakeSauce = require(ReplicatedStorage.Shared.MakeSauce)
 local PrepFood = require(ReplicatedStorage.Shared.PrepFood)
+local Progression = require(ReplicatedStorage.Shared.Progression)
 local Recipes = require(ReplicatedStorage.Shared.Recipes)
 local CustomerLooks = require(script.Parent.CustomerLooks)
 local SaveService = require(script.Parent.SaveService)
@@ -171,7 +172,7 @@ local function cleanMake(act: (string, any) -> (), pizza: any)
 	end
 end
 
-local TEST_MUTATORS = { playOut = true, stage = true, act = true, setBake = true, age = true, skipArrivals = true, resetPatience = true, cutAssist = true, correctSummary = true, proofCheese = true }
+local TEST_MUTATORS = { playOut = true, stage = true, act = true, setBake = true, age = true, skipArrivals = true, resetPatience = true, cutAssist = true, correctSummary = true, proofCheese = true, grant = true }
 local SERVER_TEST_SETTINGS = { mixedOrders = true, simulateLoadFailure = true, foodCap = true }
 
 if RunService:IsStudio() then
@@ -237,6 +238,34 @@ if RunService:IsStudio() then
 			session.shift.cutAssist = value == true
 			push(player)
 			return "ok cutAssist=" .. tostring(session.shift.cutAssist)
+		elseif command == "grant" then
+			-- value = { tips, xp, served, upgrades = { ids } } (any of them): sets this player's test
+			-- save to them and starts a new shift, so a capture or check can begin from a later
+			-- point in the game. Test and memory stores only (TestStore.guard).
+			local refusal = TestStore.restartRefusal(player)
+			if refusal or type(value) ~= "table" then
+				return refusal or "needs a table"
+			end
+			local outcome = SaveService.change(player, function(data)
+				for _, field in { "tips", "xp", "shiftsCompleted" } do
+					if type(value[field]) == "number" then
+						(data :: any)[field] = value[field]
+					end
+				end
+				if type(value.served) == "number" then
+					data.pizzeria.served = value.served
+				end
+				for _, id in value.upgrades or {} do
+					if Progression.UpgradeById[id] and not table.find(data.pizzeria.upgrades, id) then
+						table.insert(data.pizzeria.upgrades, id)
+					end
+				end
+				SaveService.grantLevelUnlocks(data)
+				return "changed"
+			end)
+			session.shift = ShiftService.newShift(player)
+			push(player)
+			return outcome.state
 		elseif command == "restartShift" then
 			-- Abandons the current shift (no reward, nothing saved) and starts a new one. A receipt
 			-- for a persistent store (production or the test DataStore) still saving or waiting

@@ -28,6 +28,9 @@ Config.Patience = {
 
 Config.Oven = {
 	slots = 2,
+	-- Ovens that work on a new save; the coin shop's repair (Progression secondOven) adds the other
+	-- (roadmap version 2: "the shop is broken everywhere", its "TWO OVENS" switch is 2 here).
+	startWorking = 1,
 	-- Target bake seconds per doneness.
 	targets = { light = 18, regular = 24, well = 30 },
 	perfectWindow = 2, -- within +/- this many seconds scores 100

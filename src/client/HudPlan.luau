@@ -153,7 +153,7 @@ end
 
 -- The oven words a pill can show, and the widest of them by the width guess: "Overdone" on a
 -- phone (not "Cooking"), "Cooking 12s" on a wide screen.
-HudPlan.OVEN_WORDS = { "Empty", "Cooking", "Ready", "Overdone", "Burnt" }
+HudPlan.OVEN_WORDS = { "Empty", "Cooking", "Ready", "Overdone", "Burnt", "Broken" }
 function HudPlan.ovenWordWidth(compact: boolean, size: number): number
 	local w = if compact then 0 else HudPlan.textWidth("Cooking 12s", size)
 	for _, word in HudPlan.OVEN_WORDS do

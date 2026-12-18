@@ -18,11 +18,20 @@ local function check(name: string, got: any, want: any)
 end
 
 local jar, bench, awning = Progression.UpgradeById.tipJar, Progression.UpgradeById.bench, Progression.UpgradeById.awning
-check("order: jar, bench, awning", Progression.Upgrades[1].id .. Progression.Upgrades[2].id .. Progression.Upgrades[3].id, "tipJarbenchawning")
+local secondOven, portionCups = Progression.UpgradeById.secondOven, Progression.UpgradeById.portionCups
+local order = {}
+for i, u in Progression.Upgrades do
+	order[i] = u.id
+	check("order: by price, " .. u.id, i == 1 or u.price >= Progression.Upgrades[i - 1].price, true)
+end
+check("order", table.concat(order, " "), "tipJar bench secondOven awning portionCups")
+check("pages of three", ShopLines.pages(), 2)
 check("names", jar.name .. "|" .. bench.name .. "|" .. awning.name, "Tip jar|Waiting bench|Striped awning")
 check("benefit: jar", Progression.benefit(jar.effect), "+1 coin per pizza")
 check("benefit: bench", Progression.benefit(bench.effect), "+10 seconds of patience")
 check("benefit: awning", Progression.benefit(awning.effect), "+1 guest per shift")
+check("benefit: second oven", Progression.benefit(secondOven.effect), "Bake two pizzas at once")
+check("benefit: portion cups", Progression.benefit(portionCups.effect), "Trays show what's left")
 check("benefit: bigger tips matches the jar wording", Progression.benefit(Progression.PerkById.biggerTips.effect), "+1 coin per pizza")
 check("benefit: plural", Progression.benefit({ coins = 2 }), "+2 coins per pizza")
 
@@ -31,6 +40,8 @@ local e = Progression.effects({ upgrades = { "tipJar", "bench", "awning" }, perk
 check("applied: jar coins", e.jarCoins, jar.effect.coins)
 check("applied: bench seconds", e.patience, bench.effect.patience)
 check("applied: awning guests", e.guests, awning.effect.guests)
+check("applied: no oven repaired", e.ovens, 0)
+check("applied: second oven", Progression.effects({ upgrades = { "secondOven" }, perks = {} }).ovens, 1)
 
 local none: Progression.Business = { upgrades = {}, perks = {} }
 -- Exact-price boundary.
@@ -60,12 +71,25 @@ check("locked: cannot buy", v.canBuy, false)
 v = ShopLines.cardView({ upgrades = { "tipJar" }, perks = {} }, 10, locked)
 check("requirement met: wallet decides", v.status, "Need 50 more")
 check("no requirement between the three live items", jar.requires == nil and bench.requires == nil and awning.requires == nil, true)
+-- An item that opens at a later level says so before the wallet is looked at; owned still wins.
+v = ShopLines.cardView(none, 500, secondOven, 1)
+check("level 1: second oven state", v.state, "level")
+check("level 1: second oven words", v.status, "Opens at level 2")
+check("level 1: cannot buy", v.canBuy, false)
+v = ShopLines.cardView(none, secondOven.price, secondOven, 2)
+check("level 2: second oven can be bought", v.canBuy, true)
+v = ShopLines.cardView(none, secondOven.price - 5, secondOven, 2)
+check("level 2: wallet decides", v.status, "Need 5 more")
+v = ShopLines.cardView({ upgrades = { "secondOven" }, perks = {} }, 0, secondOven, 1)
+check("owned below its level", v.state, "owned")
 
 -- From a snapshot: the save's coins, the owned upgrades.
-local coins, b = ShopLines.fromSnapshot({ profile = { tips = 31 }, progress = { upgrades = { tipJar = true, bench = false, awning = false } } })
+local coins, b, level = ShopLines.fromSnapshot({ profile = { tips = 31 }, progress = { level = 4, upgrades = { tipJar = true, bench = false, awning = false } } })
+check("snapshot: level", level, 4)
 check("snapshot: coins", coins, 31)
 check("snapshot: owned", table.concat(b.upgrades, ","), "tipJar")
-coins, b = ShopLines.fromSnapshot({})
+coins, b, level = ShopLines.fromSnapshot({})
+check("empty snapshot: level 1", level, 1)
 check("empty snapshot: 0 coins", coins, 0)
 check("empty snapshot: nothing owned", #b.upgrades, 0)
 

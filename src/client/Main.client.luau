@@ -14,6 +14,7 @@ local Shared = ReplicatedStorage.Shared
 local Art = require(Shared.Art)
 local Assets = require(Shared.Assets)
 local Config = require(Shared.Config)
+local Goals = require(Shared.Goals)
 local MakeCheese = require(Shared.MakeCheese)
 local Progression = require(Shared.Progression)
 local Scoring = require(Shared.Scoring)
@@ -35,6 +36,7 @@ local StationLayout = require(script.Parent.StationLayout)
 local SummaryCard = require(script.Parent.SummaryCard)
 local SummaryLines = require(script.Parent.SummaryLines)
 local ChefPill = require(script.Parent.ChefPill)
+local PaperCard = require(script.Parent.PaperCard)
 local HudPlan = require(script.Parent.HudPlan)
 local TabFx = require(script.Parent.TabFx)
 local Theme = require(script.Parent.Theme)
@@ -217,6 +219,17 @@ local ctx: any = {
 	levelCard = nil :: any,
 	-- The coin shop on screen (Shop), if any.
 	shop = nil :: any,
+	-- The card over everything (PaperCard) and what it is: "note" (Pete's, on a save's first day)
+	-- or "goals". A rebuilt layout shows the same one again.
+	paper = nil :: any,
+	paperKind = nil :: string?,
+	noteSeen = false,
+	-- Stars earned when last looked at; more of them opens the goals card once the day's own
+	-- cards are done.
+	starsSeen = nil :: number?,
+	-- The second oven was bought in this visit and not switched on yet (the last step is the
+	-- player's: roadmap version 2, "you finish each fix yourself").
+	freshOven = false,
 }
 
 function ctx.send(action: string, args: any, done: any)
@@ -259,9 +272,14 @@ function ctx.customer(snap: any, id: number): any
 	return nil
 end
 
+-- Ovens that work this shift (the second starts broken); the rest show as broken.
+function ctx.workingOvens(snap: any): number
+	return snap.ovenSlots or Config.Oven.slots
+end
+
 function ctx.freeOvenSlot(snap: any): boolean
-	for _, v in snap.ovens do
-		if v == false then
+	for i = 1, ctx.workingOvens(snap) do
+		if snap.ovens[i] == false then
 			return true
 		end
 	end
@@ -369,6 +387,9 @@ ctx.openShop = function()
 	local k = ui.cardScale
 	ctx.shop = Shop.open(ui.summary, ui.root.AbsoluteSize, ctx.compact, snap, function(id: string, done: (boolean) -> ())
 		ctx.send("buyUpgrade", { id = id }, function(ok: boolean)
+			if ok and id == "secondOven" then
+				ctx.freshOven = true
+			end
 			done(ok)
 		end)
 	end, function()
@@ -380,6 +401,38 @@ ctx.openShop = function()
 		Ui.new("UIScale", { Scale = 1 / k, Parent = root })
 		root.Size = UDim2.new(root.Size.X.Scale * k, root.Size.X.Offset, root.Size.Y.Scale * k, root.Size.Y.Offset)
 	end
+end
+
+-- The card over everything. Built in a layer of its own that draws larger on a tall screen, as
+-- the summary's does.
+local function showPaper(kind: string, fresh: boolean?)
+	local snap = ctx.snapshot
+	if not ui or not snap then
+		return
+	end
+	if ctx.paper then
+		ctx.paper.root.Parent:Destroy()
+	end
+	local k = ui.cardScale
+	local layer = Ui.new("Frame", { Name = "PaperLayer", BackgroundTransparency = 1, Size = UDim2.fromScale(1 / k, 1 / k), ZIndex = 60, Parent = ui.root }, { Ui.new("UIScale", { Scale = k }) })
+	ctx.paperKind = kind
+	ctx.paper = PaperCard.show(layer, ui.cardArea, ctx.compact, if kind == "note" then PaperCard.NOTE else PaperCard.goals(snap, fresh), function()
+		layer:Destroy()
+		ctx.paper, ctx.paperKind = nil, nil
+		if kind == "note" then
+			ctx.noteSeen = true
+		end
+		ctx.refresh()
+	end)
+	ctx.refresh()
+end
+
+-- The chef pill opens the goals, whenever nothing else is asking for an answer.
+function ctx.openGoals()
+	if ctx.paper or ctx.levelCard or ctx.shop then
+		return
+	end
+	showPaper("goals")
 end
 local backdropFill = backdrop:FindFirstChild("Fill") :: Frame
 
@@ -617,6 +670,21 @@ local function buildLayout()
 	-- A real save failure, in plain words, in the same pill with the alert badge (QA-012).
 	-- The chef profile (HUD-01): the player's headshot, level and XP bar, after the wallet.
 	local chef = ChefPill.new(left, pillH, compact, 3)
+	-- Tapping it opens the goals card: the whole row's height, so the target is 48 px or more.
+	local goalsHit = Ui.new("TextButton", {
+		Name = "Goals",
+		Text = "",
+		AutoButtonColor = false,
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, 0, 0, hudH),
+		ZIndex = 6,
+		Parent = chef.frame,
+	})
+	goalsHit.Activated:Connect(function()
+		ctx.openGoals()
+	end)
 	local banner = pill("SaveBanner", 4)
 	banner.Visible = false
 	local alert = pillIconImage(banner, "ui_badge_alert")
@@ -1115,6 +1183,11 @@ local function buildLayout()
 		summaryShift = nil,
 	}
 	ctx.switchTo(ctx.station, true)
+	-- The card that was up before the rebuild comes back (its old layer went with the old root).
+	ctx.paper = nil
+	if ctx.paperKind then
+		showPaper(ctx.paperKind)
+	end
 end
 
 ------------------------------------------------------------------------------------------
@@ -1404,7 +1477,7 @@ local function refreshSummary(snap: any)
 	-- (Astra Reply 23); closing it refreshes, which lands here again.
 	local waiting = snap.finished == true and (ctx.serving > 0 or (ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil))
 	summary.Visible = snap.finished == true and not waiting
-	ui.hudScrim.Visible = snap.finished == true and not waiting
+	ui.hudScrim.Visible = (snap.finished == true and not waiting) or ctx.paper ~= nil
 	if waiting then
 		return
 	end
@@ -1526,6 +1599,41 @@ local function refreshLevelUp(snap: any)
 				done(ok)
 			end)
 		end)
+	end
+end
+
+-- Pete's note before a save's first order, and the goals card when a star has been earned (after
+-- the day's own cards: the reward, the level-up choice and the shop).
+local function refreshPaper(snap: any)
+	local progress = Goals.progress(Goals.fromSnapshot(snap))
+	if ctx.paper then
+		return
+	end
+	local profile = snap.profile
+	if profile and (profile.shiftsCompleted or 0) == 0 and not snap.finished and not ctx.noteSeen then
+		for _, customer in snap.customers do
+			if customer.status ~= "waiting" then
+				ctx.noteSeen = true
+				return
+			end
+		end
+		showPaper("note")
+		return
+	end
+	if ctx.starsSeen == nil then
+		ctx.starsSeen = progress.stars
+	elseif progress.stars > ctx.starsSeen then
+		local busy = not snap.finished
+			or not ui.summary.Visible
+			or not SummaryLines.settled(snap)
+			or ctx.levelCard ~= nil
+			or (snap.progress and snap.progress.perkChoice) ~= nil
+			or (ctx.shop and ctx.shop.root.Parent) ~= nil
+			or (ctx.summaryShow and SummaryCard.playing(ctx.summaryShow))
+		if not busy then
+			ctx.starsSeen = progress.stars
+			showPaper("goals", true)
+		end
 	end
 end
 
@@ -2015,6 +2123,7 @@ function ctx.refresh()
 	refreshViewReceipt(snap)
 	refreshSummary(snap)
 	refreshLevelUp(snap)
+	refreshPaper(snap)
 	-- The shop follows the save: wallet, owned and what can be bought. It goes with the
 	-- summary it was opened from (a rebuilt layout or the next shift).
 	if ctx.shop then
@@ -2097,7 +2206,7 @@ RunService.RenderStepped:Connect(function()
 			slot:set(status.progress, status.state, tostring(i), if ctx.compact then status.word else status.text)
 			alert = alert or status.alert
 		else
-			slot:set(0, "idle", tostring(i), "Empty")
+			slot:set(0, "idle", tostring(i), if i > ctx.workingOvens(snap) then "Broken" else "Empty")
 		end
 	end
 	-- Bake's count is teal while pizzas just bake, red once one needs taking out.
@@ -2128,9 +2237,10 @@ RunService.RenderStepped:Connect(function()
 	-- Anything shown again (the strip, the summary, a station) gets back art freed while hidden.
 	Art.restore(Players.LocalPlayer.PlayerGui)
 	ui.stations.Order.tick(now)
-	-- The level-up card waits for the summary's reward motion to end.
+	-- The level-up card waits for the summary's reward motion to end, and a new star for both.
 	if snap.finished then
 		refreshLevelUp(snap)
+		refreshPaper(snap)
 	end
 end)
 

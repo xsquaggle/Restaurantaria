@@ -133,7 +133,7 @@ function Topping.new(ctx: any, container: Frame)
 	local overlay = Ui.new("Frame", { Name = "Hand", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 20, Parent = frame })
 
 	local chosen = Recipes.IngredientOrder[1]
-	local trays: { [string]: { button: ImageButton, scale: UIScale, home: UDim2, rim: Frame } } = {}
+	local trays: { [string]: { button: ImageButton, scale: UIScale, home: UDim2, rim: Frame, left: ImageLabel } } = {}
 	for i, id in Recipes.IngredientOrder do
 		local home = homes[i]
 		local button = Ui.new("ImageButton", {
@@ -163,7 +163,33 @@ function Topping.new(ctx: any, container: Frame)
 			Ui.corner(math.floor(trayH * 0.12)),
 			Ui.new("UIStroke", { Color = Color3.fromHex("#F2B84B"), Thickness = if ctx.compact then 3 else 4 }),
 		})
-		trays[id] = { button = button, scale = Ui.new("UIScale", { Scale = 1, Parent = button }), home = home, rim = rim }
+		-- Portion cups (the coin shop): how many of this the ticket still needs, on the tray. The
+		-- count badge the tabs use, and the check once there are enough.
+		local badgeSize = if ctx.compact then 24 else math.clamp(math.round(trayH * 0.24), 28, 44)
+		local left = Ui.new("ImageLabel", {
+			Name = "Left",
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0, badgeSize * 0.6, 1, -badgeSize * 0.6),
+			Size = UDim2.fromOffset(badgeSize, badgeSize),
+			Visible = false,
+			ZIndex = 7,
+			Parent = button,
+		})
+		Ui.text({
+			Name = "Count",
+			Text = "",
+			FontFace = Theme.Font.display,
+			TextColor3 = C.white,
+			TextSize = math.max(16, math.floor(badgeSize * 0.6)),
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextWrapped = false,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 8,
+			Parent = left,
+		})
+		trays[id] = { button = button, scale = Ui.new("UIScale", { Scale = 1, Parent = button }), home = home, rim = rim, left = left }
 	end
 	-- Trays shown: only the ingredients this shift's recipes use (none on a cheese-only start).
 	-- The others keep their place in the row, hidden, until a recipe that needs them unlocks.
@@ -552,6 +578,27 @@ function Topping.new(ctx: any, container: Frame)
 			end
 		end
 		updatePick()
+		local cups = ((snap.progress or {}).upgrades or {}).portionCups == true
+		local customer = if current and cups then ctx.customer(snap, current.ticketId) else nil
+		local pieces = if customer then ctx.withOptimistic(current).toppings else {}
+		for id, t in trays do
+			local need = nil
+			for _, req in (if customer then Recipes.ById[customer.order.recipe].toppings else {}) do
+				if req.ingredient == id then
+					need = (need or 0) + req.count
+				end
+			end
+			if need then
+				for _, piece in pieces do
+					if piece.ingredient == id then
+						need -= 1
+					end
+				end
+				Art.apply(t.left, if need > 0 then "ui_badge_info" else "ui_step_node_done")
+				;(t.left:FindFirstChild("Count") :: TextLabel).Text = if need > 0 then tostring(need) else ""
+			end
+			t.left.Visible = need ~= nil
+		end
 		if not sending and current and view.frame.Rotation ~= 0 then
 			-- The send was refused: bring the pizza back.
 			TweenService:Create(view.frame, ARRIVE, { Position = UDim2.fromOffset(cx, cy), Rotation = 0 }):Play()
@@ -563,7 +610,7 @@ function Topping.new(ctx: any, container: Frame)
 	-- Why Send to oven is unavailable, on the hint strip.
 	function station.status(snap: any): any
 		if current and not ctx.freeOvenSlot(snap) then
-			return { text = "Ovens full: take a pizza out on Bake" }
+			return { text = if ctx.workingOvens(snap) > 1 then "Ovens full: take a pizza out on Bake" else "Oven full: take the pizza out on Bake" }
 		end
 		return nil
 	end

@@ -10,10 +10,12 @@ local ShopLines = {}
 -- What a card shows for a wallet of `coins`: its state, the footer words and whether its
 -- control can buy. Pure, for the checks.
 export type CardView = { state: string, need: number, status: string?, price: string, canBuy: boolean }
-function ShopLines.cardView(b: Progression.Business?, coins: number, upgrade: Progression.Upgrade): CardView
-	local state, need = Progression.shopState(b, coins, upgrade)
+function ShopLines.cardView(b: Progression.Business?, coins: number, upgrade: Progression.Upgrade, level: number?): CardView
+	local state, need = Progression.shopState(b, coins, upgrade, level)
 	local status: string? = nil
-	if state == "short" then
+	if state == "level" then
+		status = string.format("Opens at level %d", need)
+	elseif state == "short" then
 		status = string.format("Need %d more", need)
 	elseif state == "locked" then
 		local req = Progression.UpgradeById[upgrade.requires :: string]
@@ -22,8 +24,15 @@ function ShopLines.cardView(b: Progression.Business?, coins: number, upgrade: Pr
 	return { state = state, need = need, status = status, price = tostring(upgrade.price), canBuy = state == "buy" }
 end
 
--- The live progress the shop reads from a snapshot: the save's coins and the upgrades owned.
-function ShopLines.fromSnapshot(snap: any): (number, Progression.Business)
+-- Cards to a page, and how many pages the list takes.
+ShopLines.PER_PAGE = 3
+function ShopLines.pages(): number
+	return math.max(1, math.ceil(#Progression.Upgrades / ShopLines.PER_PAGE))
+end
+
+-- The live progress the shop reads from a snapshot: the save's coins, the upgrades owned and the
+-- player's level.
+function ShopLines.fromSnapshot(snap: any): (number, Progression.Business, number)
 	local coins = (snap.profile or {}).tips or 0
 	local owned = (snap.progress or {}).upgrades or {}
 	local b: Progression.Business = { upgrades = {}, perks = {} }
@@ -32,7 +41,7 @@ function ShopLines.fromSnapshot(snap: any): (number, Progression.Business)
 			table.insert(b.upgrades, u.id)
 		end
 	end
-	return coins, b
+	return coins, b, (snap.progress or {}).level or 1
 end
 
 return ShopLines

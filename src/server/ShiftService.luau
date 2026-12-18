@@ -71,6 +71,9 @@ type Shift = {
 	customers: { Customer },
 	pizzas: { [number]: Pizza },
 	ovens: { [number]: number | false },
+	-- How many of them work this shift (the second starts broken: Progression secondOven), fixed
+	-- when it starts. Left out (older tests): all of them.
+	ovenSlots: number?,
 	tips: number,
 	xp: number,
 	-- The day this shift is (the save's completed shifts + 1 when it began). The summary names
@@ -179,6 +182,7 @@ function ShiftService.newShift(player: Player): Shift
 		customers = {},
 		pizzas = {},
 		ovens = { false, false },
+		ovenSlots = math.clamp(Config.Oven.startWorking + effects.ovens, 1, Config.Oven.slots),
 		tips = 0,
 		xp = 0,
 		day = (if profile then profile.data.shiftsCompleted else 0) + 1,
@@ -580,7 +584,8 @@ function Actions.sendToOven(shift: Shift, args: any): (boolean, string?)
 	if not pizza then
 		return false, err
 	end
-	for slot = 1, Config.Oven.slots do
+	local working = shift.ovenSlots or Config.Oven.slots
+	for slot = 1, working do
 		if shift.ovens[slot] == false then
 			shift.ovens[slot] = pizza.id
 			pizza.stage = "oven"
@@ -589,7 +594,7 @@ function Actions.sendToOven(shift: Shift, args: any): (boolean, string?)
 			return true, nil
 		end
 	end
-	return false, "both oven slots are full"
+	return false, if working < Config.Oven.slots then "the oven is full" else "both oven slots are full"
 end
 
 function Actions.takeOut(shift: Shift, args: any): (boolean, string?)
@@ -670,7 +675,8 @@ local function finishIfDone(session: Session)
 		end
 	end
 	shift.finished = true
-	shift.receipt = table.freeze({ shiftId = shift.id, tips = shift.tips, xp = shift.xp, tutorialBonus = shift.tutorialBonus, store = shift.store, completedShiftDay = shift.day })
+	-- Every customer is served here, and each had one pizza.
+	shift.receipt = table.freeze({ shiftId = shift.id, tips = shift.tips, xp = shift.xp, tutorialBonus = shift.tutorialBonus, store = shift.store, completedShiftDay = shift.day, served = #shift.customers })
 	settle(session, shift)
 end
 -- For tests.
@@ -889,9 +895,11 @@ function Actions.buyUpgrade(shift: Shift, args: any, session: Session): (boolean
 		return false, "unknown upgrade"
 	end
 	return saveChange(session, function(data)
-		local state = Progression.shopState(data.pizzeria, data.tips, upgrade)
+		local state = Progression.shopState(data.pizzeria, data.tips, upgrade, Progression.levelAt(data.xp))
 		if state == "owned" then
 			return "unchanged"
+		elseif state == "level" then
+			return "opens at a later level"
 		elseif state == "locked" then
 			return "needs another upgrade first"
 		elseif state == "short" then
@@ -1040,6 +1048,7 @@ function ShiftService.progress(data: SaveService.Data, session: Session?): any
 		levelStart = Progression.levelStart(level),
 		nextLevelAt = Progression.levelStart(level + 1),
 		upgrades = owned,
+		served = b.served or 0,
 		perks = perks,
 		perkChoice = if pending then { level = pending, offer = Progression.perkOffer(b) } else nil,
 		writing = session ~= nil and session.writing == true,
@@ -1079,6 +1088,7 @@ function ShiftService.snapshot(player: Player, seen: number?): any
 		customers = shift.customers,
 		pizzas = pizzas,
 		ovens = shift.ovens,
+		ovenSlots = shift.ovenSlots or Config.Oven.slots,
 		tips = shift.tips,
 		-- Shown on its own line; never part of tips.
 		tutorialBonus = shift.tutorialBonus or 0,

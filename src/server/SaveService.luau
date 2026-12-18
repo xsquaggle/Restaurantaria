@@ -22,13 +22,14 @@ local RETRIES = 3
 -- `version`, keeps every field it does not know (top level, inside `businesses` and inside the
 -- pizzeria) so a newer server's additions survive an older server's write, checks every number
 -- (not a number, NaN, infinite or negative counts as 0; fractions round down), and holds the
--- pizzeria's own progress under businesses.pizzeria (upgrades bought, perks chosen). Coins
+-- pizzeria's own progress under businesses.pizzeria (upgrades bought, perks chosen and, since
+-- 18 Dec 2026, pizzas served). Coins
 -- (`tips`) and `xp` stay at the top level, where version 1 kept them, so nothing moves; they
 -- belong to the pizzeria while it is the only business. A save written by a newer version
 -- than this server knows is played without saving (status "newer"), never written over.
 local VERSION = 2
 local KNOWN_FIELDS = { version = true, tips = true, xp = true, shiftsCompleted = true, recentShiftIds = true, unlockedRecipes = true, tutorialBonusPaid = true, tutorialBonusReceipt = true, businesses = true }
-local KNOWN_BUSINESS_FIELDS = { upgrades = true, perks = true }
+local KNOWN_BUSINESS_FIELDS = { upgrades = true, perks = true, served = true }
 
 -- tutorialBonusReceipt records which shift the one-time bonus was paid to and how much, so a
 -- retry after a lost reply reports the same payment instead of guessing.
@@ -56,7 +57,7 @@ export type Data = {
 export type Profile = { status: string, data: Data, message: string?, store: any?, recovered: Data? }
 -- One finished shift's rewards, fixed when it ends and committed unchanged on every attempt.
 -- store: the store of the profile the shift began on.
-export type Receipt = { shiftId: string, tips: number, xp: number, tutorialBonus: number?, store: any?, completedShiftDay: number? }
+export type Receipt = { shiftId: string, tips: number, xp: number, tutorialBonus: number?, store: any?, completedShiftDay: number?, served: number? }
 -- bonusPaid is what the save paid this shift as its tutorial bonus; nil when unknown (retry).
 export type Outcome = { state: string, bonusPaid: number?, message: string? }
 
@@ -102,7 +103,7 @@ local function defaultData(): Data
 		recentShiftIds = {},
 		unlockedRecipes = table.clone(Recipes.Starting),
 		tutorialBonusPaid = false,
-		pizzeria = { upgrades = {}, perks = {} },
+		pizzeria = { upgrades = {}, perks = {}, served = 0 },
 		unknown = {},
 		otherBusinesses = {},
 		pizzeriaUnknown = {},
@@ -149,6 +150,13 @@ local function readBusiness(raw: any, data: Data)
 			end
 		end
 	end
+	data.pizzeria.served = if type(raw.served) == "number" then count(raw.served) else nil
+end
+
+-- Pizzas served before the save counted them: the tutorial's one and three for each shift after
+-- it, the fewest those shifts can have had.
+local function servedBefore(shiftsCompleted: number): number
+	return if shiftsCompleted <= 0 then 0 else Config.Shift.tutorialCustomers + (shiftsCompleted - 1) * Config.Shift.customerCount
 end
 
 -- Levels reached give their recipes (Progression.Unlocks), whatever the save listed: a version
@@ -185,6 +193,10 @@ local function sanitize(raw: any): Data
 		data.tips = count(raw.tips)
 		data.xp = count(raw.xp)
 		data.shiftsCompleted = count(raw.shiftsCompleted)
+		local written = type(raw.businesses) == "table" and type(raw.businesses.pizzeria) == "table" and type(raw.businesses.pizzeria.served) == "number"
+		if not written then
+			data.pizzeria.served = servedBefore(data.shiftsCompleted)
+		end
 		-- Saves from before the flag existed count as used once they are past the tutorial.
 		data.tutorialBonusPaid = if type(raw.tutorialBonusPaid) == "boolean" then raw.tutorialBonusPaid else data.shiftsCompleted > 0
 		local receipt = raw.tutorialBonusReceipt
@@ -228,6 +240,7 @@ local function encode(data: Data): any
 		table.insert(perks, { level = p.level, id = p.id })
 	end
 	pizzeria.perks = perks
+	pizzeria.served = data.pizzeria.served or 0
 	local businesses: { [any]: any } = {}
 	for k, v in data.otherBusinesses do
 		businesses[k] = v
@@ -389,6 +402,7 @@ local function apply(data: Data, receipt: Receipt): number
 	-- A level reached gives its recipes in the same write (Progression.Unlocks).
 	grantLevelUnlocks(data)
 	data.shiftsCompleted += 1
+	data.pizzeria.served = (data.pizzeria.served or 0) + (receipt.served or 0)
 	table.insert(data.recentShiftIds, receipt.shiftId)
 	while #data.recentShiftIds > RECENT_SHIFT_LIMIT do
 		table.remove(data.recentShiftIds, 1)

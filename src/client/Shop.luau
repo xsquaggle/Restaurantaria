@@ -6,12 +6,15 @@
 -- and a footer whose state is, in her order of precedence, Owned (check), locked (lock and the
 -- named requirement), short ("Need N more" over a neutral price) or Buy (coral, coin, price).
 -- The server decides every purchase (ShiftService buyUpgrade); this screen only shows the
--- snapshot. Back returns to the same summary; it never starts the next day.
+-- snapshot. Back returns to the same summary; it never starts the next day. Since the list
+-- outgrew one row (18 Dec 2026) the cards come three to a page, with an arrow at each side of the
+-- title and the page number in it; a card that opens at a later level says which.
 --
 -- Supplied art: ui_panel_summary, ui_scrim, ui_hud_pill, icon_coin, ui_button_primary_* (Buy),
 -- ui_button_secondary_* (Back and the unavailable price), icon_save_check_mark (Owned).
 -- Declared stand-ins: the three card pictures (shop_tip_jar, shop_waiting_bench,
--- shop_striped_awning) are crops of Lawson's prop sheets until thumbnails rendered from the
+-- shop_striped_awning) are crops of Lawson's prop sheets, and the second oven's and the portion
+-- cups' are the delivered oven and tray art, until thumbnails rendered from the
 -- finished models replace them (ART-REQUESTS-PENDING AR-46); until they are uploaded the well
 -- shows its cream fill only. The lock is a live glyph. Functional pass: a 220 ms fade in and
 -- out, no other motion and no sound (the polish pass adds the wallet count and the Owned pop).
@@ -107,17 +110,53 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	back.frame.Parent = panel
 	back:setLabel("< Back")
 
-	Ui.text({
+	-- The title stands midway between Back and the wallet, which are not the same width.
+	local backW, walletW = if compact then 93 else 180, if compact then 132 else 260
+	local pages, page = ShopLines.pages(), 1
+	local midX = (pad + backW + (w - pad - walletW)) / 2
+	local titleW = if compact then 116 else 270
+	local title = Ui.text({
 		Name = "Title",
 		Text = "Coin shop",
 		FontFace = Theme.Font.display,
-		TextSize = if compact then 26 else 52,
+		TextSize = if compact then 24 else 48,
+		TextScaled = true,
+		TextWrapped = false,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, pad),
-		Size = UDim2.new(0.5, 0, 0, headH),
+		Position = UDim2.fromOffset(midX, pad),
+		Size = UDim2.fromOffset(titleW, if pages > 1 then math.floor(headH * 0.62) else headH),
 		Parent = panel,
 	})
+	Ui.new("UITextSizeConstraint", { MinTextSize = 18, MaxTextSize = if compact then 24 else 48, Parent = title })
+	local pageText = Ui.text({
+		Name = "Page",
+		Text = "",
+		FontFace = Theme.Font.bodySemi,
+		TextSize = if compact then 14 else 22,
+		TextColor3 = C.ink,
+		TextWrapped = false,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromOffset(midX, pad + math.floor(headH * 0.62)),
+		Size = UDim2.fromOffset(titleW, math.ceil(headH * 0.36)),
+		Visible = pages > 1,
+		Parent = panel,
+	})
+	local showPage: (number) -> ()
+	local arrows = {}
+	for _, step in { -1, 1 } do
+		local arrow = Widgets.button(if step < 0 then "<" else ">", function()
+			showPage(page + step)
+		end, "secondary")
+		arrow.frame.Name = if step < 0 then "PrevPage" else "NextPage"
+		arrow.frame.AnchorPoint = Vector2.new(0.5, 0)
+		arrow.frame.Position = UDim2.fromOffset(midX + step * (titleW / 2 + headH / 2 + (if compact then 2 else 10)), pad)
+		arrow.frame.Size = UDim2.fromOffset(headH, headH)
+		arrow.frame.Visible = pages > 1
+		arrow.frame.Parent = panel
+		arrows[step] = arrow
+	end
 
 	local pillMeta = Assets.Meta.hudPill
 	local wallet = Ui.new("ImageLabel", {
@@ -153,7 +192,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	local footerH = if compact then 48 else 72
 	local statusH = if compact then 18 else 32
 
-	type Card = { buy: Widgets.Button, price: Widgets.Button, status: TextLabel, owned: Frame, well: ImageLabel, picture: ImageLabel, pending: boolean }
+	type Card = { frame: Frame, buy: Widgets.Button, price: Widgets.Button, status: TextLabel, owned: Frame, well: ImageLabel, picture: ImageLabel, pending: boolean }
 	local cards: { [string]: Card } = {}
 
 	-- Coin and price inside a button's body, beside an optional word ("Buy").
@@ -181,7 +220,8 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 			Name = upgrade.id,
 			BackgroundColor3 = C.paper,
 			BorderSizePixel = 0,
-			Position = UDim2.fromOffset(pad + (i - 1) * (cardW + gap), rowTop),
+			Position = UDim2.fromOffset(pad + ((i - 1) % ShopLines.PER_PAGE) * (cardW + gap), rowTop),
+			Visible = i <= ShopLines.PER_PAGE,
 			Size = UDim2.fromOffset(cardW, rowH),
 			Parent = panel,
 		}, { Ui.corner(if compact then 10 else 18), Ui.stroke(C.dough, 2) })
@@ -256,28 +296,39 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		local check = Ui.new("ImageLabel", { Name = "Check", LayoutOrder = 1, BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, ImageColor3 = OWNED, Size = UDim2.fromOffset(footerH * 0.6, footerH * 0.6), Parent = owned })
 		Art.apply(check, "icon_save_check_mark")
 		Ui.text({ Name = "Word", LayoutOrder = 2, Text = "Owned", FontFace = Theme.Font.display, TextSize = textMain, TextColor3 = OWNED, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), TextWrapped = false, Parent = owned })
-		entry = { buy = buy, price = price, status = status, owned = owned, well = well, picture = picture, pending = false }
+		entry = { frame = card, buy = buy, price = price, status = status, owned = owned, well = well, picture = picture, pending = false }
 		cards[upgrade.id] = entry
 	end
+
+	function showPage(n: number)
+		page = math.clamp(n, 1, pages)
+		for i, upgrade in Progression.Upgrades do
+			cards[upgrade.id].frame.Visible = math.ceil(i / ShopLines.PER_PAGE) == page
+		end
+		pageText.Text = string.format("%d of %d", page, pages)
+		arrows[-1]:setEnabled(page > 1)
+		arrows[1]:setEnabled(page < pages)
+	end
+	showPage(1)
 
 	local view: View
 	view = {
 		root = root,
 		refresh = function(_v: View, s: any)
-			local coins, b = ShopLines.fromSnapshot(s)
+			local coins, b, level = ShopLines.fromSnapshot(s)
 			walletValue.Text = tostring(coins)
 			for _, upgrade in Progression.Upgrades do
 				local entry = cards[upgrade.id]
-				local cv = ShopLines.cardView(b, coins, upgrade)
+				local cv = ShopLines.cardView(b, coins, upgrade, level)
 				entry.buy.frame.Visible = cv.state == "buy"
 				if not entry.pending then
 					entry.buy:setEnabled(cv.canBuy and not ((s.progress or {}).writing == true))
 				end
-				entry.price.frame.Visible = cv.state == "short" or cv.state == "locked"
+				entry.price.frame.Visible = cv.state == "short" or cv.state == "locked" or cv.state == "level"
 				entry.owned.Visible = cv.state == "owned"
 				entry.status.Text = if cv.state == "locked" then "Locked: " .. (cv.status or "") else (cv.status or "")
 				-- Locked items are modestly subdued; everything else stays full colour.
-				entry.picture.ImageTransparency = if cv.state == "locked" then 0.45 else 0
+				entry.picture.ImageTransparency = if cv.state == "locked" or cv.state == "level" then 0.45 else 0
 			end
 		end,
 		close = function(v: View)

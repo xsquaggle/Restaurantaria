@@ -3,6 +3,11 @@
 -- unit; the pizza sits on its rack (scaled flat for the oven's perspective), the gauge
 -- needle sweeps from cold through the target zone toward burnt, and Take out sits on the
 -- oven's lower panel. Numbers and the gauge reading are live text on the oven's blank plates.
+-- The second oven starts broken (Config.Oven.startWorking) until the coin shop's repair: cold,
+-- greyed and shut, saying so on its plate and its button. DECLARED STAND-IN until Astra's
+-- OVEN_BROKEN_02 arrives: the same oven art, tinted, with its window dark. The last step of the
+-- repair is the player's: in the visit that bought it, the oven waits for its switch, then warms
+-- up in front of them.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -13,6 +18,8 @@ local Assets = require(Shared.Assets)
 local Config = require(Shared.Config)
 local Recipes = require(Shared.Recipes)
 local Parent = script.Parent.Parent
+local Motion = require(Parent.Motion)
+local MotionPlan = require(Parent.MotionPlan)
 local StationLayout = require(Parent.StationLayout)
 local Theme = require(Parent.Theme)
 local Ui = require(Parent.Ui)
@@ -24,6 +31,8 @@ local Bake = {}
 local OVEN = Assets.Meta.oven
 local NEEDLE = Assets.Meta.needle
 local NEEDLE_EASE = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local BROKEN_TINT = Color3.fromRGB(146, 142, 138)
+local WARM_UP = 0.9 -- seconds the switched-on oven takes to come back to colour
 local GLOW_PULSE = TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 
 -- The gauge reads absolute bake time, the same scale on every ticket. Its art (v3) has five
@@ -217,8 +226,23 @@ function Bake.new(ctx: any, container: Frame)
 		})
 		Art.apply(glass, "fx_oven_glass")
 
-		local slot: any = { pizza = nil, window = window }
+		-- A broken oven's window: dark, over the rack and the glass.
+		local cold = Ui.new("Frame", {
+			Name = "Cold",
+			BackgroundColor3 = C.ink,
+			BackgroundTransparency = 0.3,
+			BorderSizePixel = 0,
+			Size = UDim2.fromScale(1, 1),
+			Visible = false,
+			ZIndex = 5,
+			Parent = window,
+		})
+		local slot: any = { pizza = nil, window = window, oven = oven, cold = cold, state = "working" }
 		local button = Widgets.button("Take out", function()
+			if slot.state == "switch" then
+				slot.switchOn()
+				return
+			end
 			local pizza = slot.pizza
 			if pizza and not ctx.pending[pizza.id] then
 				ctx.pending[pizza.id] = true
@@ -247,9 +271,55 @@ function Bake.new(ctx: any, container: Frame)
 
 	local station = { frame = frame }
 
+	-- How an oven looks in each state: "working", "broken", or "switch" (repaired, waiting for the
+	-- player to switch it on). amount runs from 0 (cold) to 1 (its own colours) as it warms up.
+	local function paint(slot: any, amount: number)
+		slot.oven.ImageColor3 = BROKEN_TINT:Lerp(Color3.new(1, 1, 1), amount)
+		slot.cold.BackgroundTransparency = 0.3 + 0.7 * amount
+		slot.cold.Visible = amount < 1
+	end
+	local function setState(slot: any, state: string)
+		if slot.state == state then
+			return
+		end
+		slot.state = state
+		Motion.stop(slot)
+		paint(slot, if state == "working" then 1 else 0)
+		slot.button:setHighlighted(state == "switch")
+	end
+	for _, slot in slots do
+		function slot.switchOn()
+			ctx.freshOven = false
+			slot.state = "working"
+			slot.button:setHighlighted(false)
+			Motion.hook("impact", "rank")
+			if Motion.reduced() then
+				paint(slot, 1)
+			else
+				Motion.pop(Motion.scale(slot.oven), 0.97, 1.03, 0.3)
+				Motion.run(slot, WARM_UP, function(p: number)
+					paint(slot, MotionPlan.easeInOut(p))
+					-- The lamps flare as it catches, then settle.
+					slot.glow.ImageTransparency = 1 - 0.85 * math.sin(math.pi * p)
+				end, function()
+					paint(slot, 1)
+				end)
+			end
+			ctx.refresh()
+		end
+	end
+
 	function station.refresh(snap: any)
 		for i, slot in slots do
 			local pizzaId = snap.ovens[i]
+			if i > ctx.workingOvens(snap) then
+				setState(slot, "broken")
+			elseif i == Config.Oven.slots and ctx.freshOven and not pizzaId then
+				setState(slot, "switch")
+			elseif slot.state ~= "working" then
+				-- Repaired on an earlier visit, or a pizza is already in it: simply on.
+				setState(slot, "working")
+			end
 			slot.pizza = nil
 			if pizzaId then
 				for _, p in snap.pizzas do
@@ -265,15 +335,26 @@ function Bake.new(ctx: any, container: Frame)
 			if customer then
 				slot.goal.Rotation = needleAngle(T[customer.order.bake])
 			end
-			slot.button:setEnabled(pizza ~= nil and not ctx.pending[pizza.id])
+			if slot.state == "broken" then
+				slot.button:setEnabled(false)
+				slot.button:setLabel("Fix it in the shop")
+			elseif slot.state == "switch" then
+				slot.button:setEnabled(true)
+				slot.button:setLabel("Switch it on")
+			else
+				slot.button:setEnabled(pizza ~= nil and not ctx.pending[pizza.id])
+				slot.button:setLabel("Take out")
+			end
 			if not pizza then
-				slot.reading.Text = "Empty"
-								TweenService:Create(slot.pivot, NEEDLE_EASE, { Rotation = GAUGE.edges[1] }):Play()
+				slot.reading.Text = if slot.state == "broken" then "Broken" elseif slot.state == "switch" then "Fixed!" else "Empty"
+				TweenService:Create(slot.pivot, NEEDLE_EASE, { Rotation = GAUGE.edges[1] }):Play()
 				if slot.pulse then
 					slot.pulse:Cancel()
 					slot.pulse = nil
 				end
-				slot.glow.ImageTransparency = 1
+				if not Motion.isRunning(slot) then
+					slot.glow.ImageTransparency = 1
+				end
 			end
 		end
 	end

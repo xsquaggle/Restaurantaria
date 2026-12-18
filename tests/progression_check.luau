@@ -205,6 +205,45 @@ local function run()
 	check("level-up: lunch rush adds a guest", s.shift.customerCount, Config.Shift.customerCount + 1)
 	check("level-up: pepperoni on the next menu", table.concat(s.shift.menu, ","), "cheese,pepperoni")
 	check("level-up: pepperoni tray", table.concat(s.shift.ingredients, ","), "pepperoni")
+
+	-- 10. The second oven starts broken: one slot until it is bought, which opens at level 2.
+	p = newPlayer({ version = 2, tips = 200, xp = 50, shiftsCompleted = 2, recentShiftIds = {}, unlockedRecipes = { "cheese" }, tutorialBonusPaid = true })
+	check("served: an older save is given its fewest", SaveService.profiles[p].data.pizzeria.served, Config.Shift.tutorialCustomers + Config.Shift.customerCount)
+	s = ShiftService.start(p)
+	check("ovens: one works", ShiftService.snapshot(p).ovenSlots, Config.Oven.startWorking)
+	s.shift.customers = { { status = "served" }, { status = "served" }, { status = "served" } } :: any
+	finish(s, 0, 0)
+	check("served: the shift's customers are added", store.data[KEY].businesses.pizzeria.served, Config.Shift.tutorialCustomers + 2 * Config.Shift.customerCount)
+	check("served: in the snapshot's progress", ShiftService.snapshot(p).progress.served, Config.Shift.tutorialCustomers + 2 * Config.Shift.customerCount)
+	ok, why = act(s, "buyUpgrade", { id = "secondOven" })
+	check("ovens: not for sale at level 1", ok, false)
+	check("ovens: reason", why, "opens at a later level")
+	check("ovens: nothing charged", store.data[KEY].tips, 200)
+	SaveService.change(p :: any, function(data)
+		data.xp = 60
+		return "changed"
+	end)
+	check("ovens: perk first", (act(s, "choosePerk", { id = "biggerTips", level = 2 })), true)
+	check("ovens: bought at level 2", (act(s, "buyUpgrade", { id = "secondOven" })), true)
+	check("ovens: charged 80", store.data[KEY].tips, 120)
+	check("ovens: next shift", (act(s, "newShift")), true)
+	check("ovens: both work", ShiftService.snapshot(p).ovenSlots, Config.Oven.slots)
+
+	-- Only the working slots take a pizza.
+	local function pizza(id: number): any
+		return { id = id, stage = "topping", make = { step = "toppings" }, toppings = {} }
+	end
+	s.shift.pizzas = { [7] = pizza(7), [8] = pizza(8), [9] = pizza(9) } :: any
+	s.shift.ovenSlots = 1
+	check("ovens: the first pizza goes in", (act(s, "sendToOven", { pizzaId = 7 })), true)
+	ok, why = act(s, "sendToOven", { pizzaId = 8 })
+	check("ovens: a broken oven takes nothing", ok, false)
+	check("ovens: one oven, reason", why, "the oven is full")
+	s.shift.ovenSlots = 2
+	check("ovens: repaired, the second pizza goes in", (act(s, "sendToOven", { pizzaId = 8 })), true)
+	check("ovens: in slot 2", (s.shift.pizzas :: any)[8].slot, 2)
+	ok, why = act(s, "sendToOven", { pizzaId = 9 })
+	check("ovens: two ovens, reason", why, "both oven slots are full")
 end
 
 local ok, err = pcall(run)

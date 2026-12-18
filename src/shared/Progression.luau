@@ -79,7 +79,9 @@ end
 -- What a purchase or a perk does, per pizza served (coins), per guest (patience seconds) and per
 -- shift (guests). The benefit line the player reads is written from these same numbers
 -- (Progression.benefit), so the offer and the applied effect can never differ (Astra Reply 24).
-export type Effect = { coins: number?, patience: number?, guests: number? }
+-- ovens: broken ovens put back to work. counts: each tray shows how many pieces the ticket still
+-- needs (a kitchen help; it changes no grade).
+export type Effect = { coins: number?, patience: number?, guests: number?, ovens: number?, counts: boolean? }
 
 function Progression.benefit(e: Effect): string
 	if e.coins then
@@ -88,19 +90,32 @@ function Progression.benefit(e: Effect): string
 		return string.format("+%d seconds of patience", e.patience)
 	elseif e.guests then
 		return string.format("+%d guest%s per shift", e.guests, if e.guests == 1 then "" else "s")
+	elseif e.ovens then
+		return "Bake two pizzas at once"
+	elseif e.counts then
+		return "Trays show what's left"
 	end
 	return ""
 end
 
 -- The coin shop: three Order-room upgrades, each a separate piece in the room (model names in
 -- OrderRoom.UPGRADE_MODELS) with a real benefit shown before purchase, in the shop's fixed
--- left-to-right order (Astra Reply 24). requires: another upgrade that must be owned first (none
--- in this cycle; the shop's locked state is built for it). art: the shop card's picture.
-export type Upgrade = { id: string, name: string, price: number, effect: Effect, requires: string?, art: string }
+-- left-to-right order (Astra Reply 24), by price since the list outgrew one row of three
+-- (18 Dec; three to a page). requires: another upgrade that must be owned first (none
+-- in this cycle; the shop's locked state is built for it). level: opens at this level (1 when
+-- left out). art: the shop card's picture.
+-- The second oven and the portion cups (CONTENT.md section 4) need no new model: the one is the
+-- Bake station's own oven, the other numbers on the trays. Their card pictures are DECLARED
+-- STAND-INS, the delivered oven and tray art, until Astra's SHOP_REPAIRS_01 and
+-- SHOP_DECOR_TOOLS_01 arrive. Portion cups open at level 3, not the plan's 6, while levels past
+-- 3 unlock nothing else.
+export type Upgrade = { id: string, name: string, price: number, effect: Effect, requires: string?, level: number?, art: string }
 Progression.Upgrades = {
 	{ id = "tipJar", name = "Tip jar", price = 20, effect = { coins = 1 }, art = "shop_tip_jar" },
 	{ id = "bench", name = "Waiting bench", price = 60, effect = { patience = 10 }, art = "shop_waiting_bench" },
+	{ id = "secondOven", name = "Second oven", price = 80, level = 2, effect = { ovens = 1 }, art = "prop_oven" },
 	{ id = "awning", name = "Striped awning", price = 120, effect = { guests = 1 }, art = "shop_striped_awning" },
+	{ id = "portionCups", name = "Portion cups", price = 160, level = 3, effect = { counts = true }, art = "tray_pepperoni" },
 } :: { Upgrade }
 
 -- The perk choice on every level-up: one of three, applied from the next shift. A perk can
@@ -124,8 +139,9 @@ for _, p in Progression.Perks do
 end
 
 -- The pizzeria's own progress as the save keeps it (SaveService format v2):
--- upgrades: ids bought; perks: one entry per level whose perk was chosen.
-export type Business = { upgrades: { string }, perks: { { level: number, id: string } } }
+-- upgrades: ids bought; perks: one entry per level whose perk was chosen; served: pizzas served
+-- in finished shifts (a goal counts them).
+export type Business = { upgrades: { string }, perks: { { level: number, id: string } }, served: number? }
 
 function Progression.owns(b: Business?, upgradeId: string): boolean
 	return b ~= nil and table.find(b.upgrades, upgradeId) ~= nil
@@ -179,14 +195,16 @@ end
 
 -- What the upgrades and perks do to a shift. Coins are per pizza served; patience is seconds
 -- added to every guest's patience; guests are added to a shift after the tutorial.
-export type Effects = { extraCoins: number, jarCoins: number, perkCoins: number, patience: number, guests: number }
+-- ovens: repaired ones, on top of Config.Oven.startWorking.
+export type Effects = { extraCoins: number, jarCoins: number, perkCoins: number, patience: number, guests: number, ovens: number }
 function Progression.effects(b: Business?): Effects
-	local out = { extraCoins = 0, jarCoins = 0, perkCoins = 0, patience = 0, guests = 0 }
+	local out = { extraCoins = 0, jarCoins = 0, perkCoins = 0, patience = 0, guests = 0, ovens = 0 }
 	for _, u in Progression.Upgrades do
 		if Progression.owns(b, u.id) then
 			out.jarCoins += u.effect.coins or 0
 			out.patience += u.effect.patience or 0
 			out.guests += u.effect.guests or 0
+			out.ovens += u.effect.ovens or 0
 		end
 	end
 	for _, p in Progression.Perks do
@@ -200,11 +218,14 @@ function Progression.effects(b: Business?): Effects
 end
 
 -- A shop card's state for a wallet of `coins` (Astra Reply 24, in her order of precedence):
--- "owned", then "locked" (its requirement not owned), then "short" (need = coins missing), else
--- "buy".
-function Progression.shopState(b: Business?, coins: number, upgrade: Upgrade): (string, number)
+-- "owned", then "level" (it opens at a later level: need = that level), then "locked" (its
+-- requirement not owned), then "short" (need = coins missing), else "buy". level: the player's;
+-- left out, only the rest is judged.
+function Progression.shopState(b: Business?, coins: number, upgrade: Upgrade, level: number?): (string, number)
 	if Progression.owns(b, upgrade.id) then
 		return "owned", 0
+	elseif level and upgrade.level and level < upgrade.level then
+		return "level", upgrade.level
 	elseif upgrade.requires and not Progression.owns(b, upgrade.requires) then
 		return "locked", 0
 	elseif coins < upgrade.price then

@@ -2243,7 +2243,7 @@ function Make.new(ctx: any, container: Frame)
 			ovenEligible = not busy and step == "cheese" and not (recipe and #recipe.toppings > 0) and canFinish(m)
 			ovenFree = ctx.freeOvenSlot(snap) == true
 			ovenButton:setEnabled(ovenFree)
-			ovenButton:setLabel(if not ovenFree then "Ovens full" elseif touchFirst or compact then "To oven" else "Send to oven")
+			ovenButton:setLabel(if not ovenFree then (if ctx.workingOvens(snap) > 1 then "Ovens full" else "Oven full") elseif touchFirst or compact then "To oven" else "Send to oven")
 			crock.ImageTransparency = if flourAllowed() then 0 else 0.45
 			tub.ImageTransparency = if phase == "dough" then 0 else 0.45
 			pot.ImageTransparency = if step == "sauce" then 0 else 0.45
