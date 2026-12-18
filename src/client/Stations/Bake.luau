@@ -109,6 +109,29 @@ function Bake.new(ctx: any, container: Frame)
 			ZIndex = 3,
 			Parent = oven,
 		})
+		-- The ticket's asked bake on the dial: a white mark at the middle of its band, under the
+		-- needle (Astra response 27: "give the target zone a bold white marker"). An interface
+		-- mark; it stands where the needle stands when the pizza is exactly done.
+		local goal = Ui.new("Frame", {
+			Name = "Goal",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(OVEN.dial.x, OVEN.dial.y),
+			Size = UDim2.fromOffset(dialR * 2, dialR * 2),
+			Visible = false,
+			ZIndex = 3,
+			Parent = oven,
+		}, {
+			Ui.new("Frame", {
+				Name = "Mark",
+				BackgroundColor3 = Color3.new(1, 1, 1),
+				BorderSizePixel = 0,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.06),
+				Size = UDim2.fromOffset(math.max(5, math.round(dialR * 0.16)), math.max(9, math.round(dialR * 0.42))),
+				ZIndex = 3,
+			}, { Ui.corner(3), Ui.stroke(C.ink, if ctx.compact then 1 else 2) }),
+		})
 		local needleH = dialR * 0.95 / NEEDLE.hub
 		local needle = Ui.new("ImageLabel", {
 			BackgroundTransparency = 1,
@@ -218,8 +241,8 @@ function Bake.new(ctx: any, container: Frame)
 		button.frame.ZIndex = 4
 		button.frame.Parent = oven
 
-		slot.view, slot.button, slot.glow, slot.pivot, slot.reading, slot.number = view, button, glow, pivot, reading, number
-				slots[i] = slot
+		slot.view, slot.button, slot.glow, slot.pivot, slot.reading, slot.number, slot.goal = view, button, glow, pivot, reading, number, goal
+		slots[i] = slot
 	end
 
 	local station = { frame = frame }
@@ -237,6 +260,11 @@ function Bake.new(ctx: any, container: Frame)
 			end
 			local pizza = slot.pizza
 			slot.view.frame.Visible = pizza ~= nil
+			local customer = if pizza then ctx.customer(snap, pizza.ticketId) else nil
+			slot.goal.Visible = customer ~= nil
+			if customer then
+				slot.goal.Rotation = needleAngle(T[customer.order.bake])
+			end
 			slot.button:setEnabled(pizza ~= nil and not ctx.pending[pizza.id])
 			if not pizza then
 				slot.reading.Text = "Empty"

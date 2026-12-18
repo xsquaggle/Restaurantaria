@@ -286,7 +286,17 @@ function StationLayout.stepStrip(gridW: number, stripH: number, n: number, index
 	if meter then
 		first, last = index, index
 	elseif dCur + (n - 1) * (dOther + gapMin) > inner then
-		windowed = true
+		-- Every step at a smaller size first, as long as the current icon keeps 24 px and the others
+		-- 14 (an iPad's column; Astra response 27: "Restore all five icons"); else three of them.
+		local fit = math.floor((inner - (n - 1) * gapMin) / (1 + (n - 1) * 0.76))
+		if fit * StationLayout.STRIP_ICON >= 24 and math.floor(fit * 0.76) * 0.62 >= 14 then
+			dCur = fit
+			dOther = math.floor(fit * 0.76)
+		else
+			windowed = true
+		end
+	end
+	if windowed then
 		first = math.clamp(index - 1, 1, math.max(1, n - 2))
 		last = math.min(n, first + 2)
 	end

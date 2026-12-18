@@ -133,7 +133,7 @@ function Topping.new(ctx: any, container: Frame)
 	local overlay = Ui.new("Frame", { Name = "Hand", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 20, Parent = frame })
 
 	local chosen = Recipes.IngredientOrder[1]
-	local trays: { [string]: { button: ImageButton, scale: UIScale, home: UDim2 } } = {}
+	local trays: { [string]: { button: ImageButton, scale: UIScale, home: UDim2, rim: Frame } } = {}
 	for i, id in Recipes.IngredientOrder do
 		local home = homes[i]
 		local button = Ui.new("ImageButton", {
@@ -148,7 +148,22 @@ function Topping.new(ctx: any, container: Frame)
 		})
 		local info = Recipes.Ingredients[id]
 		Art.apply(button, info.tray or "tray_" .. info.art)
-		trays[id] = { button = button, scale = Ui.new("UIScale", { Scale = 1, Parent = button }), home = home }
+		-- The chosen tray's gold rim (Astra response 27: "a gold selection rim"), an interface mark
+		-- like the step strip's gold ring, just inside the drawn tray's edge.
+		local rim = Ui.new("Frame", {
+			Name = "Rim",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.new(1, -4, 1, -4),
+			ZIndex = 5,
+			Visible = false,
+			Parent = button,
+		}, {
+			Ui.corner(math.floor(trayH * 0.12)),
+			Ui.new("UIStroke", { Color = Color3.fromHex("#F2B84B"), Thickness = if ctx.compact then 3 else 4 }),
+		})
+		trays[id] = { button = button, scale = Ui.new("UIScale", { Scale = 1, Parent = button }), home = home, rim = rim }
 	end
 	-- Trays shown: only the ingredients this shift's recipes use (none on a cheese-only start).
 	-- The others keep their place in the row, hidden, until a recipe that needs them unlocks.
@@ -167,9 +182,13 @@ function Topping.new(ctx: any, container: Frame)
 	-- The chosen ingredient: its next piece floats above the tray with a lifted shadow and a
 	-- slow bob, so the choice reads at a glance. Purely visual; it never takes input.
 	local lift = if side then UDim2.fromOffset(trayW * 0.06, 0) else UDim2.fromOffset(0, -trayH * 0.14)
-	-- It sits on the tray's rim nearest the pizza so it stands clear of the pile below it.
-	local pickRaise = if side then UDim2.fromOffset(trayW * 0.5, 0) else UDim2.fromOffset(0, -trayH * 0.5)
-	local pick = PizzaArt.loosePiece(nextLook(chosen), 0, pizzaD * Recipes.Ingredients[chosen].size * 1.15, true)
+	-- It stays inside its own tray, on the side nearest the pizza: hung over the rim it lay in the
+	-- next tray and read as that tray's food (Astra response 27). The gold rim below marks the tray.
+	local pickRaise = if side then UDim2.fromOffset(trayW * 0.2, -trayH * 0.04) else UDim2.fromOffset(0, -trayH * 0.1)
+	local function pickSize(): number
+		return math.min(pizzaD * Recipes.Ingredients[chosen].size * 1.15, trayH * 0.62)
+	end
+	local pick = PizzaArt.loosePiece(nextLook(chosen), 0, pickSize(), true)
 	pick.Name = "Pick"
 	pick.ZIndex = 6
 	pick.Position = trays[chosen].home + lift + pickRaise
@@ -182,7 +201,7 @@ function Topping.new(ctx: any, container: Frame)
 		if art ~= pickArt then
 			pickArt = art
 			PizzaArt.setLook(pick, art, rotation)
-			local size = pizzaD * Recipes.Ingredients[chosen].size * 1.15
+			local size = pickSize()
 			pick.Size = UDim2.fromOffset(size, size)
 		end
 	end
@@ -194,6 +213,7 @@ function Topping.new(ctx: any, container: Frame)
 			TweenService:Create(t.scale, RELEASE, { Scale = if on then 1.1 else 1 }):Play()
 			TweenService:Create(t.button, RELEASE, { Position = if on then t.home + lift else t.home }):Play()
 			t.button.ZIndex = if on then 5 else 4
+			t.rim.Visible = on
 		end
 		updatePick()
 		TweenService:Create(pick, RELEASE, { Position = trays[chosen].home + lift + pickRaise }):Play()
@@ -231,7 +251,7 @@ function Topping.new(ctx: any, container: Frame)
 	-- Art, the visible body's share of the square canvas (manifest alpha bounds), and the
 	-- corners to try, in order (fractions of the station).
 	local PROPS = {
-		{ art = "deco_basil_pot", ax = 0.879, ay = 0.850, spots = { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 0, 0.5 } } },
+		-- No basil pot (Astra response 27): beside the trays it read as a second basil to pick from.
 		{ art = "deco_shaker_pair", ax = 0.879, ay = 0.557, spots = { { 0, 0.5 }, { 1, 0 }, { 0, 0 }, { 1, 0.5 } } },
 		{ art = "deco_gingham_cloth", ax = 0.879, ay = 0.879, spots = { { 0, 1 }, { 1, 1 }, { 0, 0.5 } } },
 	}

@@ -207,7 +207,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		y += textMain + 6
 		Ui.text({ Name = "Benefit", Text = Progression.benefit(upgrade.effect), TextSize = textSub, TextColor3 = C.action, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, textSub + 6), Parent = card })
 		y += textSub + 6 + (if compact then 2 else 8)
-		local status = Ui.text({ Name = "Status", Text = "", TextSize = textStatus, TextColor3 = C.mutedInk, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, statusH), Parent = card })
+		local status = Ui.text({ Name = "Status", Text = "", TextSize = textStatus, TextColor3 = C.ink, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, statusH), Parent = card })
 
 		local footer = Ui.new("Frame", {
 			Name = "Footer",
@@ -242,7 +242,8 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		price.frame.Size = UDim2.fromScale(1, 1)
 		price.frame.Parent = footer
 		price:setEnabled(false)
-		priceContent(price, nil, C.mutedInk, tostring(upgrade.price))
+		-- Full ink on the quiet button: the muted price was hard to read (Astra response 27).
+		priceContent(price, nil, C.ink, tostring(upgrade.price))
 		local owned = Ui.new("Frame", { Name = "Owned", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = footer }, {
 			Ui.new("UIListLayout", {
 				FillDirection = Enum.FillDirection.Horizontal,

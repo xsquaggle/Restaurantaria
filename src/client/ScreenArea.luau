@@ -95,7 +95,7 @@ end
 -- The end-of-shift cards are laid out in fixed sizes for a laptop-sized window; on a taller
 -- screen they are drawn larger by this much, so they do not sit lost in the middle of it.
 function ScreenArea.cardScale(height: number): number
-	return math.clamp(math.floor(height / 800 * 20 + 0.5) / 20, 1, 1.6)
+	return math.clamp(math.floor(height / 700 * 20 + 0.5) / 20, 1, 1.8)
 end
 
 return ScreenArea

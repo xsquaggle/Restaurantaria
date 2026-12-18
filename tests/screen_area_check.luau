@@ -55,8 +55,8 @@ for _, c in {
 end
 
 check("cards: phone and iPad as laid out", ScreenArea.cardScale(709), 1)
-check("cards: larger at 1080p", ScreenArea.cardScale(1022), 1.3)
-check("cards: never past 1.6", ScreenArea.cardScale(2000), 1.6)
+check("cards: larger at 1080p", ScreenArea.cardScale(1022), 1.45)
+check("cards: never past 1.8", ScreenArea.cardScale(2000), 1.8)
 
 -- Make's board at the sizes Main gives the station (nav, hint strip and rail taken off).
 for _, s in {
