@@ -24,6 +24,7 @@ local Art = require(Shared.Art)
 local Assets = require(Shared.Assets)
 local Progression = require(Shared.Progression)
 local Motion = require(script.Parent.Motion)
+local ScreenArea = require(script.Parent.ScreenArea)
 local ShopLines = require(script.Parent.ShopLines)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
@@ -49,10 +50,13 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		Name = "Shop",
 		BackgroundTransparency = 1,
 		GroupTransparency = 1,
-		Size = UDim2.fromScale(1, 1),
 		ZIndex = 45,
 		Parent = parent,
 	})
+	-- The group clips to itself, so it is the group that reaches past a notch, for the scrim; the
+	-- panel is centred on the game's own area.
+	ScreenArea.coverSides(root)
+	local bleed = ScreenArea.current.bleed
 	-- Takes every input meant for the summary behind it.
 	Ui.new("TextButton", { Name = "Block", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = root })
 	-- One scrim behind the panel, part visible (Reply 24: about 30 to 40 %).
@@ -68,7 +72,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		Name = "Panel",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, if compact then 12 else (area.Y - h) / 2),
+		Position = UDim2.fromOffset(bleed.left + area.X / 2, if compact then 12 else (area.Y - h) / 2),
 		Size = UDim2.fromOffset(w, h),
 		ScaleType = Enum.ScaleType.Slice,
 		SliceCenter = meta.slice,
@@ -80,7 +84,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	local pad = if compact then 14 else 40
 	local headH = if compact then 48 else 84
 	local textMain = if compact then 18 else 32
-	local textSub = if compact then 15 else 24
+	local textSub = if compact then 16 else 24
 	local textStatus = if compact then 14 else 22
 
 	-- Header: Back (secondary), title, wallet pill.

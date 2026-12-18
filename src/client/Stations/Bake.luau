@@ -123,7 +123,7 @@ function Bake.new(ctx: any, container: Frame)
 		local reading = Ui.text(rect(oven, OVEN.plate, {
 			Text = "",
 			FontFace = Theme.Font.display,
-			TextSize = math.max(14, math.round(ovenH * OVEN.plate.h * 0.75)),
+			TextSize = math.max(16, math.round(ovenH * OVEN.plate.h * 0.75)),
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextWrapped = false,
 			AnchorPoint = Vector2.new(0.5, 0.5),

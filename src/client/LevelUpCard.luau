@@ -18,6 +18,8 @@ local Art = require(Shared.Art)
 local Assets = require(Shared.Assets)
 local Progression = require(Shared.Progression)
 local Recipes = require(Shared.Recipes)
+local Motion = require(script.Parent.Motion)
+local ScreenArea = require(script.Parent.ScreenArea)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
 local Widgets = require(script.Parent.Widgets)
@@ -60,12 +62,15 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		ZIndex = 40,
 		Parent = parent,
 	})
-	local scrim = Ui.new("ImageLabel", { Name = "Scrim", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Stretch, Size = UDim2.fromScale(1, 1), ZIndex = 40, Parent = holder })
+	-- The same depth as the summary's scrim: drawn solid it blacked out the whole shop up to the
+	-- top bar (device pass 2026-12-18).
+	local scrim = Ui.new("ImageLabel", { Name = "Scrim", BackgroundTransparency = 1, ImageTransparency = Motion.T.scrim, ScaleType = Enum.ScaleType.Stretch, ZIndex = 40, Parent = holder })
+	ScreenArea.coverSides(scrim)
 	Art.apply(scrim, "ui_scrim")
 
 	local meta = Assets.Meta.panelSummary
 	local w = math.min(area.X - 32, if compact then 600 else 760)
-	local h = math.min(area.Y - 24, if compact then 330 else 440)
+	local h = math.min(area.Y - 24, if compact then 330 else 400)
 	local card = Ui.new("ImageLabel", {
 		Name = "Card",
 		BackgroundTransparency = 1,

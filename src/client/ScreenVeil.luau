@@ -33,8 +33,8 @@ export type ScreenVeil = {
 }
 
 -- `clip`: the frame the picture is drawn in, above the stations and under the rail, hint
--- strip and tab bar. `layer`: a frame filling a ScreenGui set up like the backdrop's (inset
--- ignored), which gives the backdrop layer's place on screen.
+-- strip and tab bar. `layer`: a frame filling a ScreenGui set up like the backdrop's (the whole
+-- screen, no insets), which gives the backdrop layer's place and size on screen.
 function ScreenVeil.new(clip: Frame, layer: GuiObject): ScreenVeil
 	local veils: { [string]: Veil } = {}
 
@@ -85,9 +85,9 @@ function ScreenVeil.new(clip: Frame, layer: GuiObject): ScreenVeil
 			if not veil then
 				return
 			end
-			-- The same sizing as the backdrop (the camera's viewport), laid on the backdrop
-			-- layer's own place.
-			local view = workspace.CurrentCamera.ViewportSize
+			-- The same sizing as the backdrop (the whole screen), laid on the backdrop layer's own
+			-- place.
+			local view = layer.AbsoluteSize
 			local align: Vector2 = veil.meta.align or Vector2.new(0, 0.5)
 			local at, size, corner = layer.AbsolutePosition, layer.AbsoluteSize, clip.AbsolutePosition
 			local x, y, w, h =

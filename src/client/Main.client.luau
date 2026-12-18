@@ -24,6 +24,7 @@ local Motion = require(script.Parent.Motion)
 local NavPlan = require(script.Parent.NavPlan)
 local ResultLines = require(script.Parent.ResultLines)
 local ResultReceipt = require(script.Parent.ResultReceipt)
+local ScreenArea = require(script.Parent.ScreenArea)
 local ScreenChange = require(script.Parent.ScreenChange)
 local ScreenVeil = require(script.Parent.ScreenVeil)
 local ServeReaction = require(script.Parent.ServeReaction)
@@ -89,6 +90,10 @@ local gui = Ui.new("ScreenGui", {
 	Name = "Restaurantaria",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = false,
+	-- Scrims and the rail's plate run on under a notch or home bar (ScreenArea); nothing that
+	-- takes a tap or carries a word does.
+	ClipToDeviceSafeArea = false,
+	SafeAreaCompatibility = Enum.SafeAreaCompatibility.None,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Parent = player:WaitForChild("PlayerGui"),
 })
@@ -97,7 +102,7 @@ local gui = Ui.new("ScreenGui", {
 local backdrop = Ui.new("ScreenGui", {
 	Name = "RestaurantariaBackdrop",
 	ResetOnSpawn = false,
-	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.None,
 	DisplayOrder = -1,
 	Parent = player.PlayerGui,
 }, { Ui.new("Frame", { Name = "Fill", BackgroundColor3 = Color3.fromRGB(140, 98, 66), BorderSizePixel = 0, Size = UDim2.fromScale(1, 1) }) })
@@ -107,9 +112,25 @@ local topGui = Ui.new("ScreenGui", {
 	Name = "RestaurantariaTop",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
+	ClipToDeviceSafeArea = false,
+	SafeAreaCompatibility = Enum.SafeAreaCompatibility.None,
 	DisplayOrder = 1,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	Parent = player.PlayerGui,
+})
+-- The whole screen, notch and all, as a frame that is always there to be measured: the backdrop
+-- above is switched off on Order, and a switched-off gui keeps stale sizes.
+local fullScreen = Ui.new("Frame", {
+	Name = "FullScreen",
+	BackgroundTransparency = 1,
+	Size = UDim2.fromScale(1, 1),
+	Parent = Ui.new("ScreenGui", {
+		Name = "RestaurantariaFull",
+		ResetOnSpawn = false,
+		ScreenInsets = Enum.ScreenInsets.None,
+		DisplayOrder = -2,
+		Parent = player.PlayerGui,
+	}),
 })
 
 -- Landscape only (Astra r18 QA18-08). The orientation request above holds on phones that honour
@@ -130,7 +151,7 @@ local landscapeNote = Ui.text({
 local landscapeOnly = Ui.new("ScreenGui", {
 	Name = "RestaurantariaLandscapeOnly",
 	ResetOnSpawn = false,
-	IgnoreGuiInset = true,
+	ScreenInsets = Enum.ScreenInsets.None,
 	DisplayOrder = 100,
 	Enabled = false,
 	Parent = player.PlayerGui,
@@ -345,6 +366,7 @@ ctx.openShop = function()
 	if not ui or not snap or not snap.finished or (ctx.shop and ctx.shop.root.Parent) then
 		return
 	end
+	local k = ui.cardScale
 	ctx.shop = Shop.open(ui.summary, ui.root.AbsoluteSize, ctx.compact, snap, function(id: string, done: (boolean) -> ())
 		ctx.send("buyUpgrade", { id = id }, function(ok: boolean)
 			done(ok)
@@ -352,6 +374,12 @@ ctx.openShop = function()
 	end, function()
 		ctx.shop = nil
 	end)
+	-- The summary layer draws its cards larger on a tall screen; the shop already fills one.
+	if k ~= 1 then
+		local root = ctx.shop.root
+		Ui.new("UIScale", { Scale = 1 / k, Parent = root })
+		root.Size = UDim2.new(root.Size.X.Scale * k, root.Size.X.Offset, root.Size.Y.Scale * k, root.Size.Y.Offset)
+	end
 end
 local backdropFill = backdrop:FindFirstChild("Fill") :: Frame
 
@@ -416,10 +444,12 @@ end
 -- A background in one piece is applied under its own name.
 local function background(name: string): Frame
 	local meta = Assets.Meta.backgrounds[name]
-	-- The backdrop covers the whole viewport. Its own AbsoluteSize is stale after a resize
-	-- while it is disabled (Order shows the 3D room), which left the art short of the screen
-	-- edges over the brown fill (QA-004), so the size comes from the camera.
-	local screen = workspace.CurrentCamera.ViewportSize
+	-- The backdrop covers the whole screen, under a notch too. Its own AbsoluteSize is stale
+	-- after a resize while it is disabled (Order shows the 3D room), which left the art short of
+	-- the screen edges over the brown fill (QA-004), so the size comes from the engine's insets
+	-- (the camera's ViewportSize stops at the safe area).
+	local full = ScreenArea.current.full
+	local screen = Vector2.new(full.x1 - full.x0, full.y1 - full.y0)
 	local k = math.max(screen.X / meta.width, screen.Y / meta.height)
 	local align = meta.align or Vector2.new(0, 0.5)
 	local holder = Ui.new("Frame", {
@@ -450,6 +480,9 @@ end
 
 local function buildLayout()
 	destroyLayout()
+	ScreenArea.current = ScreenArea.read()
+	local bleed = ScreenArea.current.bleed
+	local past = ScreenArea.past
 	local size = gui.AbsoluteSize
 	local compact = size.Y < 520
 	ctx.compact = compact
@@ -491,15 +524,18 @@ local function buildLayout()
 		Size = if hudInTopbar then UDim2.fromOffset(inset.Width, inset.Height) else UDim2.new(1, 0, 0, hudH),
 		Parent = if hudInTopbar then topGui else root,
 	})
-	-- Astra's coral HUD strip runs the full width of the top row, behind Roblox's buttons too.
+	-- Astra's coral HUD strip runs the full width of the top row, behind Roblox's buttons too,
+	-- and on to the glass where the screen has a notch (its ends and top leave the screen).
+	local stripTop = (if hudInTopbar then inset.Min.Y else 0) - past(bleed.top)
+	local stripBarH = hudH + past(bleed.top)
 	local strip = Ui.new("ImageLabel", {
 		Name = "Strip",
 		BackgroundTransparency = 1,
 		ScaleType = Enum.ScaleType.Slice,
 		SliceCenter = Assets.Meta.hudBar.slice,
 		SliceScale = hudH / Assets.Meta.hudBar.height,
-		Position = UDim2.fromOffset(0, if hudInTopbar then inset.Min.Y else 0),
-		Size = UDim2.new(1, 0, 0, hudH),
+		Position = UDim2.fromOffset(-past(bleed.left), stripTop),
+		Size = UDim2.new(1, past(bleed.left) + past(bleed.right), 0, stripBarH),
 		ZIndex = 0,
 		Parent = if hudInTopbar then topGui else root,
 	})
@@ -716,12 +752,11 @@ local function buildLayout()
 		Name = "ScreenVeil",
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
-		Position = UDim2.fromOffset(0, top),
-		Size = UDim2.new(1, 0, 1, -top),
+		Position = UDim2.fromOffset(-bleed.left, top),
+		Size = UDim2.new(1, bleed.left + bleed.right, 1, bleed.bottom - top),
 		Parent = root,
 	})
-	local probe = Ui.new("Frame", { Name = "ViewportProbe", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = topGui })
-	local screenVeil = ScreenVeil.new(veil, probe)
+	local screenVeil = ScreenVeil.new(veil, fullScreen)
 	local screenChange = ScreenChange.new(screenVeil.stage)
 
 	local hintStrip = Widgets.hintStrip(ctx.stationSize.X, stripH, compact)
@@ -743,7 +778,8 @@ local function buildLayout()
 		ScaleType = Enum.ScaleType.Slice,
 		SliceCenter = Assets.Meta.railPanel.slice,
 		SliceScale = railW / Assets.Meta.railPanel.width,
-		Size = UDim2.fromScale(1, 1),
+		-- The plate alone runs on past a notch or home bar; the ticket and action stay inside.
+		Size = UDim2.new(1, past(bleed.right), 1, if compact then past(bleed.bottom) else 0),
 		Parent = rail,
 	})
 	Art.apply(panel, "ui_rail_panel")
@@ -1005,6 +1041,13 @@ local function buildLayout()
 		ZIndex = 20,
 		Parent = root,
 	})
+	-- A tall screen draws the summary and level-up cards larger. The scale sits on the layer, so
+	-- everything the cards measure and move is in the same units (ui.cardArea).
+	local cardScale = if compact then 1 else ScreenArea.cardScale(size.Y)
+	if cardScale ~= 1 then
+		summary.Size = UDim2.fromScale(1 / cardScale, 1 / cardScale)
+		Ui.new("UIScale", { Name = "CardScale", Scale = cardScale, Parent = summary })
+	end
 	-- A tap anywhere on the summary skips its reward motion to the final values (Astra r15
 	-- motion brief 6); it never presses the action or touches the save.
 	summary.Activated:Connect(function()
@@ -1023,7 +1066,8 @@ local function buildLayout()
 		BackgroundTransparency = 1,
 		ScaleType = Enum.ScaleType.Stretch,
 		ImageTransparency = Motion.T.scrim,
-		Size = UDim2.new(1, 0, 0, if hudInTopbar then inset.Min.Y + hudH else 0),
+		Position = UDim2.fromOffset(-bleed.left, -bleed.top),
+		Size = UDim2.new(1, bleed.left + bleed.right, 0, if hudInTopbar then inset.Min.Y + hudH + bleed.top else 0),
 		Visible = false,
 		ZIndex = 50,
 		Parent = if hudInTopbar then topGui else nil,
@@ -1063,6 +1107,9 @@ local function buildLayout()
 		-- Where the nav band starts (the receipt stops just above it).
 		navTop = size.Y - navH,
 		summary = summary,
+		cardScale = cardScale,
+		-- The summary layer's size in its own units.
+		cardArea = size / cardScale,
 		summaryShift = nil,
 	}
 	ctx.switchTo(ctx.station, true)
@@ -1375,7 +1422,7 @@ local function refreshSummary(snap: any)
 		return
 	end
 	ui.summaryShift = key
-	local area = ui.root.AbsoluteSize
+	local area = ui.cardArea
 	-- Why this card is being built (play-once presentation state, kept in ctx outside the UI
 	-- that buildLayout rebuilds, keyed by shift): only the first showing of a shift fades the
 	-- scrim in, reveals its earnings and counts its XP into the bar (as a labelled projection
@@ -1406,10 +1453,10 @@ local function refreshSummary(snap: any)
 		BackgroundTransparency = 1,
 		ScaleType = Enum.ScaleType.Stretch,
 		ImageTransparency = 1,
-		Size = UDim2.fromScale(1, 1),
 		ZIndex = 20,
 		Parent = summary,
 	})
+	ScreenArea.coverSides(scrim)
 	Art.apply(scrim, "ui_scrim")
 	if cue.revealEarnings and not Motion.reduced() then
 		-- On the motion clock with the panel's entry, to the backdrop's resting depth.
@@ -1472,7 +1519,7 @@ local function refreshLevelUp(snap: any)
 		card = nil
 	end
 	if want and not card then
-		ctx.levelCard = LevelUpCard.show(ui.summary, ui.root.AbsoluteSize, ctx.compact, choice, function(id: string, done: (boolean) -> ())
+		ctx.levelCard = LevelUpCard.show(ui.summary, ui.cardArea, ctx.compact, choice, function(id: string, done: (boolean) -> ())
 			ctx.send("choosePerk", { id = id, level = choice.level }, function(ok: boolean)
 				done(ok)
 			end)
@@ -2096,6 +2143,15 @@ GuiService:GetPropertyChangedSignal("TopbarInset"):Connect(function()
 		buildLayout()
 	end
 end)
+-- Turning a phone over moves the notch to the other end and can leave every size as it was: the
+-- layout is built again only when the screen's edges really moved.
+for _, property in { "AbsolutePosition", "AbsoluteSize" } do
+	fullScreen:GetPropertyChangedSignal(property):Connect(function()
+		if ui and not ScreenArea.same(ScreenArea.current, ScreenArea.read()) then
+			buildLayout()
+		end
+	end)
+end
 
 -- The serve payoff's sound slots (silent until a sound is chosen in Studio).
 Sounds.install()

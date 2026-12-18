@@ -18,6 +18,7 @@ local Art = require(Shared.Art)
 local Assets = require(Shared.Assets)
 local Model3D = require(Shared.Model3D)
 local OrderLobby = require(script.Parent.OrderLobby)
+local ScreenArea = require(script.Parent.ScreenArea)
 
 local OrderRoom = {}
 
@@ -207,15 +208,29 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		camera.FieldOfView = fov
 		local f = camera:WorldToViewportPoint(far)
 		room.line = f.Y - rectPos.Y
-		-- The background plane fills the view at its depth, so the painted room keeps the
-		-- framing it had as a full-screen backdrop (cover-fit, centred on the view).
-		local depth = plane.Position.Z - cf.Position.Z
-		local viewH = 2 * depth * math.tan(math.rad(fov) / 2) / math.cos(pitch)
-		local viewW = viewH * camera.ViewportSize.X / camera.ViewportSize.Y
-		local k = math.max(viewW / meta.width, viewH / meta.height) * 1.02
-		plane.Size = Vector3.new(meta.width * k, meta.height * k, 0.1)
-		local hit = cf.Position + cf.LookVector * (depth / cf.LookVector.Z)
-		plane.CFrame = CFrame.new(hit.X, hit.Y, plane.Position.Z)
+		-- The background plane fills the whole screen at its depth, past the safe area too (the
+		-- camera's own viewport stops at it, and the sky showed beside a notch), with the painted
+		-- room running on to the rail (ScreenArea.paintRoom). Screen points are cast onto the
+		-- plane; `u` there runs to the screen's right, world -X, and `v` down, world -Y.
+		local face = plane.Position.Z - plane.Size.Z / 2
+		local function cast(x: number, y: number): (number, number)
+			local ray = camera:ViewportPointToRay(x, y)
+			local at = ray.Origin + ray.Direction * ((face - ray.Origin.Z) / ray.Direction.Z)
+			return -at.X, -at.Y
+		end
+		local full = ScreenArea.current.full
+		local x0, y0, x1, y1 = full.x0 + inset.X, full.y0 + inset.Y, full.x1 + inset.X, full.y1 + inset.Y
+		local cover: ScreenArea.Box = { x0 = math.huge, y0 = math.huge, x1 = -math.huge, y1 = -math.huge }
+		for _, corner in { { x0, y0 }, { x1, y0 }, { x0, y1 }, { x1, y1 } } do
+			local u, v = cast(corner[1], corner[2])
+			cover.x0, cover.x1 = math.min(cover.x0, u), math.max(cover.x1, u)
+			cover.y0, cover.y1 = math.min(cover.y0, v), math.max(cover.y1, v)
+		end
+		local railX = rectPos.X + rectSize.X
+		local roomTo = math.max((cast(railX, y0)), (cast(railX, y1)))
+		local u, v, w, h = ScreenArea.paintRoom(cover, roomTo, meta.width, meta.height, 1.01)
+		plane.Size = Vector3.new(w, h, 0.1)
+		plane.CFrame = CFrame.new(-(u + w / 2), -(v + h / 2), plane.Position.Z)
 		return cf
 	end
 

@@ -445,7 +445,8 @@ Assets.Meta = {
 		-- green, amber, red, and the needle's stop at the red end.
 		gaugeEdges = { -88, -46, -17, 12, 48.5, 88 },
 		plate = { x = 0.5, y = 0.205, w = 0.27, h = 0.05 },
-		medallion = { x = 0.2, y = 0.136, d = 0.12 },
+		-- Measured on the drawn disc at 1920 x 1080 (the number sat up and left of it before).
+		medallion = { x = 0.215, y = 0.16, d = 0.12 },
 		panel = { x = 0.05, y = 0.8, w = 0.9, h = 0.17 },
 	},
 	needle = { aspect = 263 / 895, hub = 0.873 },

@@ -33,11 +33,22 @@ export type MakeLayout = {
 
 -- Make's dough, sauce and cheese steps: the tool column (two across, three rows) on the left
 -- and the board on the right. The board meets the station's top and bottom on a phone.
+-- The tools' cells follow the station's height, which on a squarer screen (an iPad's 4:3) took
+-- most of the width and left a board half the size of the toppings step's (241 px of a 591 px
+-- station, device pass 2026-12-18). There the cells give way, down to CELL_MIN or a sixth of
+-- the width, until the board is BOARD_SHARE of the station's height, what a 16:9 screen gets.
+StationLayout.BOARD_SHARE = 0.85
+StationLayout.CELL_MIN = 110
 function StationLayout.make(W: number, H: number, compact: boolean): MakeLayout
 	local margin = if compact then 6 else math.clamp(math.round(H * 0.03), 6, 24)
 	local gap = if compact then 4 else math.max(4, math.round(W * 0.01))
 	local cellH = (H - margin * 2 - gap * 2) / 3
 	local cellW = cellH * 76 / 62
+	if not compact then
+		local wanted = math.min(H - margin * 2, H * StationLayout.BOARD_SHARE)
+		local room = (W - margin * 3 - gap - wanted) / 2
+		cellW = math.min(cellW, math.max(room, StationLayout.CELL_MIN, W * 0.16))
+	end
 	local gridW = cellW * 2 + gap
 	local matMax = math.min(H - (if compact then 0 else margin * 2), W - gridW - margin * 3)
 	local F = math.floor(matMax * StationLayout.FRAME_SHARE)
@@ -110,7 +121,9 @@ function StationLayout.flourGauge(width: number, short: boolean, bare: boolean?)
 	local trackY = bracketY + bracketH + 1 - A.rimTop * k
 	local wellTop, wellH = A.wellTop * k, A.wellH * k
 	local pointerY = trackY + wellTop + wellH + 1
-	local lineY = pointerY + tri * 0.75 + (if short then 0 else 2)
+	-- Under the pointer and under the track's lower rim, whichever is lower: on a wide gauge the
+	-- rim reaches further down than the pointer, and the words lay across it (iPad, 2026-12-18).
+	local lineY = math.max(pointerY + tri * 0.75, trackY + (A.height - A.rimTop) * k) + (if short then 0 else 2)
 	return {
 		short = short,
 		pad = pad,

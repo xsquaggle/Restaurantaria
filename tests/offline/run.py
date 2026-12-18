@@ -37,6 +37,7 @@ DEFAULT_CHECKS = [
     "tests/make_strip_check.luau",
     "tests/make_guide_check.luau",
     "tests/hud_plan_check.luau",
+    "tests/screen_area_check.luau",
     "tests/roll_drag_check.luau",
     "tests/roll_option_b_check.luau",
     "tests/sauce_cheese_check.luau",

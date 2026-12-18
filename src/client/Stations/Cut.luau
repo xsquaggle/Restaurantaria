@@ -53,15 +53,18 @@ function Cut.new(ctx: any, container: Frame)
 	local boardH = math.min(area.Y - pad * 2, (area.X - pad * 2) / boardAspect)
 	local boardW = boardH * boardAspect
 	local pizzaSize = boardH * 0.9
+	-- The count and Undo stand in a column at the left. Where the station has the width, the
+	-- board moves right to clear them (a phone: it lay under both); otherwise it stays centred.
+	local boardX = math.min(math.max(area.X / 2, pad * 2 + undoW + boardW / 2), math.max(area.X / 2, area.X - pad - boardW / 2))
 	-- Pizza centre in station pixels: left of the board's centre to leave the cutter room.
-	local pizzaX, pizzaY = area.X / 2 - boardW * 0.06, area.Y / 2
+	local pizzaX, pizzaY = boardX - boardW * 0.06, area.Y / 2
 
 	local board = Ui.new("ImageLabel", {
 		Name = "Board",
 		BackgroundTransparency = 1,
 		ScaleType = Enum.ScaleType.Crop,
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
+		Position = UDim2.fromOffset(boardX, area.Y / 2),
 		Size = UDim2.fromOffset(boardW, boardH),
 		Parent = frame,
 	})
@@ -167,7 +170,7 @@ function Cut.new(ctx: any, container: Frame)
 		Parent = cutter,
 	})
 	Art.apply(wheel, "prop_cutter_wheel")
-	local rest = UDim2.fromOffset(math.min(pizzaX + pizzaSize * 0.5 + wheelD * 0.45, area.X / 2 + boardW * 0.5 - wheelD * 0.6), pizzaY - pizzaSize * 0.14)
+	local rest = UDim2.fromOffset(math.min(pizzaX + pizzaSize * 0.5 + wheelD * 0.45, boardX + boardW * 0.5 - wheelD * 0.6), pizzaY - pizzaSize * 0.14)
 	local REST_ANGLE = -32
 	cutter.Position = rest
 	cutter.Rotation = REST_ANGLE
