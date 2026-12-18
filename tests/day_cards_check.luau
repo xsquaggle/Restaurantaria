@@ -5,6 +5,7 @@
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config = require(Shared.Config)
 local DayCards = require(Shared.DayCards)
+local Progression = require(Shared.Progression)
 local Recipes = require(Shared.Recipes)
 
 local failures = {}
@@ -73,6 +74,14 @@ local times = Config.Shift.arrivals
 check("plain: guests", DayCards.guests(nil, 3, 6), 3)
 check("Friday: one more", DayCards.guests(C.friday, 3, 6), 4)
 check("Friday: never past the arrival list", DayCards.guests(C.friday, 6, 6), 6)
+local most = Config.Shift.customerCount
+for _, u in Progression.Upgrades do
+	most += u.effect.guests or 0
+end
+for _, p in Progression.Perks do
+	most += (p.effect.guests or 0) * p.cap
+end
+check("Friday: its extra guest comes at every upgrade", DayCards.guests(C.friday, most, #Config.Shift.arrivals), most + 1)
 check("quiet: one fewer", DayCards.guests(C.quiet, 3, 6), 2)
 check("quiet: never none", DayCards.guests(C.quiet, 1, 6), 1)
 check("plain: patience", DayCards.patience(nil, 150), 150)

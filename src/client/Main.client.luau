@@ -425,6 +425,8 @@ local function showPaper(kind: string, fresh: boolean?, after: (() -> ())?)
 		ctx.paper, ctx.paperAs = nil, nil
 		if kind == "note" then
 			ctx.noteSeen = true
+		elseif kind == "day" then
+			ctx.send("openUp", {})
 		end
 		ctx.refresh()
 		if after then
@@ -1569,6 +1571,10 @@ local function refreshSummary(snap: any)
 		if latest.settlement == "retry" then
 			ctx.send("retrySave", {})
 		elseif SummaryLines.settled(latest) and not ctx.paper then
+			local progress = ctx.snapshot.progress
+			if progress and progress.perkChoice then
+				return -- The press ended the reward motion: the level-up card comes up now.
+			end
 			local function nextDay()
 				ctx.send("newShift", {})
 			end

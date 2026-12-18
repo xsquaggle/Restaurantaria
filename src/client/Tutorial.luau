@@ -41,8 +41,10 @@ local CONTACT = 0.85
 
 -- text and legend are shown by the hint strip; an empty text points without a line.
 -- pointer "arrow" points at the target without a tap (no halo, no press).
+-- square: the target is a tool whose picture is fitted to the middle of a taller or wider cell
+-- (Make's crock, tub and bowl on an iPad), so the glove points at the picture, not the cell's edge.
 -- clear: controls the glove must not cover (it moves to a clear side, or stays away).
-export type Hint = { target: GuiObject?, text: string, from: string?, pointer: string?, legend: { { icon: string, text: string } }?, clear: { GuiObject }? }
+export type Hint = { target: GuiObject?, text: string, from: string?, pointer: string?, legend: { { icon: string, text: string } }?, clear: { GuiObject }?, square: boolean? }
 
 -- `avoid` is a control strip (the tab bar) the glove must not cover.
 function Tutorial.new(parent: GuiObject, compact: boolean, avoid: GuiObject?)
@@ -110,6 +112,11 @@ function Tutorial.new(parent: GuiObject, compact: boolean, avoid: GuiObject?)
 		if pointing then
 			local t = hint.target :: GuiObject
 			local p, s = t.AbsolutePosition - origin, t.AbsoluteSize
+			if hint.square then
+				local side = math.min(s.X, s.Y)
+				p += (s - Vector2.new(side, side)) / 2
+				s = Vector2.new(side, side)
+			end
 			-- Turn to the other side when the glove would leave the screen.
 			if from == "left" and p.X < handSize + 8 then
 				from = "right"

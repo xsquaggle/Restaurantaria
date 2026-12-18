@@ -177,7 +177,8 @@ function ShiftService.newShift(player: Player): Shift
 	local effects = Progression.effects(business(player))
 	local day = (if profile then profile.data.shiftsCompleted else 0) + 1
 	local dealt = not Config.Dev.mixedOrders
-	local card = if Config.Shift.dayCards and dealt then DayCards.forDay(day, #menu) else nil
+	-- No card under a failed load: the day counted there is not the save's.
+	local card = if Config.Shift.dayCards and dealt and not (profile and profile.status == "failed") then DayCards.forDay(day, #menu) else nil
 	return {
 		id = HttpService:GenerateGUID(false),
 		menu = menu,
@@ -185,7 +186,7 @@ function ShiftService.newShift(player: Player): Shift
 		customerCount = DayCards.guests(card, customerCountFor(player, effects), #Config.Shift.arrivals),
 		effects = effects,
 		patience = DayCards.patience(card, Config.Patience.seconds + effects.patience),
-		startedAt = now() + (if card then Config.Shift.cardReading else 0),
+		startedAt = now() + (if card then Config.Shift.cardHold else 0),
 		nextArrival = 1,
 		nextId = 1,
 		customers = {},
@@ -332,6 +333,14 @@ end
 -- Actions. Each returns (ok, reason).
 
 local Actions = {}
+
+-- The player has read the day's card: the day starts now. Nothing once it has started.
+function Actions.openUp(shift: Shift, _args: any): (boolean, string?)
+	if shift.card and shift.nextArrival == 1 then
+		shift.startedAt = math.min(shift.startedAt, now())
+	end
+	return true, nil
+end
 
 function Actions.takeOrder(shift: Shift, args: any): (boolean, string?)
 	if not isId(args.customerId) then
@@ -848,7 +857,7 @@ function Actions.serve(shift: Shift, args: any, session: Session): (boolean, str
 	customer.result.jarCoins = effects.jarCoins
 	customer.result.perkCoins = effects.perkCoins
 	customer.result.dayCoins = dayCoins
-	customer.result.dayWord = if card then card.coinWord else nil
+	customer.result.dayName = if card then card.name else nil
 	shift.tips += tip + effects.extraCoins + dayCoins
 	shift.xp += dayXp
 	finishIfDone(session)

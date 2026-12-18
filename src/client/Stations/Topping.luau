@@ -593,6 +593,8 @@ function Topping.new(ctx: any, container: Frame)
 		local cups = ((snap.progress or {}).upgrades or {}).portionCups == true
 		local customer = if current and cups then ctx.customer(snap, current.ticketId) else nil
 		local pieces = if customer then ctx.withOptimistic(current).toppings else {}
+		-- A half is judged where the piece is drawn, as the grade does (Scoring.toppings).
+		local dough = if customer then Scoring.footprint((current :: any).make) else nil
 		for id, t in trays do
 			local need = nil
 			for _, req in (if customer then Recipes.ById[customer.order.recipe].toppings else {}) do
@@ -600,7 +602,7 @@ function Topping.new(ctx: any, container: Frame)
 					-- Only pieces on the asked part of the pizza count, as in the grade.
 					local left = req.count
 					for _, piece in pieces do
-						if piece.ingredient == id and Scoring.inRegion(req.region, piece.x) then
+						if piece.ingredient == id and Scoring.inRegion(req.region, PrepGeometry.toPizza(dough, piece).x) then
 							left -= 1
 						end
 					end

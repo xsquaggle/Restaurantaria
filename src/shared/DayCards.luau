@@ -22,7 +22,6 @@ export type Card = {
 	id: string,
 	name: string,
 	line: string,
-	coinWord: string, -- in the receipt's coin line: "+3 rush hour"
 	patience: number?,
 	hurry: number?,
 	guests: number?,
@@ -37,16 +36,16 @@ export type Card = {
 }
 
 DayCards.ById = {
-	rainy = { id = "rainy", name = "Rainy day", line = "Nobody is in a hurry to leave. Guests wait 20 seconds longer.", coinWord = "rainy day", patience = 20 },
-	friday = { id = "friday", name = "Pizza Friday", line = "One more guest today, and 2 more coins for every pizza.", coinWord = "Pizza Friday", guests = 1, coins = 2 },
-	rush = { id = "rush", name = "Rush hour", line = "Guests arrive twice as fast. 3 more coins for every pizza.", coinWord = "rush hour", arrivals = 0.5, coins = 3 },
-	welldone = { id = "welldone", name = "Well-done day", line = "Everyone wants it well done. 1 more coin for every pizza.", coinWord = "well-done day", bake = "well", coins = 1 },
-	team = { id = "team", name = "Team night", line = "Three friends walk in together and order the same pizza.", coinWord = "team night", team = true },
-	newest = { id = "newest", name = "New on the menu", line = "Everyone wants your newest pizza. Half again the XP.", coinWord = "new on the menu", newest = true, xp = 1.5 },
-	big = { id = "big", name = "Big slices", line = "Every pizza is cut in 4.", coinWord = "big slices", slices = 4 },
-	party = { id = "party", name = "Party cut", line = "Every pizza is cut in 8.", coinWord = "party cut", slices = 8 },
-	quiet = { id = "quiet", name = "Quiet day", line = "One guest fewer. A pizza graded 90 or better pays double.", coinWord = "quiet day", guests = -1, ninety = 2 },
-	heat = { id = "heat", name = "Heatwave", line = "Patience melts a little faster. 4 more coins for every pizza.", coinWord = "heatwave", hurry = 0.8, coins = 4 },
+	rainy = { id = "rainy", name = "Rainy day", line = "Nobody is in a hurry to leave. Guests wait 20 seconds longer.", patience = 20 },
+	friday = { id = "friday", name = "Pizza Friday", line = "One more guest today, and 2 more coins for every pizza.", guests = 1, coins = 2 },
+	rush = { id = "rush", name = "Rush hour", line = "Guests arrive twice as fast. 3 more coins for every pizza.", arrivals = 0.5, coins = 3 },
+	welldone = { id = "welldone", name = "Well-done day", line = "Everyone wants it well done. 1 more coin for every pizza.", bake = "well", coins = 1 },
+	team = { id = "team", name = "Team night", line = "Three friends walk in together and order the same pizza.", team = true },
+	newest = { id = "newest", name = "New on the menu", line = "Everyone wants your newest pizza. Half again the XP.", newest = true, xp = 1.5 },
+	big = { id = "big", name = "Big slices", line = "Every pizza is cut in 4.", slices = 4 },
+	party = { id = "party", name = "Party cut", line = "Every pizza is cut in 8.", slices = 8 },
+	quiet = { id = "quiet", name = "Quiet day", line = "One guest fewer. A pizza graded 90 or better pays double.", guests = -1, ninety = 2 },
+	heat = { id = "heat", name = "Heatwave", line = "Patience melts a little faster. 4 more coins for every pizza.", hurry = 0.8, coins = 4 },
 } :: { [string]: Card }
 
 -- Dealt on the first four days of every week but the first; a deck, so none comes back until

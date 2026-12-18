@@ -50,6 +50,7 @@ local ICON = {
 	cut = "icon_nav_cut_idle",
 	service = "icon_service_small",
 	bonus = "tool_ladle_empty",
+	day = "icon_coin",
 }
 
 export type Built = {
@@ -276,7 +277,7 @@ function ResultReceipt.build(parent: Instance, size: Vector2, model: any, look: 
 	local iconW = px(16)
 	local rowFrames: { Frame } = {}
 	for i, row in rowsData do
-		local good = row.kind == "bonus"
+		local good = row.kind == "bonus" or row.kind == "day"
 		local colour = if good then Theme.Colour.success else MUTED
 		local r = Ui.new("Frame", {
 			Name = "Row" .. i,

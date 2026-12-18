@@ -12,12 +12,14 @@ Config.Shift = {
 	-- customerCount.
 	tutorialCustomers = 1,
 	-- Seconds after shift start when each customer arrives.
-	arrivals = { 1, 10, 24, 50, 64, 90 },
+	-- One more than the upgrades and perks can fill (6), for a day card's extra guest.
+	arrivals = { 1, 10, 24, 50, 64, 90, 104 },
 	maxActiveTickets = 3,
 	-- Days differ by a card (DayCards); false makes every day a plain one.
 	dayCards = true,
-	-- Seconds the first guest waits outside while the day's card is read.
-	cardReading = 4,
+	-- A day with a card starts when the player closes it (openUp), at the latest after this many
+	-- seconds.
+	cardHold = 20,
 }
 
 Config.Patience = {

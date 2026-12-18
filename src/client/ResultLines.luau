@@ -119,7 +119,7 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 		table.insert(named, string.format("+%d bigger tips", r.perkCoins))
 	end
 	if (r.dayCoins or 0) > 0 then
-		table.insert(named, string.format("+%d %s", r.dayCoins, r.dayWord or "today"))
+		table.insert(named, string.format("+%d %s", r.dayCoins, r.dayName or "today"))
 	end
 	if #named > 0 then
 		coins ..= " (" .. table.concat(named, ", ") .. ")"
@@ -195,6 +195,8 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 		payLines = if split then { coins, string.format("Service %d", r.wait.score) } else { coins },
 		notes = notes,
 		bonus = if r.bonus and r.bonus > 0 then r.bonusLine else nil,
+		-- The day card's coins, inside `coins`: a line of their own on the receipt.
+		day = if (r.dayCoins or 0) > 0 then { name = r.dayName or "Today", coins = r.dayCoins } else nil,
 		service = if split then r.wait.score else nil,
 		coins = paid,
 	}

@@ -2485,7 +2485,7 @@ function Make.new(ctx: any, container: Frame)
 				local _, inside, spread = MakeCheese.score(MakeCheese.pinches(m.cheese))
 				if inside < Config.Cheese.fewBelow then
 					if not shakerOn then
-						return { target = bowl, text = "Tap the cheese to pick up the shaker", from = if compact then "right" else "below" }
+						return { target = bowl, text = "Tap the cheese to pick up the shaker", from = if compact then "right" else "below", square = true }
 					end
 					return { target = pad, text = "Press and hold over the pizza to shake on cheese", from = side }
 				end
@@ -2513,7 +2513,7 @@ function Make.new(ctx: any, container: Frame)
 			-- the hand the words alone (the glove does not chase the hand).
 			local line = guideLine
 			local target = if line.target == "scoop" then crock elseif line.target == "tub" then tub else nil
-			return { target = target, text = line.text, from = if compact then "right" else "below" }
+			return { target = target, text = line.text, from = if compact then "right" else "below", square = true }
 		elseif phase == "roll" then
 			local m = shown(current)
 			if #m.strokes == 0 and not ctx.learned["Make.roll"] then

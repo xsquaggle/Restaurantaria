@@ -163,7 +163,7 @@ end
 
 -- The specs in order, from ResultLines.model: the grade's parts (Make, Bake, Cut; the older
 -- average join had Wait first), Service where it moves the coins only, then Saved sauce only
--- when it was awarded. Zero scores are shown like any other.
+-- when it was awarded and the day card's coins when it paid any. Zero scores are shown like any other.
 export type Row = { name: string, value: string, kind: string }
 
 function ServeSequence.rows(model: any): { Row }
@@ -177,6 +177,9 @@ function ServeSequence.rows(model: any): { Row }
 	if model.bonus then
 		local name, value = string.match(model.bonus, "^(.-)%s*(%+%d+)$")
 		table.insert(rows, { name = name or model.bonus, value = value or "", kind = "bonus" })
+	end
+	if model.day then
+		table.insert(rows, { name = model.day.name, value = string.format("+%d", model.day.coins), kind = "day" })
 	end
 	return rows
 end
