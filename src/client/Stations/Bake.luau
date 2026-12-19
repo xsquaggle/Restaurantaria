@@ -3,12 +3,22 @@
 -- unit; the pizza sits on its rack (scaled flat for the oven's perspective), the gauge
 -- needle sweeps from cold through the target zone toward burnt, and Take out sits on the
 -- oven's lower panel. Numbers and the gauge reading are live text on the oven's blank plates.
--- The second oven starts broken (Config.Oven.startWorking) until the coin shop's repair: cold,
--- greyed and shut, saying so on its plate and its button. DECLARED STAND-IN until Astra's
--- OVEN_BROKEN_02 arrives: the same oven art, tinted, with its window dark. The last step of the
--- repair is the player's: in the visit that bought it, the oven waits for its switch, then warms
--- up in front of them.
+-- The second oven starts broken (Config.Oven.startWorking) until the coin shop's repair, saying
+-- so on its plate and its button. Its look is Astra's AR-59 art (ar59_oven_broken: dark glass
+-- and a tilted wrench tag, same canvas and crop as prop_oven) while it is broken, and only then;
+-- without that art it falls back to the old stand-in (prop_oven tinted, its window dark). The
+-- last step of the repair is the player's: in the visit that bought it, the oven waits for its
+-- switch, then warms up in front of them. Which of these an oven is comes from
+-- HudPlan.ovenSlot, the same function the HUD pill reads (v49 OVEN-01).
+--
+-- Each occupied oven carries its pizza's ticket number ("#01", as the rail writes it) in the
+-- top left of its window, from the snapshot's slot and that pizza's ticketId (v49 OVEN-02).
+--
+-- The ovens stand on the backdrop's worktop (v49 ART-01): their opaque base is put on the
+-- worktop line of bg_bake, wherever the cover-scaled backdrop puts it on this screen, with a
+-- soft contact shadow under it. The numbers to tune are just below.
 
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 
@@ -18,8 +28,10 @@ local Assets = require(Shared.Assets)
 local Config = require(Shared.Config)
 local Recipes = require(Shared.Recipes)
 local Parent = script.Parent.Parent
+local HudPlan = require(Parent.HudPlan)
 local Motion = require(Parent.Motion)
 local MotionPlan = require(Parent.MotionPlan)
+local ScreenArea = require(Parent.ScreenArea)
 local StationLayout = require(Parent.StationLayout)
 local Theme = require(Parent.Theme)
 local Ui = require(Parent.Ui)
@@ -28,10 +40,34 @@ local Widgets = require(Parent.Widgets)
 local C = Theme.Colour
 local Bake = {}
 
+------------------------------------------------------------------------------------------
+-- Grounding (ART-01): tune these in Studio.
+-- The worktop's front edge on bg_bake (where the terracotta wall tiles meet the pale
+-- worktop), as a share of the backdrop's height. Measured on capture 40 (iPad, the backdrop
+-- exactly as tall as the screen): about 602 of 800 px. Raise it if wall shows under the ovens.
+local WORKTOP_Y = 0.752
+-- How far the oven's opaque base sinks past that line, as a share of the oven's height, so a
+-- rounding pixel never shows wall under it.
+local BASE_SINK = 0.012
+-- Where the oven art's opaque footprint ends, as a share of the oven frame's height (from the
+-- top). prop_oven is a trimmed export (Assets.Meta.oven, cropped about 0.35% top and bottom by
+-- ScaleType.Crop) and ar59_oven_broken's alpha box runs to its bottom edge, so both are 1.
+local OVEN_FOOT = 1
+-- The contact shadow: its height as a share of the oven's height (the ticket allows 2 to 4%),
+-- its width as a share of the oven's, and its transparency where it is darkest. Its centre
+-- line sits on the base, so half of it shows on the worktop in front.
+local SHADOW_H = 0.03
+local SHADOW_W = 0.98
+local SHADOW_DARKEST = 0.55
+-- The ovens never grow above the station's top edge; they shrink to stand on the worktop.
+------------------------------------------------------------------------------------------
+
 local OVEN = Assets.Meta.oven
 local NEEDLE = Assets.Meta.needle
 local NEEDLE_EASE = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local BROKEN_TINT = Color3.fromRGB(146, 142, 138)
+local BROKEN_ART = "ar59_oven_broken"
+local OVEN_ART = "prop_oven"
 local WARM_UP = 0.9 -- seconds the switched-on oven takes to come back to colour
 local GLOW_PULSE = TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 
@@ -74,26 +110,96 @@ end
 -- Full-screen art behind the station (Assets.Meta.backgrounds).
 Bake.background = "bg_bake"
 
+-- The station's top edge below the core UI area's top: Main's ctx.stationTop when it gives
+-- one, otherwise Main's own rule (the HUD sits in Roblox's top bar row when there is one,
+-- else in a 44 px strip above the stations).
+local function stationTop(ctx: any): number
+	if type(ctx.stationTop) == "number" then
+		return ctx.stationTop
+	end
+	local inset = GuiService.TopbarInset
+	return if inset.Height >= 32 and inset.Width >= 300 then 0 else 44
+end
+
+-- Where the backdrop's worktop line falls, in px from the station's top, or nil before the
+-- screen is measured. The backdrop (Main's `background`) covers the full screen, ScreenInsets
+-- None, scaled by the larger of the two ratios and aligned by its meta (default: left, centred
+-- vertically); the stations sit in the gui with the core UI insets, `stationTop` below its top.
+local function worktopLine(ctx: any): number?
+	local meta = Assets.Meta.backgrounds[Bake.background]
+	local area = ScreenArea.current
+	local full, core = area.full, area.core
+	local screenW, screenH = full.x1 - full.x0, full.y1 - full.y0
+	if not meta or screenW <= 0 or screenH <= 0 then
+		return nil
+	end
+	local k = math.max(screenW / meta.width, screenH / meta.height)
+	local bgH = math.ceil(meta.height * k)
+	local alignY = if meta.align then meta.align.Y else 0.5
+	local bgTop = full.y0 + alignY * screenH - alignY * bgH
+	return bgTop + WORKTOP_Y * bgH - (core.y0 + stationTop(ctx))
+end
+
 function Bake.new(ctx: any, container: Frame)
 	local frame = Ui.new("Frame", { Name = "Bake", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = container })
 	local area = ctx.stationSize :: Vector2
 	local pad = if ctx.compact then 6 else 16
 	local slotW = (area.X - pad * 3) / 2
+	-- Before ART-01 the ovens were centred in the station (as large as its height and their
+	-- slot allowed), which left them hanging over the wall tiles. Now their opaque base stands
+	-- on the worktop line: they keep their slot's width limit, shrink if the line is too high
+	-- for their height, and their base goes no lower than the station's bottom edge plus what
+	-- Main lets it hang past (ctx.stationOverhang, 0 when not given: the station clips).
 	local ovenH = math.min(area.Y - pad * 2, slotW / OVEN.aspect)
+	local baseY = area.Y / 2 + ovenH / 2 -- the footprint's bottom, px from the station's top
+	local worktop = worktopLine(ctx)
+	if worktop then
+		local floor = area.Y + (if type(ctx.stationOverhang) == "number" then ctx.stationOverhang else 0)
+		local grounded = math.min(slotW / OVEN.aspect, (worktop - pad) / (OVEN_FOOT - BASE_SINK), (floor - pad) / OVEN_FOOT)
+		-- A worktop far up the screen would leave a toy oven: keep the old centring then.
+		if grounded >= ovenH * 0.6 then
+			ovenH = grounded
+			baseY = math.min(worktop + BASE_SINK * ovenH, floor)
+		end
+	end
 	local ovenW = ovenH * OVEN.aspect
+	-- The frame's bottom edge, from where its opaque footprint has to end.
+	local frameBottom = baseY + (1 - OVEN_FOOT) * ovenH
 	local slots = {}
 
 	for i = 1, Config.Oven.slots do
+		local centreX = pad + (i - 1) * (slotW + pad) + slotW / 2
+		-- Contact shadow under the base, behind the oven (made first, so drawn under it): a soft
+		-- dark band whose ends fade out, centred on the base line.
+		Ui.new("Frame", {
+			Name = "Shadow" .. i,
+			BackgroundColor3 = C.ink,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(centreX, baseY),
+			Size = UDim2.fromOffset(ovenW * SHADOW_W, math.max(2, math.round(ovenH * SHADOW_H))),
+			Parent = frame,
+		}, {
+			Ui.round(),
+			Ui.new("UIGradient", {
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(0.12, SHADOW_DARKEST),
+					NumberSequenceKeypoint.new(0.88, SHADOW_DARKEST),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			}),
+		})
 		local oven = Ui.new("ImageLabel", {
 			Name = "Oven" .. i,
 			BackgroundTransparency = 1,
 			ScaleType = Enum.ScaleType.Crop,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(pad + (i - 1) * (slotW + pad) + slotW / 2, area.Y / 2),
+			AnchorPoint = Vector2.new(0.5, 1),
+			Position = UDim2.fromOffset(centreX, frameBottom),
 			Size = UDim2.fromOffset(ovenW, ovenH),
 			Parent = frame,
 		})
-		Art.apply(oven, "prop_oven")
+		Art.apply(oven, OVEN_ART)
 
 		local number = Ui.text({
 			Text = tostring(i),
@@ -237,7 +343,29 @@ function Bake.new(ctx: any, container: Frame)
 			ZIndex = 5,
 			Parent = window,
 		})
-		local slot: any = { pizza = nil, window = window, oven = oven, cold = cold, state = "working" }
+		-- The pizza's ticket number (OVEN-02): live text on a cream tag in the window's top left,
+		-- well below the gauge and its needle and clear of the slot number and the vents.
+		local ticketSize = math.clamp(math.round(ovenH * 0.06), 16, 28)
+		local ticketTag = Ui.text({
+			Name = "Ticket",
+			Text = "",
+			FontFace = Theme.Font.display,
+			TextSize = ticketSize,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextWrapped = false,
+			BackgroundColor3 = C.paper,
+			BackgroundTransparency = 0.08,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Position = UDim2.fromOffset(math.round(ovenW * 0.02), math.round(ovenH * 0.015)),
+			Size = UDim2.fromOffset(0, math.round(ticketSize * 1.35)),
+			Visible = false,
+			ZIndex = 6,
+			Parent = window,
+		})
+		Ui.corner(math.round(ticketSize * 0.5)).Parent = ticketTag
+		Ui.stroke(C.ink, if ctx.compact then 1 else 2).Parent = ticketTag
+		Ui.new("UIPadding", { PaddingLeft = UDim.new(0, math.round(ticketSize * 0.4)), PaddingRight = UDim.new(0, math.round(ticketSize * 0.4)), Parent = ticketTag })
+		local slot: any = { pizza = nil, window = window, oven = oven, cold = cold, ticket = ticketTag, state = "working", art = OVEN_ART }
 		local button = Widgets.button("Take out", function()
 			if slot.state == "switch" then
 				slot.switchOn()
@@ -271,9 +399,16 @@ function Bake.new(ctx: any, container: Frame)
 
 	local station = { frame = frame }
 
-	-- How an oven looks in each state: "working", "broken", or "switch" (repaired, waiting for the
-	-- player to switch it on). amount runs from 0 (cold) to 1 (its own colours) as it warms up.
+	-- How an oven looks in each state (HudPlan.ovenState): "working", "broken", "fixed" (paid for,
+	-- works from the next shift) or "switch" (paid for, waiting for the player to switch it on).
+	-- amount runs from 0 (cold) to 1 (its own colours) as it warms up. AR-59's broken art is
+	-- already dark, so it is drawn untinted and without the Cold overlay: never darkened twice.
 	local function paint(slot: any, amount: number)
+		if slot.art == BROKEN_ART then
+			slot.oven.ImageColor3 = Color3.new(1, 1, 1)
+			slot.cold.Visible = false
+			return
+		end
 		slot.oven.ImageColor3 = BROKEN_TINT:Lerp(Color3.new(1, 1, 1), amount)
 		slot.cold.BackgroundTransparency = 0.3 + 0.7 * amount
 		slot.cold.Visible = amount < 1
@@ -284,6 +419,12 @@ function Bake.new(ctx: any, container: Frame)
 		end
 		slot.state = state
 		Motion.stop(slot)
+		-- AR-59 only while broken; fixed, switch and working are the normal oven.
+		local art = if state == "broken" and Art.has(BROKEN_ART) then BROKEN_ART else OVEN_ART
+		if slot.art ~= art then
+			slot.art = art
+			Art.apply(slot.oven, art)
+		end
 		paint(slot, if state == "working" then 1 else 0)
 		slot.button:setHighlighted(state == "switch")
 	end
@@ -312,17 +453,14 @@ function Bake.new(ctx: any, container: Frame)
 	function station.refresh(snap: any)
 		for i, slot in slots do
 			local pizzaId = snap.ovens[i]
-			if pizzaId and i == Config.Oven.slots then
+			-- The one shared reading (HudPlan.ovenSlot, as the HUD pill): broken, fixed, waiting
+			-- for its switch, or working. Repaired on an earlier visit, or a pizza already in it,
+			-- reads as simply on.
+			local standing = HudPlan.ovenSlot(snap, i, ctx.freshOven, Config.Oven.startWorking)
+			if standing.consumesFresh then
 				ctx.freshOven = false -- A pizza went in before the switch was pressed: it is on.
 			end
-			if i > ctx.workingOvens(snap) then
-				setState(slot, "broken")
-			elseif i == Config.Oven.slots and ctx.freshOven and not pizzaId then
-				setState(slot, "switch")
-			elseif slot.state ~= "working" then
-				-- Repaired on an earlier visit, or a pizza is already in it: simply on.
-				setState(slot, "working")
-			end
+			setState(slot, standing.state)
 			slot.pizza = nil
 			if pizzaId then
 				for _, p in snap.pizzas do
@@ -333,23 +471,23 @@ function Bake.new(ctx: any, container: Frame)
 			end
 			local pizza = slot.pizza
 			slot.view.frame.Visible = pizza ~= nil
+			-- The number of the ticket whose pizza is in this slot, from the snapshot alone, so it
+			-- follows the pizza and not the selected ticket.
+			slot.ticket.Visible = pizza ~= nil
+			slot.ticket.Text = if pizza then HudPlan.ticketText(pizza.ticketId) else ""
 			local customer = if pizza then ctx.customer(snap, pizza.ticketId) else nil
 			slot.goal.Visible = customer ~= nil
 			if customer then
 				slot.goal.Rotation = needleAngle(T[customer.order.bake])
 			end
-			if slot.state == "broken" then
-				slot.button:setEnabled(false)
-				slot.button:setLabel("Fix it in the shop")
-			elseif slot.state == "switch" then
-				slot.button:setEnabled(true)
-				slot.button:setLabel("Switch it on")
-			else
+			slot.button:setLabel(standing.button)
+			if slot.state == "working" then
 				slot.button:setEnabled(pizza ~= nil and not ctx.pending[pizza.id])
-				slot.button:setLabel("Take out")
+			else
+				slot.button:setEnabled(standing.enabled)
 			end
 			if not pizza then
-				slot.reading.Text = if slot.state == "broken" then "Broken" elseif slot.state == "switch" then "Fixed!" else "Empty"
+				slot.reading.Text = standing.word
 				TweenService:Create(slot.pivot, NEEDLE_EASE, { Rotation = GAUGE.edges[1] }):Play()
 				if slot.pulse then
 					slot.pulse:Cancel()

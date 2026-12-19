@@ -35,6 +35,24 @@ local WORN_COUNTER = "prop3d_order_counter_worn"
 -- imported. Not built yet: until a model is there, an owned upgrade has no piece in the room
 -- (its benefit still works); nothing is drawn in its place.
 OrderRoom.UPGRADE_MODELS = { tipJar = "prop3d_tip_jar", bench = "prop3d_bench", awning = "prop3d_awning" }
+-- Where each one stands (version 49 review, ART-03: a paid jar left the counter bare): the
+-- bottom centre of the piece, in studs from the middle of the counter's top. The camera looks
+-- along +Z, so screen right is -X and +Z is into the room. A model's own "RoomOffset" attribute
+-- (a Vector3 in the same frame, set in Studio) wins over these.
+--  * tipJar: on the counter's right end, beside the last guest and in front of nobody. Seen and
+--    measured in Studio with the stand-in card.
+--  * bench, awning: FIRST GUESSES, not seen yet (their models are not imported): the bench on
+--    the floor against the back of the room left of centre, the awning over the window.
+-- `card` is a DECLARED STAND-IN for a model that is not imported yet: the shop card's own
+-- picture of it, cut from its ground, on a flat panel that faces the camera, at the model's
+-- measured width (Roblox import notes: the jar is 1.21 studs wide). Nothing else stands in:
+-- an owned upgrade with neither model nor card has no piece in the room.
+type Spot = { foot: Vector3, card: { art: string, width: number }? }
+OrderRoom.UPGRADE_SPOTS = {
+	tipJar = { foot = Vector3.new(-6.1, 0, 0.2), card = { art = "room_tip_jar_card", width = 1.21 } },
+	bench = { foot = Vector3.new(9, -2.9, 12) },
+	awning = { foot = Vector3.new(-2, 5.6, 13.6) },
+} :: { [string]: Spot }
 
 -- Far from the baseplate and spawn so nothing else is in shot.
 local ORIGIN = Vector3.new(0, 400, 0)
@@ -86,22 +104,57 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 	local front = ORIGIN.Z - size.Z / 2
 	local back = ORIGIN.Z + size.Z / 2
 
-	-- The upgrades this save owns, at their measured places.
+	-- The upgrades this save owns, each exactly once, at its place: the imported model, or its
+	-- declared stand-in card while the model is missing. pieces: what stands where (centre and
+	-- size in world studs), for the station's own use (the tip jar's first coin).
 	local owned = ctx.snapshot and ctx.snapshot.progress and ctx.snapshot.progress.upgrades or {}
+	local pieces: { [string]: { centre: Vector3, size: Vector3, standIn: boolean } } = {}
+	local cards: { ImageLabel } = {}
 	for id, modelName in OrderRoom.UPGRADE_MODELS do
-		if owned[id] and Model3D.has(modelName) then
-			local piece = Model3D.build(modelName)
-			local source = ReplicatedStorage:FindFirstChild("Models3D")
-			local template = source and source:FindFirstChild(modelName)
-			local offset = template and template:GetAttribute("RoomOffset")
-			if piece and typeof(offset) == "Vector3" then
-				piece.Name = modelName
-				piece.CFrame = CFrame.new(ORIGIN + Vector3.new(0, size.Y, 0) + offset) * piece.CFrame.Rotation
-				piece.Parent = folder
-			elseif piece then
-				piece:Destroy()
-				warn("[OrderRoom] " .. modelName .. " has no RoomOffset attribute; not placed")
-			end
+		local spot = OrderRoom.UPGRADE_SPOTS[id]
+		if not owned[id] or not spot then
+			continue
+		end
+		local source = ReplicatedStorage:FindFirstChild("Models3D")
+		local template = source and source:FindFirstChild(modelName)
+		local offset = template and template:GetAttribute("RoomOffset")
+		local foot = ORIGIN + Vector3.new(0, size.Y, 0) + (if typeof(offset) == "Vector3" then offset else spot.foot)
+		local piece, box = Model3D.stand(modelName, foot)
+		if piece and box then
+			piece.Name = modelName
+			piece.Parent = folder
+			pieces[id] = { centre = foot + Vector3.new(0, box.Y / 2, 0), size = box, standIn = false }
+		elseif spot.card and Art.has(spot.card.art) then
+			local meta = Assets.Meta.roomJarCard
+			local w = spot.card.width
+			local h = w / meta.aspect
+			-- The glass ends above the picture's painted shadow: that line stands on the top.
+			local panel = Instance.new("Part")
+			panel.Name = modelName .. "_card"
+			panel.Anchored = true
+			panel.CanCollide = false
+			panel.CanQuery = false
+			panel.CanTouch = false
+			panel.CastShadow = false
+			panel.Transparency = 1
+			panel.Size = Vector3.new(w, h, 0.05)
+			panel.CFrame = CFrame.new(foot + Vector3.new(0, h * (meta.foot - 0.5), 0))
+			local face = Instance.new("SurfaceGui")
+			face.Face = Enum.NormalId.Front
+			face.LightInfluence = 0
+			face.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+			face.CanvasSize = Vector2.new(407, 342)
+			face.Adornee = panel
+			face.Parent = panel
+			local picture = Instance.new("ImageLabel")
+			picture.Name = "Picture"
+			picture.BackgroundTransparency = 1
+			picture.Size = UDim2.fromScale(1, 1)
+			picture:SetAttribute("Art", spot.card.art)
+			picture.Parent = face
+			table.insert(cards, picture)
+			panel.Parent = folder
+			pieces[id] = { centre = panel.Position, size = Vector3.new(w, h, w), standIn = true }
 		end
 	end
 
@@ -166,7 +219,7 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 	folder.Parent = workspace
 
 	local camera = workspace.CurrentCamera
-	local room = { line = 0, folder = folder, origin = ORIGIN, size = size }
+	local room = { line = 0, folder = folder, origin = ORIGIN, size = size, pieces = pieces }
 
 	-- Solve the camera so the counter spans the work surface (plus bleed) and its far top
 	-- edge lands on LINE of the work surface's height.
@@ -248,6 +301,9 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 			for _, tile in tiles do
 				Art.apply(tile, tile:GetAttribute("Art") :: string)
 			end
+			for _, picture in cards do
+				Art.apply(picture, picture:GetAttribute("Art") :: string)
+			end
 			if owner == nil then
 				saved = {
 					Ambient = Lighting.Ambient,
@@ -275,6 +331,9 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 			RunService:UnbindFromRenderStep(binding)
 			for _, tile in tiles do
 				Art.release(tile)
+			end
+			for _, picture in cards do
+				Art.release(picture)
 			end
 			if owner == room then
 				owner = nil

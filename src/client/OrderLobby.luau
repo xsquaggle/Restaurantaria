@@ -10,12 +10,14 @@
 -- the window opening has no frame or glazing yet.
 --
 -- Shown only when ReplicatedStorage's "LobbyShell" attribute is "inherited" or "restored";
--- otherwise the painted backdrop stays. In Studio the declared planning geometry (window
+-- otherwise the painted backdrop stays. While "inherited" it also carries the AR-58 room wear
+-- marks (OrderLobby.WEAR, OrderLobby.hideRepair). In Studio the declared planning geometry (window
 -- view reserve and the customer route) is laid out with it, in yellow and labelled.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
+local Art = require(ReplicatedStorage.Shared.Art)
 local Model3D = require(ReplicatedStorage.Shared.Model3D)
 
 local OrderLobby = {}
@@ -137,6 +139,138 @@ local function template(name: string): MeshPart?
 	return t
 end
 
+-- Room wear (AR-58): removable marks laid over the inherited shell, each belonging to one
+-- future repair ("paint", "window", "floor", the AR-64 shop repairs) so the repaired room can
+-- clear it completely. The shell's finish is one state for the whole room, so the marks show
+-- only while the whole shell is "inherited", never on the restored one.
+--
+-- Each mark is a 1024 px image with a transparent background and a centre anchor, shown on a
+-- thin invisible part just in front of its surface through a SurfaceGui ImageLabel: that goes
+-- through Art.apply (uploaded ids, and Studio dev art before upload), keeps the image's alpha,
+-- sets opacity with ImageTransparency, and with LightInfluence 1 is lit with the wall instead
+-- of glowing like the unlit painted backdrop. The counter still hides what is behind it.
+--
+-- Surfaces, in studs from the sheet origin. `pos` is in the surface's own plane: X is the
+-- sheet's X (screen left is +X); Y is height above the floor on the walls and distance into
+-- the room (+Z) on the floor. Each frame turns a part's front (-Z) to face the camera.
+local WEAR_GAP = 0.04
+local WEAR_SURFACES: { [string]: CFrame } = {
+	-- Back-wall inner face (Z 22), upper cream plaster above the wainscot (3.3 high).
+	wall = CFrame.new(0, 0, BACK - WEAR_GAP),
+	-- Front of the back wainscot boards (Z 21.8, 0.5 to 3.3 high).
+	wainscot = CFrame.new(0, 0, BACK - 0.2 - WEAR_GAP),
+	-- Window wall (X 4 to -8): no glazing is built yet, so this is the middle of the wall's
+	-- depth until the glass exists.
+	glass = CFrame.new(0, 0, BACK + 0.5),
+	-- Floor tiles' top (Y 0), face turned up; the image's top points into the room.
+	floor = CFrame.new(0, WEAR_GAP, 0) * CFrame.Angles(math.pi / 2, 0, 0),
+}
+
+export type Wear = {
+	id: string, -- also names the Studio override attribute "LobbyWear_<id>"
+	image: string,
+	repair: string,
+	surface: string,
+	pos: Vector2, -- centre of the 1024 px image, studs on the surface
+	size: number, -- studs the whole square image spans (the painted area is ~70% of it)
+	opacity: number,
+	spin: number?, -- degrees in the surface plane, for tuning
+	on: boolean,
+}
+
+-- First places, from the camera solve (eye 22 studs before the counter, the back wall ~46
+-- away; the three guests at X +4.2, 0, -4.2 cover the back wall from about X +10.6 to -10.6,
+-- and the rail starts near X -14). At most two obvious marks in the phone crop: the peel left
+-- of the left guest and the stain right of the right guest, so one stays in sight with all
+-- three guests there. Nothing sits on or over the counter top. The crack and the scuff are
+-- placed but off; switch them per screen with `on` or the attribute.
+OrderLobby.WEAR = {
+	{
+		id = "mint_peel", image = "ar58_wear_mint_peel", repair = "paint", surface = "wainscot",
+		pos = Vector2.new(12.4, 2.35), size = 2.4, opacity = 1, on = true,
+	},
+	{
+		id = "plaster_stain", image = "ar58_wear_plaster_stain", repair = "paint", surface = "wall",
+		pos = Vector2.new(-12.6, 6.8), size = 2.8, opacity = 0.45, on = true,
+	},
+	{
+		id = "glass_crack", image = "ar58_wear_glass_crack", repair = "window", surface = "glass",
+		pos = Vector2.new(-5.2, 9.4), size = 2.2, opacity = 1, on = false,
+	},
+	{
+		id = "floor_scuff", image = "ar58_wear_floor_scuff", repair = "floor", surface = "floor",
+		pos = Vector2.new(10.5, 4.5), size = 2.4, opacity = 1, on = false,
+	},
+} :: { Wear }
+
+-- Repairs done on this client; later builds skip their marks.
+local repaired: { [string]: boolean } = {}
+-- Lobbies built and not yet destroyed, so a repair clears its marks in every one of them.
+local live: { [Folder]: boolean } = {}
+
+local function wearOn(w: Wear): boolean
+	local override = ReplicatedStorage:GetAttribute("LobbyWear_" .. w.id)
+	if typeof(override) == "boolean" then
+		return override
+	end
+	return w.on
+end
+
+local function buildWear(folder: Folder, origin: CFrame)
+	for _, w in OrderLobby.WEAR do
+		local surface = WEAR_SURFACES[w.surface]
+		if surface == nil or repaired[w.repair] or not wearOn(w) or not Art.has(w.image) then
+			continue
+		end
+		local part = Instance.new("Part")
+		part.Name = "Wear_" .. w.id
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+		part.CastShadow = false
+		part.Transparency = 1
+		part.Size = Vector3.new(w.size, w.size, 0.02)
+		part.CFrame = origin * surface * CFrame.new(w.pos.X, w.pos.Y, 0) * CFrame.Angles(0, 0, math.rad(w.spin or 0))
+		part:SetAttribute("Repair", w.repair)
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = Enum.NormalId.Front
+		gui.LightInfluence = 1
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 100
+		local image = Instance.new("ImageLabel")
+		image.BackgroundTransparency = 1
+		image.Size = UDim2.fromScale(1, 1)
+		image.ScaleType = Enum.ScaleType.Fit
+		image.ImageTransparency = 1 - w.opacity
+		image.Parent = gui
+		gui.Parent = part
+		if Art.apply(image, w.image) then
+			part.Parent = folder
+		else
+			part:Destroy()
+		end
+	end
+end
+
+-- Clears every mark of a repair ("paint", "window" or "floor") from the lobbies built now and
+-- keeps it off in later builds: no worn mark may survive its own repair.
+function OrderLobby.hideRepair(repair: string)
+	repaired[repair] = true
+	for folder in live do
+		for _, child in folder:GetChildren() do
+			if child:GetAttribute("Repair") == repair then
+				local gui = child:FindFirstChildWhichIsA("SurfaceGui")
+				local label = gui and gui:FindFirstChildWhichIsA("ImageLabel")
+				if label then
+					Art.release(label)
+				end
+				child:Destroy()
+			end
+		end
+	end
+end
+
 function OrderLobby.state(): string?
 	local s = ReplicatedStorage:GetAttribute("LobbyShell")
 	return if s == "inherited" or s == "restored" then s else nil
@@ -250,6 +384,13 @@ function OrderLobby.build(originPos: Vector3): Folder?
 		part.CastShadow = false
 		part.Parent = folder
 	end
+	if state == "inherited" then
+		buildWear(folder, origin)
+	end
+	live[folder] = true
+	folder.Destroying:Connect(function()
+		live[folder] = nil
+	end)
 	if RunService:IsStudio() then
 		planning(origin).Parent = folder
 	end

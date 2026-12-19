@@ -22,6 +22,7 @@ local Theme = require(Parent.Theme)
 local Ui = require(Parent.Ui)
 local Widgets = require(Parent.Widgets)
 local Motion = require(Parent.Motion)
+local NextStep = require(Parent.NextStep)
 local OrderRoom = require(Parent.OrderRoom)
 local OrderCrowd = require(Parent.OrderCrowd)
 local ServeReaction = require(Parent.ServeReaction)
@@ -118,7 +119,8 @@ function Order.new(ctx: any, container: Frame)
 	local tagH = if tag.column
 		then tag.padY * 2 + math.max(tag.face, tag.line + tag.nameGap + tag.track)
 		else tag.padY * 2 + tag.line + tag.nameGap + math.max(tag.face, tag.track)
-	local statusText: string? = nil
+	-- What the strip's line is worked out from (NextStep): set by refresh, read every frame.
+	local counter = { waiting = 0, full = false, arriving = false }
 	local selected: number? = nil
 	-- Take order is the rail's action, like Send to oven and Serve.
 	local takeButton: Widgets.Button
@@ -145,6 +147,93 @@ function Order.new(ctx: any, container: Frame)
 	takeButton.frame.Parent = ctx.actionHost("Order")
 
 	local people: { [number]: any } = {}
+
+	-- The tip jar's first coin (version 49 review, ART-03; Astra's AR-66 effects). In the visit
+	-- that bought the jar, it stands on the counter from the next day on, and until it is tapped
+	-- once a glint twinkles on it and the strip invites the tap. The tap is a flourish and nothing
+	-- more: a coin arcs in (0 to 0.28 s), one glint answers at the jar's mouth (0.24 to 0.42 s),
+	-- and both are cleared; the jar keeps the coins it is drawn with. The jar's coin per pizza
+	-- was settled by the server when the shift began and never waits for this. It can be left
+	-- alone for good (it takes no other control's place), it is not offered again once tapped,
+	-- and with reduced motion the tap simply ends it.
+	local jar = if room and ctx.fresh and ctx.fresh.tipJar then room.pieces.tipJar else nil
+	local jarTap: TextButton? = nil
+	local jarGlint: ImageLabel? = nil
+	local jarPlaced = false
+	local JAR_COIN, JAR_GLINT_AT, JAR_GLINT = 0.28, 0.24, 0.18
+	if jar then
+		local tap = Ui.new("TextButton", {
+			Name = "JarFirstCoin",
+			Text = "",
+			AutoButtonColor = false,
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(56, 56),
+			Visible = false,
+			ZIndex = 4,
+			Parent = frame,
+		})
+		local glint = Ui.new("ImageLabel", {
+			Name = "Glint",
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.72, 0.2),
+			Size = UDim2.fromScale(0.62, 0.62),
+			ZIndex = 5,
+			Parent = tap,
+		})
+		Art.apply(glint, "ar66_fx_glint")
+		jarTap, jarGlint = tap, glint
+		tap.Activated:Connect(function()
+			if jarTap ~= tap then
+				return
+			end
+			jarTap, jarGlint = nil, nil
+			ctx.fresh.tipJar = nil
+			tap.Active = false
+			local function clear()
+				tap:Destroy()
+			end
+			if Motion.reduced() or not Art.has("ar66_fx_coin_trail") then
+				clear()
+				return
+			end
+			glint.Visible = false
+			-- The coin comes down from the upper left into the jar's mouth: Astra's trail turned so
+			-- its largest coin leads.
+			local side = tap.AbsoluteSize.X
+			local coin = Ui.new("ImageLabel", {
+				Name = "Coin",
+				BackgroundTransparency = 1,
+				ScaleType = Enum.ScaleType.Fit,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Rotation = 100,
+				Size = UDim2.fromOffset(side * 1.5, side * 1.5),
+				ZIndex = 6,
+				Parent = tap,
+			})
+			Art.apply(coin, "ar66_fx_coin_trail")
+			local from, to = Vector2.new(-0.55, -1.25), Vector2.new(0.42, 0.1)
+			Motion.run(Motion.keyOf(tap, "coin"), JAR_COIN, function(p: number)
+				local at = from:Lerp(to, p)
+				-- A shallow arc: it rises a little before it falls.
+				coin.Position = UDim2.fromScale(at.X, at.Y - 0.35 * math.sin(p * math.pi) * (1 - p))
+				coin.ImageTransparency = if p > 0.8 then (p - 0.8) / 0.2 else 0
+			end, function()
+				coin:Destroy()
+			end)
+			Motion.after(Motion.keyOf(tap, "glintAt"), JAR_GLINT_AT, function()
+				glint.Visible = true
+				glint.Position = UDim2.fromScale(0.5, 0.18)
+				local scale = Motion.scale(glint)
+				Motion.run(Motion.keyOf(tap, "glint"), JAR_GLINT, function(p: number)
+					scale.Scale = 0.6 + 0.9 * p
+					glint.ImageTransparency = p
+				end, clear)
+			end)
+		end)
+	end
 
 	-- 3D: the customer is a figure in the room; the station draws their tag (Astra's cream
 	-- card holding the name and patience meter), and the tag and the body below it down to the
@@ -397,11 +486,9 @@ function Order.new(ctx: any, container: Frame)
 		local arriving = #waiting == 0 and not full and #snap.customers < snap.customerCount
 		takeButton:setEnabled(selected ~= nil and not full)
 		takeButton:setStandby(arriving)
-		-- The action keeps its name; why it is unavailable goes on the hint strip.
-		statusText = if arriving then "Next customer on the way. Check your pizzas."
-			elseif #waiting == 0 then "No one waiting. Check your pizzas."
-			elseif full then "Rail full: serve a pizza to free a ticket"
-			else nil
+		-- The action keeps its name; why it is unavailable, and what to do meanwhile, goes on
+		-- the hint strip (status below).
+		counter.waiting, counter.full, counter.arriving = #waiting, full, arriving
 	end
 
 	local lastTick: number? = nil
@@ -409,6 +496,23 @@ function Order.new(ctx: any, container: Frame)
 		local dt = if lastTick then math.min(now - lastTick, 0.1) else 0
 		lastTick = now
 		local tagW = tag.width
+		if jar and jarTap and room then
+			-- The tap target sits on the jar: at least 56 px, more where the jar is larger.
+			if not jarPlaced then
+				local c = room.project(jar.centre)
+				local l = room.project(jar.centre - Vector3.new(jar.size.X / 2, 0, 0))
+				local r = room.project(jar.centre + Vector3.new(jar.size.X / 2, 0, 0))
+				local side = math.max(56, math.round(math.abs(r.X - l.X) * 1.25))
+				jarTap.Position = UDim2.fromOffset(math.round(c.X), math.round(c.Y))
+				jarTap.Size = UDim2.fromOffset(side, side)
+				jarTap.Visible = true
+				jarPlaced = true
+			end
+			if jarGlint then
+				-- A slow twinkle; a steady glint with reduced motion.
+				jarGlint.ImageTransparency = if Motion.reduced() then 0.15 else 0.25 + 0.45 * (0.5 + 0.5 * math.sin(now * 3.2))
+			end
+		end
 		if crowd then
 			crowd.tick(dt)
 			tagW = math.min(tag.width, math.floor(crowd.spacing() / tag.chosen) - tag.space)
@@ -544,8 +648,40 @@ function Order.new(ctx: any, container: Frame)
 		return if crowd then crowd.avatar(customer.id, customer.look) else nil
 	end
 
-	function station.status(_snap: any): any
-		return if statusText then { text = statusText } else nil
+	-- The strip's line: with nobody left to take an order from, the next useful thing (an oven
+	-- to empty first), never "No one waiting" over a full counter (NextStep, PROG-05). Asked
+	-- every frame, so an oven turning Ready shows at once.
+	function station.status(snap: any, now: number?): any
+		local at = now or workspace:GetServerTimeNow()
+		local ovens: { NextStep.Oven } = {}
+		local cutting: { number } = {}
+		local making: { number } = {}
+		for _, p in snap.pizzas do
+			if p.stage == "cutting" then
+				table.insert(cutting, p.ticketId)
+			elseif p.stage == "topping" then
+				table.insert(making, p.ticketId)
+			end
+		end
+		table.sort(cutting)
+		table.sort(making)
+		for i = 1, #snap.ovens do
+			local pizzaId = snap.ovens[i]
+			if pizzaId then
+				for _, p in snap.pizzas do
+					local customer = if p.id == pizzaId then ctx.customer(snap, p.ticketId) else nil
+					if customer and p.bakeStart then
+						table.insert(ovens, { ticket = p.ticketId, state = ctx.ovenStatus(customer.order.bake, at - p.bakeStart).state })
+					end
+				end
+			end
+		end
+		local text = NextStep.line({ waiting = counter.waiting, full = counter.full, arriving = counter.arriving, ovens = ovens, cutting = cutting, making = making })
+		if not text and jarTap then
+			-- Nothing more pressing to say: the new jar's first coin.
+			text = "Tap your new tip jar to drop in its first coin"
+		end
+		return if text then { text = text } else nil
 	end
 
 	-- First-shift pointer: Take order, once someone is waiting and a ticket slot is free.

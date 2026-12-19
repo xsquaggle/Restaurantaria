@@ -233,6 +233,9 @@ local ctx: any = {
 	-- The second oven was bought in this visit and not switched on yet (the last step is the
 	-- player's: roadmap version 2, "you finish each fix yourself").
 	freshOven = false,
+	-- Upgrades bought in this visit whose arrival in the room has not been met yet (the tip
+	-- jar's first coin, Order). Cosmetic only: nothing the server decides waits on it.
+	fresh = {} :: { [string]: boolean },
 }
 
 function ctx.send(action: string, args: any, done: any)
@@ -392,6 +395,9 @@ ctx.openShop = function(page: number?)
 		ctx.send("buyUpgrade", { id = id }, function(ok: boolean)
 			if ok and id == "secondOven" then
 				ctx.freshOven = true
+			end
+			if ok then
+				ctx.fresh[id] = true
 			end
 			done(ok)
 		end)
@@ -569,6 +575,11 @@ local function buildLayout()
 	-- ticket has room for its requirement icons; wide screens keep the full-width tab row.
 	local railH = if compact then size.Y - top else stationH + stripH
 	ctx.stationSize = Vector2.new(size.X - railW, stationH)
+	-- Where the work surface starts below the screen's top, and how far below its bottom edge a
+	-- station may draw (the hint strip's band): Bake stands its ovens on the backdrop's worktop,
+	-- which on a phone lies a few pixels under the strip (version 49 review, ART-01).
+	ctx.stationTop = top
+	ctx.stationOverhang = stripH
 
 	local root = Ui.new("Frame", { Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = gui })
 
@@ -812,13 +823,15 @@ local function buildLayout()
 		ctx.switchTo("Bake")
 	end)
 
-	-- Stations: each fills the work surface left of the rail.
+	-- Stations: each fills the work surface left of the rail. The clip runs on under the hint
+	-- strip's band, so what stands on a backdrop's worktop (Bake's ovens) can reach it there;
+	-- each station's own frame keeps the work surface's height.
 	local stationArea = Ui.new("Frame", {
 		Name = "Stations",
 		BackgroundTransparency = 1,
 		ClipsDescendants = true,
 		Position = UDim2.fromOffset(0, top),
-		Size = UDim2.fromOffset(ctx.stationSize.X, stationH),
+		Size = UDim2.fromOffset(ctx.stationSize.X, stationH + stripH),
 		Parent = root,
 	})
 
@@ -939,7 +952,7 @@ local function buildLayout()
 
 	local stations = {}
 	for _, name in STATION_ORDER do
-		local holder = Ui.new("Frame", { Name = name, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, Parent = stationArea })
+		local holder = Ui.new("Frame", { Name = name, BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, stationH), Visible = false, Parent = stationArea })
 		stations[name] = Stations[name].new(ctx, holder)
 		stations[name].holder = holder
 	end
@@ -1715,6 +1728,24 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 	local receiptSize = if Art.has(ResultReceipt.ART)
 		then ResultReceipt.fit(ui.root.AbsoluteSize.X - 34, ui.navTop + 6 - holderPos.Y, compact)
 		else nil
+	-- MOT-03 (version 49 review): over the Order room the receipt keeps 8 px clear of every
+	-- customer's head (where they stand at the counter or a pace back; an empty spot counts as
+	-- if someone stood there). Same anchor (top right), same content: first at its usual
+	-- size, else as large as clears, never below the phone receipt's height; where even that
+	-- meets a head (phones), the customers sidestep left while it shows (OrderCrowd.reserve)
+	-- and step back once it has gone. Boxes in Order station px.
+	local OrderCrowd = require(script.Parent.OrderCrowd)
+	OrderCrowd.release()
+	local orderFrame = ui.stations.Order.frame
+	local keepClear: { x0: number, y0: number, x1: number, y1: number }? = nil
+	if receiptSize and ctx.station == "Order" and orderFrame then
+		local at = orderFrame.AbsolutePosition
+		local right = ui.root.AbsolutePosition.X + ui.root.AbsoluteSize.X - 17 - at.X
+		local top = ui.toastHolder.AbsolutePosition.Y - at.Y
+		local w, h = ServeSequence.clearSize(receiptSize.X, receiptSize.Y, right, top, OrderCrowd.zones(), OrderCrowd.MARGIN, ResultReceipt.ASPECT, math.min(receiptSize.Y, ResultReceipt.PHONE_H))
+		receiptSize = Vector2.new(w, h)
+		keepClear = { x0 = right - w, y0 = top, x1 = right, y1 = top + h }
+	end
 	local toast: any
 	local coin: any
 	local receipt: ResultReceipt.Built? = nil
@@ -1751,6 +1782,14 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 		-- worktop so the text keeps its size, and has the ticket area to itself (cover below).
 		toast.AnchorPoint = Vector2.new(1, 0)
 		toast.Position = UDim2.new(0, ui.root.AbsoluteSize.X - 17 - holderPos.X, 0, 0)
+		if keepClear then
+			-- From now (during the customer's reaction, before the receipt comes in) until the
+			-- receipt is gone: removed, filed, closed or replaced.
+			OrderCrowd.reserve(keepClear, toast)
+			toast.Destroying:Connect(function()
+				OrderCrowd.release(toast)
+			end)
+		end
 	else
 		local padX, padY = if compact then 10 else 16, if compact then 8 else 12
 		local titleSize = if compact then 18 else 24
@@ -2226,13 +2265,17 @@ RunService.RenderStepped:Connect(function()
 				end
 			end
 		end
+		-- The pill reads the oven's standing from the function Bake reads (HudPlan.ovenSlot,
+		-- version 49 review OVEN-01: the pill said Broken after a paid repair, then Empty while
+		-- Bake said Fixed). A pizza that went in before the switch was pressed means it is on.
+		local baking = nil
 		if pizza then
 			local customer = ctx.customer(snap, pizza.ticketId)
-			local status = ctx.ovenStatus(customer.order.bake, now - pizza.bakeStart)
-			slot:set(status.progress, status.state, tostring(i), if ctx.compact then status.word else status.text)
-			alert = alert or status.alert
-		else
-			slot:set(0, "idle", tostring(i), if i > ctx.workingOvens(snap) then "Broken" else "Empty")
+			baking = ctx.ovenStatus(customer.order.bake, now - pizza.bakeStart)
+			alert = alert or baking.alert
+		end
+		if slot:setOven(snap, i, ctx.freshOven, Config.Oven.startWorking, baking).consumesFresh then
+			ctx.freshOven = false
 		end
 	end
 	-- Bake's count is teal while pizzas just bake, red once one needs taking out.

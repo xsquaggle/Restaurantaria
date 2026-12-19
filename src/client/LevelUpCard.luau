@@ -6,10 +6,15 @@
 -- 04-level-up-card.png (title, unlock strip, "Choose 1 perk", three equal choices), rebuilt in
 -- live text. Functional pass: no motion or sound (deferred to the polish pass).
 --
--- Supplied art: ui_panel_summary (the card), ui_button_secondary_* (the choices, through
--- Widgets.button), topping_<art>_1 (the new topping). Declared stand-ins until art arrives
+-- Supplied art: ui_panel_summary (the card), ui_button_secondary_idle / _pressed (the choice
+-- surfaces), topping_<art>_1 (the new topping), ar67_unlock_* (the pizza levels 4 to 6 open,
+-- AR-67; left out until uploaded). Declared stand-ins until art arrives
 -- (rundown/ART-REQUESTS-PENDING.md): no chef-hat badge by the title and no perk icons; the
 -- choices are text only.
+--
+-- Each perk is ONE selectable surface with its name and its benefit inside it (audit v49
+-- PROG-02): the benefit used to sit under a name-only button as fine print, so the player
+-- chose by name and read the effect afterwards.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -46,6 +51,39 @@ function LevelUpCard.unlockLines(level: number): (string?, string?)
 	local pizzas = if #names > 0 then (if #names == 1 then "New pizza: " else "New pizzas: ") .. table.concat(names, ", ") else nil
 	return topping, pizzas
 end
+
+-- AR-67's pizza for the recipe a level opens (levels 4 to 6), by Recipes id, so it follows the
+-- recipe if the unlock order changes.
+local UNLOCK_PIZZA: { [string]: string } = {
+	mushpep = "ar67_unlock_mushroom_pepperoni",
+	garden = "ar67_unlock_garden",
+	halfolive = "ar67_unlock_half_half",
+}
+
+-- The picture of the pizza a level opens, if it has one (not whether it is uploaded yet).
+function LevelUpCard.unlockPicture(level: number): string?
+	local u = Progression.Unlocks[level]
+	if not u then
+		return nil
+	end
+	for _, id in u.recipes do
+		if UNLOCK_PIZZA[id] then
+			return UNLOCK_PIZZA[id]
+		end
+	end
+	return nil
+end
+
+-- The perk choice surface, in card units. Sized for names and benefits 30% longer than
+-- today's: the name keeps one line and shrinks no lower than its floor (16 phone, 18 desktop);
+-- the benefit has room for two lines at its full size (Nunito's line is about 1.37 em) and
+-- shrinks no lower than 14 phone, 16 desktop. slice: the cream button art's SliceScale, small
+-- enough that its rounded ends stay corners and do not cut into the two lines of words.
+-- maxW keeps a two-choice offer from stretching into long bars.
+local CHOICE = {
+	compact = { padX = 12, padTop = 8, padBottom = 12, gap = 2, title = 18, titleMin = 16, benefit = 16, benefitMin = 14, slice = 0.35, maxW = 260 },
+	wide = { padX = 16, padTop = 12, padBottom = 18, gap = 4, title = 24, titleMin = 18, benefit = 20, benefitMin = 16, slice = 0.5, maxW = 320 },
+}
 
 export type View = { holder: GuiObject, level: number, destroy: (View) -> (), failed: (View, string?) -> () }
 
@@ -118,7 +156,14 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	-- The unlock strip: secondary, no button or price (the unlock is free, Lawson 00:48 2 Dec).
 	local toppingLine, pizzaLine = LevelUpCard.unlockLines(choice.level)
 	if toppingLine then
-		local stripH = if compact then 44 else 60
+		-- The pizza the level opens stands at the strip's right end, once uploaded; the strip
+		-- grows for it so it reads as a pizza, not a dot.
+		local pizzaArt = LevelUpCard.unlockPicture(choice.level)
+		if pizzaArt and not Art.has(pizzaArt) then
+			pizzaArt = nil
+		end
+		local stripH = if pizzaArt then (if compact then 56 else 84) else (if compact then 44 else 60)
+		local pizzaW = if pizzaArt then stripH - 6 else 0
 		local strip = Ui.new("Frame", {
 			Name = "Unlock",
 			LayoutOrder = 2,
@@ -149,10 +194,23 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			TextSize = if compact then 16 else 20,
 			FontFace = Theme.Font.bodySemi,
 			Position = UDim2.fromOffset(stripH + 12, 0),
-			Size = UDim2.new(1, -(stripH + 20), 1, 0),
+			Size = UDim2.new(1, -(stripH + 20) - (if pizzaArt then pizzaW + 12 else 0), 1, 0),
 			ZIndex = 43,
 			Parent = strip,
 		})
+		if pizzaArt then
+			local pizza = Ui.new("ImageLabel", {
+				Name = "Pizza",
+				BackgroundTransparency = 1,
+				ScaleType = Enum.ScaleType.Fit,
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.new(1, -10, 0.5, 0),
+				Size = UDim2.fromOffset(pizzaW, pizzaW),
+				ZIndex = 43,
+				Parent = strip,
+			})
+			Art.apply(pizza, pizzaArt)
+		end
 	end
 
 	local subSize = if compact then 20 else 26
@@ -168,11 +226,16 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		Parent = list,
 	})
 
+	local spec = if compact then CHOICE.compact else CHOICE.wide
+	local titleBox = math.ceil(spec.title * 1.3)
+	local benefitBox = math.ceil(spec.benefit * 1.4 * 2)
+	-- 91 on a phone, 122 on desktop: well over the 48 px touch floor.
+	local choiceH = spec.padTop + titleBox + spec.gap + benefitBox + spec.padBottom
 	local row = Ui.new("Frame", {
 		Name = "Perks",
 		LayoutOrder = 4,
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, if compact then 92 else 120),
+		Size = UDim2.new(1, 0, 0, choiceH),
 		ZIndex = 42,
 		Parent = list,
 	}, {
@@ -198,7 +261,8 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 
 	local busy = false
 	local n = #choice.offer
-	local colW = math.floor(((w - 48) - 12 * (n - 1)) / math.max(n, 1))
+	local colW = math.min(spec.maxW, math.floor(((w - 48) - 12 * (n - 1)) / math.max(n, 1)))
+	local sm = Assets.Meta.buttonSecondary
 	for i, id in choice.offer do
 		local perk = Progression.PerkById[id]
 		if not perk then
@@ -206,6 +270,9 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		end
 		local col = Ui.new("Frame", { Name = id, LayoutOrder = i, BackgroundTransparency = 1, Size = UDim2.new(0, colW, 1, 0), ZIndex = 42, Parent = row })
 		-- An invisible guard while a choice is saving: every option stays as it looks.
+		-- Widgets.button keeps the hit area, the press and the double-tap guard; its own label
+		-- and pill art give way to the surface below (the pill, drawn at this height, would round
+		-- its ends into the words).
 		local button = Widgets.button(perk.name, function()
 			if busy then
 				return
@@ -220,20 +287,88 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 				end
 			end)
 		end, "secondary")
-		button.frame.Size = UDim2.new(1, 0, 0, if compact then 52 else 66)
+		button.frame.Size = UDim2.fromScale(1, 1)
 		button.frame.ZIndex = 43
 		button.frame.Parent = col
-		Ui.text({
+		button:setLabel("")
+		for _, part in { "Art", "ArtFade" } do
+			local own = button.body:FindFirstChild(part)
+			if own and own:IsA("GuiObject") then
+				own.Visible = false
+			end
+		end
+		-- The surface lives in the button's body, so the shared press scale moves it and its
+		-- words together; the hit stays above it.
+		local surface = Ui.new("ImageLabel", {
+			Name = "Surface",
+			BackgroundTransparency = 1,
+			BackgroundColor3 = C.paper,
+			Size = UDim2.fromScale(1, 1),
+			ScaleType = Enum.ScaleType.Slice,
+			SliceCenter = sm.slice,
+			SliceScale = spec.slice,
+			ZIndex = 1,
+			Parent = button.body,
+		})
+		if not Art.apply(surface, "ui_button_secondary_idle") then
+			-- Art not there (a fresh place before upload): a plain cream tile with a teal edge.
+			surface.BackgroundTransparency = 0
+			Ui.corner(14).Parent = surface
+			Ui.stroke(C.actionEdge, 2).Parent = surface
+		else
+			local function look(down: boolean)
+				Art.apply(surface, if down then "ui_button_secondary_pressed" else "ui_button_secondary_idle")
+			end
+			button.hit.MouseButton1Down:Connect(function()
+				look(true)
+			end)
+			button.hit.MouseButton1Up:Connect(function()
+				look(false)
+			end)
+			button.hit.MouseLeave:Connect(function()
+				look(false)
+			end)
+			button.hit.Activated:Connect(function()
+				look(false)
+			end)
+		end
+		local words = Ui.new("Frame", {
+			Name = "Words",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(spec.padX, spec.padTop),
+			Size = UDim2.new(1, -2 * spec.padX, 1, -(spec.padTop + spec.padBottom)),
+			ZIndex = 2,
+			Parent = surface,
+		})
+		local title = Ui.text({
+			Name = "Title",
+			Text = perk.name,
+			FontFace = Theme.Font.display,
+			TextSize = spec.title,
+			TextScaled = true,
+			TextWrapped = false,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Size = UDim2.new(1, 0, 0, titleBox),
+			ZIndex = 2,
+			Parent = words,
+		})
+		Ui.new("UITextSizeConstraint", { MinTextSize = spec.titleMin, MaxTextSize = spec.title, Parent = title })
+		local benefit = Ui.text({
 			Name = "Benefit",
 			Text = Progression.benefit(perk.effect),
-			TextSize = if compact then 16 else 18,
+			FontFace = Theme.Font.bodySemi,
+			TextSize = spec.benefit,
+			TextColor3 = C.action,
+			TextScaled = true,
+			TextWrapped = true,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Position = UDim2.new(0, 0, 0, (if compact then 52 else 66) + 4),
-			Size = UDim2.new(1, 0, 1, -((if compact then 52 else 66) + 4)),
-			TextYAlignment = Enum.TextYAlignment.Top,
-			ZIndex = 43,
-			Parent = col,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			Position = UDim2.fromOffset(0, titleBox + spec.gap),
+			Size = UDim2.new(1, 0, 0, benefitBox),
+			ZIndex = 2,
+			Parent = words,
 		})
+		Ui.new("UITextSizeConstraint", { MinTextSize = spec.benefitMin, MaxTextSize = spec.benefit, Parent = benefit })
 	end
 
 	local view: View

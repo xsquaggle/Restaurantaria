@@ -225,6 +225,103 @@ end
 check("phone: the longest oven word is Overdone", HudPlan.ovenWordWidth(true, 16), HudPlan.textWidth("Overdone", 16))
 check("wide: the countdown is the longest", HudPlan.ovenWordWidth(false, 22), HudPlan.textWidth("Cooking 12s", 22))
 
+-- One oven standing for the HUD pill and Bake (v49 OVEN-01, "Agree on the paid repair"). The
+-- second oven starts broken; the repair is bought between shifts, while the finished shift's
+-- working count still says one oven, and the next shift starts with two.
+do
+	local function state(slot: number, working: number, owned: boolean, fresh: boolean, occupied: boolean)
+		return HudPlan.ovenState({ slot = slot, working = working, base = 1, owned = owned, fresh = fresh, occupied = occupied })
+	end
+	-- slot, working, owned, fresh, occupied -> state, word, button, enabled, consumesFresh
+	for _, c in {
+		{ "not bought", 2, 1, false, false, false, "broken", "Broken", "Fix it in the shop", false, false },
+		{ "bought, snapshot not in yet (ack only)", 2, 1, false, true, false, "fixed", "Fixed", "Works next shift", false, false },
+		{ "bought, snapshot in, same finished shift", 2, 1, true, true, false, "fixed", "Fixed", "Works next shift", false, false },
+		{ "bought on an earlier visit, old shift", 2, 1, true, false, false, "fixed", "Fixed", "Works next shift", false, false },
+		{ "next shift, waiting for its switch", 2, 2, true, true, false, "switch", "Fixed", "Switch it on", true, false },
+		{ "next shift, switched on", 2, 2, true, false, false, "working", "Empty", "Take out", false, false },
+		{ "next shift, loaded before the switch", 2, 2, true, true, true, "working", "Empty", "Take out", false, true },
+		{ "switched on, then loaded", 2, 2, true, false, true, "working", "Empty", "Take out", false, false },
+		{ "first oven never waits for a switch", 1, 2, true, true, false, "working", "Empty", "Take out", false, false },
+		{ "first oven, loaded, keeps the flag", 1, 2, true, true, true, "working", "Empty", "Take out", false, false },
+		{ "first oven on a new save", 1, 1, false, false, false, "working", "Empty", "Take out", false, false },
+	} do
+		local s = state(c[2], c[3], c[4], c[5], c[6])
+		local name = "oven " .. c[1]
+		check(name .. ": state", s.state, c[7])
+		check(name .. ": word", s.word, c[8])
+		check(name .. ": button", s.button, c[9])
+		check(name .. ": enabled", s.enabled, c[10])
+		check(name .. ": consumes fresh", s.consumesFresh, c[11])
+	end
+	-- The paid repair never reads Broken once the server has acknowledged it, on any surface.
+	for _, working in { 1, 2 } do
+		for _, owned in { false, true } do
+			for _, occupied in { false, true } do
+				local s = state(2, working, owned, true, occupied)
+				check(string.format("acknowledged (working %d, owned %s, occupied %s): not Broken", working, tostring(owned), tostring(occupied)), s.word ~= "Broken" and s.state ~= "broken", true)
+			end
+		end
+	end
+	-- The manual switch and loading a pizza first end in the same state once the oven is empty
+	-- again: the automatic path drops the fresh flag (consumesFresh) as the switch does.
+	local loaded = state(2, 2, true, true, true)
+	local afterAuto = state(2, 2, true, not loaded.consumesFresh, false)
+	local afterSwitch = state(2, 2, true, false, false)
+	check("auto and manual paths agree: state", afterAuto.state, afterSwitch.state)
+	check("auto and manual paths agree: word", afterAuto.word, afterSwitch.word)
+
+	-- From a snapshot, as Bake and the HUD pill call it.
+	local before = { ovens = { false, false }, ovenSlots = 1, progress = { upgrades = { secondOven = false } } }
+	local owned = { ovens = { false, false }, ovenSlots = 1, progress = { upgrades = { secondOven = true } } }
+	local nextDay = { ovens = { false, 7 }, ovenSlots = 2, progress = { upgrades = { secondOven = true } } }
+	check("snapshot: before the purchase", HudPlan.ovenSlot(before, 2, false, 1).word, "Broken")
+	check("snapshot: first oven before the purchase", HudPlan.ovenSlot(before, 1, false, 1).word, "Empty")
+	check("snapshot: owned, same shift", HudPlan.ovenSlot(owned, 2, false, 1).word, "Fixed")
+	check("snapshot: acknowledged before the owned snapshot", HudPlan.ovenSlot(before, 2, true, 1).state, "fixed")
+	check("snapshot: next day, empty, fresh", HudPlan.ovenSlot({ ovens = { false, false }, ovenSlots = 2, progress = owned.progress }, 2, true, 1).state, "switch")
+	check("snapshot: next day, pizza 7 in slot 2", HudPlan.ovenSlot(nextDay, 2, true, 1).state, "working")
+	check("snapshot: next day, pizza in slot 2 drops the flag", HudPlan.ovenSlot(nextDay, 2, true, 1).consumesFresh, true)
+	check("snapshot: older snapshot without ovenSlots or progress", HudPlan.ovenSlot({ ovens = { false, false } }, 2, false, 1).state, "working")
+	local ok = pcall(HudPlan.ovenSlot, nil, 2, false, 1)
+	check("snapshot: a missing snapshot never errors", ok, true)
+	-- The HUD row was planned for its longest word; Fixed is no longer than Overdone.
+	check("phone: Fixed fits the oven pill", HudPlan.textWidth("Fixed", 16) <= HudPlan.ovenWordWidth(true, 16), true)
+end
+
+-- The ticket number on an occupied oven (OVEN-02), written as the rail writes it.
+check("ticket text: #01", HudPlan.ticketText(1), "#01")
+check("ticket text: #12", HudPlan.ticketText(12), "#12")
+check("ticket text: #103", HudPlan.ticketText(103), "#103")
+-- The mapping follows the snapshot's slots: each oven shows its own pizza's ticket, whatever is
+-- selected, after the first pizza leaves, and when a slot is refilled with another ticket.
+do
+	local function labels(snap: any): { string }
+		local out = {}
+		for i, pizzaId in snap.ovens do
+			local text = ""
+			if pizzaId then
+				for _, p in snap.pizzas do
+					if p.id == pizzaId then
+						text = HudPlan.ticketText(p.ticketId)
+					end
+				end
+			end
+			out[i] = text
+		end
+		return out
+	end
+	local both = labels({ ovens = { 11, 12 }, pizzas = { { id = 11, ticketId = 1 }, { id = 12, ticketId = 3 } } })
+	check("two pizzas: oven 1", both[1], "#01")
+	check("two pizzas: oven 2", both[2], "#03")
+	local firstOut = labels({ ovens = { false, 12 }, pizzas = { { id = 12, ticketId = 3 } } })
+	check("first taken out: oven 1 empty", firstOut[1], "")
+	check("first taken out: oven 2 keeps #03", firstOut[2], "#03")
+	local refilled = labels({ ovens = { 14, 12 }, pizzas = { { id = 12, ticketId = 3 }, { id = 14, ticketId = 4 } } })
+	check("refilled: oven 1 shows the new ticket", refilled[1], "#04")
+	check("refilled: oven 2 unchanged", refilled[2], "#03")
+end
+
 local summary = string.format("hud plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(summary .. "\n" .. table.concat(failures, "\n"))

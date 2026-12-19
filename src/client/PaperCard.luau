@@ -6,10 +6,13 @@
 -- word keeps the type floors. Takes all input until its button closes it.
 --
 -- Supplied art: ui_panel_summary (the card), ui_scrim, ui_button_primary_* (the button),
--- icon_xp_star (the stars), icon_save_check_mark (a met goal). DECLARED STAND-INS until Astra's
--- PETE_HANDOVER_01 and STAR_PLAQUE_01 arrive (her response 27): the note is this plain card, and
--- the star row is the XP star, quiet where a star is not earned. The open ring of an unmet goal
+-- icon_xp_star (the stars), icon_save_check_mark (a met goal). The open ring of an unmet goal
 -- is an interface mark.
+-- Astra's v49 art, each used only once it is in the game (Art.has), so a missing upload leaves
+-- today's look: ar62_pete_letter (NOTE-01: the note drawn on her letter sheet, which carries the
+-- key and Pete's one signature, so the card's written "Pete" is left off), ar63_plaque_base and
+-- ar63_plaque_star (the goals card's star row), ar68_day_<id> (the day card's picture). Every
+-- word stays live text over the art.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -28,15 +31,15 @@ local C = Theme.Colour
 
 local PaperCard = {}
 
--- Pete's note. Wording is Claude's (a proposal), from CONTENT.md's first postcard.
+-- Pete's note (NOTE-01, the copy in Astra's v49 ART-MAP). The button only puts the note away
+-- (to the Order screen): "Open the shop" read like the coin shop. sign: shown only on the plain
+-- card; the letter sheet has Pete's signature drawn on it.
 PaperCard.NOTE = {
 	title = "The keys are yours",
-	lines = {
-		"My old pizzeria has seen better days. One oven is broken, and the neighbours have forgotten us.",
-		"But the dough is good. Make them smile, fix her up a piece at a time, and she'll shine again.",
-	},
+	lines = { "One oven's broken, but the dough is good. Make your first pizza. We'll fix this place together." },
 	sign = "Pete",
-	button = "Open the shop",
+	button = "Let's open!",
+	letter = "ar62_pete_letter",
 }
 
 export type Spec = {
@@ -48,8 +51,203 @@ export type Spec = {
 	goals: { Goals.Line }?,
 	foot: string?, -- one quiet line under the goals
 	button: string,
+	letter: string?, -- art of a letter sheet to write the title, lines and button on (Pete's note)
+	picture: string?, -- art shown beside the title, the lines beside it too (the day card)
 }
 export type View = { root: GuiObject, close: (View) -> () }
+
+------------------------------------------------------------------------------------------
+-- Pete's letter (AR-62): a 1024 x 768 sheet, always drawn at 4:3. Where words may go, as
+-- shares of the sheet, from Astra's notes: they keep clear of the key (top left), the flour
+-- print (top right), the curl (bottom left) and the signature (bottom right).
+
+local LETTER = {
+	title = { 0.28, 0.12, 0.86, 0.28 },
+	body = { 0.09, 0.32, 0.91, 0.70 },
+	button = { 0.22, 0.74, 0.74, 0.93 },
+	-- With the button below the sheet, the body may run down to just above the signature
+	-- (its top is at about 0.78).
+	bodyLong = { 0.09, 0.32, 0.91, 0.76 },
+}
+
+export type Box = { x: number, y: number, w: number, h: number }
+-- Everything in px of the layer, from the top left of a holder that is the sheet plus, when
+-- `below`, a band under it for the button. w, h: the holder's size.
+export type LetterLayout = {
+	w: number,
+	h: number,
+	sheet: Box,
+	title: Box,
+	body: Box,
+	button: Box,
+	below: boolean,
+	titleSize: number,
+	textSize: number,
+}
+
+-- Lines a paragraph of `chars` characters needs at `size` px in `width` px: about 0.55 em a
+-- character, and a tenth of each line lost where words wrap. An estimate on the long side;
+-- the live label still shrinks to fit (never under the 16 px floor).
+local function linesFor(chars: number, size: number, width: number): number
+	return math.max(1, math.ceil(chars * size * 0.55 / (width * 0.9)))
+end
+
+-- area: the layer's size in its own px; chars: the body's length. The sheet is as tall as the
+-- area allows (8 px each side) up to 600 px wide on phones and 760 elsewhere. The button sits
+-- on the sheet in its band; where that band is too small for the 54 px (72 px) button, or the
+-- body would not fit its band at 16 px (22 px), the sheet shrinks and the button goes under it.
+function PaperCard.letterLayout(area: Vector2, compact: boolean, chars: number): LetterLayout
+	local textSize = if compact then 16 else 22
+	local titleSize = if compact then 24 else 34
+	local btnW, btnH = if compact then 220 else 300, if compact then 54 else 72
+	-- Astra's smallest primary button is 168 x 48; narrower than that, the button goes below.
+	local minW = 168
+	local gap = if compact then 6 else 12
+	local maxW = if compact then 600 else 760
+	local availW, availH = area.X - 32, area.Y - 16
+	local function sheetFor(height: number): (number, number)
+		local h = math.floor(math.min(height, math.min(availW, maxW) * 3 / 4))
+		return math.floor(h * 4 / 3), h
+	end
+	local function box(w: number, h: number, r: { number }): Box
+		return { x = math.round(w * r[1]), y = math.round(h * r[2]), w = math.round(w * (r[3] - r[1])), h = math.round(h * (r[4] - r[2])) }
+	end
+	local function fits(b: Box): boolean
+		return linesFor(chars, textSize, b.w) * textSize * 1.25 <= b.h
+	end
+	local w, h = sheetFor(availH)
+	local band = box(w, h, LETTER.button)
+	local below = band.h < btnH or band.w < minW or not fits(box(w, h, LETTER.body))
+	local button: Box
+	if below then
+		w, h = sheetFor(availH - btnH - gap)
+		local bw = math.min(btnW, w)
+		button = { x = math.round((w - bw) / 2), y = h + gap, w = bw, h = btnH }
+	else
+		local bw = math.min(btnW, band.w)
+		button = { x = band.x + math.round((band.w - bw) / 2), y = band.y + math.round((band.h - btnH) / 2), w = bw, h = btnH }
+	end
+	return {
+		w = w,
+		h = if below then h + gap + btnH else h,
+		sheet = { x = 0, y = 0, w = w, h = h },
+		title = box(w, h, LETTER.title),
+		body = box(w, h, if below then LETTER.bodyLong else LETTER.body),
+		button = button,
+		below = below,
+		titleSize = titleSize,
+		textSize = textSize,
+	}
+end
+
+local function letter(root: GuiObject, area: Vector2, compact: boolean, spec: Spec, onButton: () -> ())
+	local text = table.concat(spec.lines or {}, "\n")
+	local L = PaperCard.letterLayout(area, compact, #text)
+	-- Sheet and button pop together, so they share one holder.
+	local holder = Ui.new("Frame", {
+		Name = "Letter",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(L.w, L.h),
+		ZIndex = 61,
+		Parent = root,
+	})
+	local sheet = Ui.new("ImageLabel", {
+		Name = "Sheet",
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Stretch,
+		Position = UDim2.fromOffset(L.sheet.x, L.sheet.y),
+		Size = UDim2.fromOffset(L.sheet.w, L.sheet.h),
+		ZIndex = 61,
+		Parent = holder,
+	})
+	Art.apply(sheet, spec.letter :: string)
+	-- Both labels shrink to their band rather than spill out of it, never under the floors
+	-- (18 px for a heading, 16 for the body); the title may take two lines.
+	local title = Ui.text({
+		Name = "Title",
+		Text = spec.title,
+		FontFace = Theme.Font.display,
+		TextScaled = true,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(L.title.x, L.title.y),
+		Size = UDim2.fromOffset(L.title.w, L.title.h),
+		ZIndex = 62,
+		Parent = holder,
+	})
+	Ui.new("UITextSizeConstraint", { MinTextSize = 18, MaxTextSize = L.titleSize, Parent = title })
+	local body = Ui.text({
+		Name = "Body",
+		Text = text,
+		FontFace = Theme.Font.bodySemi,
+		TextScaled = true,
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		Position = UDim2.fromOffset(L.body.x, L.body.y),
+		Size = UDim2.fromOffset(L.body.w, L.body.h),
+		ZIndex = 62,
+		Parent = holder,
+	})
+	Ui.new("UITextSizeConstraint", { MinTextSize = 16, MaxTextSize = L.textSize, Parent = body })
+	local button = Widgets.button(spec.button, onButton)
+	button.frame.Name = "CloseButton"
+	button.frame.ZIndex = 62
+	button.frame.Position = UDim2.fromOffset(L.button.x, L.button.y)
+	button.frame.Size = UDim2.fromOffset(L.button.w, L.button.h)
+	button.frame.Parent = holder
+	if not Motion.reduced() then
+		Motion.pop(Motion.scale(holder), 0.92, 1.02, 0.22)
+	end
+end
+
+------------------------------------------------------------------------------------------
+-- The star plaque (AR-63): a 4:1 base with five recesses, and one earned star (its side 174/1024
+-- of the plaque's width, centred on its recess) in each of the first `stars` recesses, left to
+-- right. Nothing on it moves, so it reads the same with reduced motion.
+
+PaperCard.PLAQUE = {
+	x = { 163 / 1024, 339 / 1024, 512 / 1024, 688 / 1024, 862 / 1024 },
+	y = 126 / 256,
+	star = 174 / 1024,
+}
+
+local function plaque(parent: GuiObject, width: number, stars: number): ImageLabel
+	local base = Ui.new("ImageLabel", {
+		Name = "Plaque",
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Stretch,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(width, width / 4),
+		ZIndex = 62,
+		Parent = parent,
+	})
+	Art.apply(base, "ar63_plaque_base")
+	local P = PaperCard.PLAQUE
+	for i = 1, math.clamp(stars, 0, #P.x) do
+		local star = Ui.new("ImageLabel", {
+			Name = "Star" .. i,
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(P.x[i], P.y),
+			-- Square: the base's height is a quarter of its width.
+			Size = UDim2.fromScale(P.star, P.star * 4),
+			ZIndex = 63,
+			Parent = base,
+		})
+		Art.apply(star, "ar63_plaque_star")
+	end
+	return base
+end
+
+-- The day card's picture: 56 px on a phone under 400 px high, 72 on a taller phone, 112 elsewhere.
+function PaperCard.pictureSize(area: Vector2, compact: boolean): number
+	return if not compact then 112 elseif area.Y < 400 then 56 else 72
+end
 
 -- parent: a layer that fills the game's area; area: its size in its own px.
 function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec: Spec, onClose: () -> ()): View
@@ -57,6 +255,25 @@ function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec:
 	local scrim = Ui.new("ImageLabel", { Name = "Scrim", BackgroundTransparency = 1, ImageTransparency = Motion.T.scrim, ScaleType = Enum.ScaleType.Stretch, ZIndex = 60, Parent = root })
 	ScreenArea.coverSides(scrim)
 	Art.apply(scrim, "ui_scrim")
+
+	local closed = false
+	local view: View = {
+		root = root,
+		close = function(_v: View)
+			if closed then
+				return
+			end
+			closed = true
+			root:Destroy()
+			onClose()
+		end,
+	}
+	if spec.letter and Art.has(spec.letter) then
+		letter(root, area, compact, spec, function()
+			view:close()
+		end)
+		return view
+	end
 
 	-- Short: a phone whose game area is under 300 px high.
 	local short = compact and area.Y < 300
@@ -93,24 +310,72 @@ function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec:
 		Ui.new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder }),
 	})
 
-	-- The title, with the star row at its right when there is one.
+	-- Headings keep 18 px on phones (the compact floor) and the card's usual 16 elsewhere.
+	local titleMin = if compact then 18 else 16
+	-- The day card with its picture: the picture at the left, the title and lines beside it.
+	-- Both are top-aligned so neither follows the other's measured height.
+	local picture = if spec.picture and Art.has(spec.picture) then spec.picture else nil
+	if picture then
+		local side = PaperCard.pictureSize(area, compact)
+		local gapX = if compact then 12 else 16
+		-- At least the picture's height; taller when the words need it.
+		local lead = Ui.new("Frame", { Name = "Lead", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, side), AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 1, ZIndex = 62, Parent = content })
+		local img = Ui.new("ImageLabel", { Name = "Picture", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, Size = UDim2.fromOffset(side, side), ZIndex = 62, Parent = lead })
+		Art.apply(img, picture)
+		local words = Ui.new("Frame", {
+			Name = "Words",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(side + gapX, 0),
+			Size = UDim2.new(1, -(side + gapX), 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			ZIndex = 62,
+			Parent = lead,
+		}, {
+			Ui.new("UIListLayout", { Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder }),
+		})
+		local title = Ui.text({
+			Name = "Title",
+			Text = spec.title,
+			FontFace = Theme.Font.display,
+			TextScaled = true,
+			TextWrapped = false,
+			Size = UDim2.new(1, 0, 0, titleSize + 6),
+			LayoutOrder = 1,
+			ZIndex = 62,
+			Parent = words,
+		})
+		Ui.new("UITextSizeConstraint", { MinTextSize = titleMin, MaxTextSize = titleSize, Parent = title })
+		for i, line in spec.lines or {} do
+			Ui.text({ Name = "Line" .. i, Text = line, FontFace = Theme.Font.bodySemi, TextSize = textSize, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 1 + i, ZIndex = 62, Parent = words })
+		end
+	end
+
+	-- The title, with the star row at its right when there is one: Astra's plaque when it is
+	-- in the game (a two-line title beside it if need be), else the XP stars.
 	local starSize = if compact then 24 else 34
-	local head = Ui.new("Frame", { Name = "Head", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, titleSize + 6), LayoutOrder = 1, ZIndex = 62, Parent = content })
-	local starsW = if spec.stars then Goals.MAX * (starSize + 2) + 8 else 0
-	local title = Ui.text({
-		Name = "Title",
-		Text = spec.title,
-		FontFace = Theme.Font.display,
-		TextSize = titleSize,
-		TextScaled = true,
-		TextWrapped = false,
-		TextXAlignment = if spec.stars then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center,
-		Size = UDim2.new(1, -starsW, 1, 0),
-		ZIndex = 62,
-		Parent = head,
-	})
-	Ui.new("UITextSizeConstraint", { MinTextSize = 16, MaxTextSize = titleSize, Parent = title })
-	if spec.stars then
+	local plaqueW = if short then 160 elseif compact then 176 else 256
+	local usePlaque = spec.stars ~= nil and Art.has("ar63_plaque_base") and Art.has("ar63_plaque_star")
+	local headH = if usePlaque then math.max(titleSize + 6, plaqueW / 4) else titleSize + 6
+	local head = if picture then nil else Ui.new("Frame", { Name = "Head", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, headH), LayoutOrder = 1, ZIndex = 62, Parent = content })
+	if head then
+		local starsW = if usePlaque then plaqueW + 8 elseif spec.stars then Goals.MAX * (starSize + 2) + 8 else 0
+		local title = Ui.text({
+			Name = "Title",
+			Text = spec.title,
+			FontFace = Theme.Font.display,
+			TextSize = titleSize,
+			TextScaled = true,
+			TextWrapped = usePlaque,
+			TextXAlignment = if spec.stars then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center,
+			Size = UDim2.new(1, -starsW, 1, 0),
+			ZIndex = 62,
+			Parent = head,
+		})
+		Ui.new("UITextSizeConstraint", { MinTextSize = titleMin, MaxTextSize = titleSize, Parent = title })
+	end
+	if head and usePlaque then
+		plaque(head, plaqueW, spec.stars :: number)
+	elseif head and spec.stars then
 		for i = 1, Goals.MAX do
 			local earned = i <= spec.stars
 			local star = Ui.new("ImageLabel", {
@@ -129,7 +394,9 @@ function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec:
 		end
 	end
 
-	for i, line in spec.lines or {} do
+	-- With a picture the lines are already beside it.
+	local lines = if picture then nil else spec.lines
+	for i, line in lines or {} do
 		Ui.text({
 			Name = "Line" .. i,
 			Text = line,
@@ -167,8 +434,6 @@ function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec:
 		Ui.text({ Name = "Foot", Text = spec.foot, FontFace = Theme.Font.bodySemi, TextSize = textSize, TextColor3 = C.action, TextXAlignment = Enum.TextXAlignment.Center, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 30, ZIndex = 62, Parent = content })
 	end
 
-	local closed = false
-	local view: View
 	local button = Widgets.button(spec.button, function()
 		view:close()
 	end)
@@ -193,26 +458,14 @@ function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec:
 	if not Motion.reduced() then
 		Motion.pop(Motion.scale(panel), 0.92, 1.02, 0.22)
 	end
-
-	view = {
-		root = root,
-		close = function(_v: View)
-			if closed then
-				return
-			end
-			closed = true
-			root:Destroy()
-			onClose()
-		end,
-	}
 	return view
 end
 
--- The day card's words, or nil on a plain day. Art for each card is not drawn yet (asked for as
--- DAY_CARDS_01): words only.
+-- The day card's words, or nil on a plain day, with Astra's picture for it (AR-68, one per day
+-- id; words only until it is in the game).
 function PaperCard.day(snap: any): Spec?
 	local card = if snap.card then DayCards.ById[snap.card] else nil
-	return if card then { title = string.format("Day %d: %s", snap.day, card.name), lines = { card.line }, centred = true, button = "Open up" } else nil
+	return if card then { title = string.format("Day %d: %s", snap.day, card.name), lines = { card.line }, centred = true, button = "Open up", picture = "ar68_day_" .. card.id } else nil
 end
 
 -- The goals card's words for a snapshot: the star being worked on, or the last one earned.

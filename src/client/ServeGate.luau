@@ -86,4 +86,26 @@ function ServeGate.intent(g: Gate, now: number, pending: boolean): (number?, num
 	return g.shown, g.ticket, nil
 end
 
+-- An unfinished pizza asks before it is served (version 49 review, CUT-01: one tap at 0 of 2
+-- cuts delivered an uncut pizza and paid for it, with no way back). The first Serve press on a
+-- pizza with fewer cuts than its order opens a question about that pizza at that count: Keep
+-- cutting or Serve anyway. Serve itself never serves it; only the question's own answer does.
+-- A finished pizza is still served by the one press.
+export type Ask = {
+	pizza: number,
+	ticket: number,
+	cuts: number, -- cuts made when it was asked
+	needed: number, -- cuts the order wants
+}
+
+function ServeGate.unfinished(cuts: number, needed: number): boolean
+	return cuts < needed
+end
+
+-- The question is still about what the board shows: the same pizza with the same number of
+-- cuts. Another ticket, a new cut or an undo ends it, and the next Serve press asks again.
+function ServeGate.stands(ask: Ask?, shown: number?, cuts: number): boolean
+	return ask ~= nil and shown ~= nil and ask.pizza == shown and ask.cuts == cuts
+end
+
 return ServeGate

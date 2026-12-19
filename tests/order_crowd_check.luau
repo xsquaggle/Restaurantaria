@@ -66,6 +66,39 @@ root.Name = "HumanoidRootPart"
 root.Parent = bo
 check("pick: bo complete now", OrderCrowd.pick(looks, "bo", 1, none), bo)
 
+-- MOT-03: the sidestep that keeps standing customers' heads 8 px clear of the receipt (px,
+-- leftwards). Boxes estimated from the v49 phone capture (667x375): the receipt reaches in
+-- to 314; the three heads about 114 px apart.
+local receipt = { x0 = 314, y0 = 15, x1 = 650, y1 = 239 }
+local phone = {
+	[1] = { x0 = 107, y0 = 54, x1 = 155, y1 = 120 },
+	[2] = { x0 = 221, y0 = 54, x1 = 269, y1 = 120 },
+	[3] = { x0 = 335, y0 = 54, x1 = 383, y1 = 120 },
+}
+local s = OrderCrowd.sidestep(phone, receipt, 8)
+check("sidestep: third head clears by 8 px", phone[3].x1 - s[3] + 8 <= receipt.x0 + 1e-9, true)
+check("sidestep: the group moves together", s[1] == s[2] and s[2] == s[3], true)
+check("sidestep: least that clears", s[3], 383 + 8 - 314)
+check("sidestep: first head stays on screen", phone[1].x0 - s[1] >= 8, true)
+check("sidestep: no receipt, no move", OrderCrowd.sidestep(phone, nil, 8)[3], 0)
+-- One customer, clear of the receipt: nobody moves.
+check("sidestep: clear already", OrderCrowd.sidestep({ [1] = phone[1] }, receipt, 8)[1], 0)
+-- A head below the receipt's box is not in its way.
+check("sidestep: below the receipt", OrderCrowd.sidestep({ [3] = { x0 = 335, y0 = 260, x1 = 383, y1 = 300 } }, receipt, 8)[3], 0)
+-- Too little room on the left: the group closes up, the rightmost clears, the leftmost stops
+-- 8 px from the edge.
+local tight = {
+	[1] = { x0 = 30, y0 = 54, x1 = 78, y1 = 120 },
+	[2] = { x0 = 150, y0 = 54, x1 = 198, y1 = 120 },
+	[3] = { x0 = 270, y0 = 54, x1 = 318, y1 = 120 },
+}
+local narrow = { x0 = 250, y0 = 15, x1 = 650, y1 = 239 }
+s = OrderCrowd.sidestep(tight, narrow, 8)
+check("sidestep tight: rightmost clears", tight[3].x1 - s[3] + 8 <= narrow.x0 + 1e-9, true)
+check("sidestep tight: leftmost at the edge", tight[1].x0 - s[1], 8)
+check("sidestep tight: middle clears too", tight[2].x1 - s[2] + 8 <= narrow.x0 + 1e-9, true)
+check("sidestep tight: order kept", tight[1].x0 - s[1] < tight[2].x0 - s[2] and tight[2].x0 - s[2] < tight[3].x0 - s[3], true)
+
 local summary = string.format("order crowd checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(summary .. "\n" .. table.concat(failures, "\n"))

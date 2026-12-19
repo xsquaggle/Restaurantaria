@@ -596,10 +596,12 @@ function Make.new(ctx: any, container: Frame)
 		end
 		local n = #list
 		local current = list[index]
-		local S = StationLayout.stepStrip(gridW, stripH, n, index, meter, {
+		-- All the steps wherever the row holds them (MakeGuide.stepRow: the connectors shorten
+		-- before the medallions shrink; MAKE-01), else StationLayout's previous, current and next.
+		local S = MakeGuide.stepRow(StationLayout.stepStrip(gridW, stripH, n, index, meter, {
 			full = STEP_VERB[current] or STEP_NAMES[current] or "",
 			short = STEP_VERB_SHORT[current] or STEP_NAMES[current] or "",
-		})
+		}), n, index)
 		local w, h, k, pad = S.w, S.h, S.k, S.pad
 		local plate = Ui.new("ImageLabel", {
 			Name = "Strip",
@@ -895,36 +897,13 @@ function Make.new(ctx: any, container: Frame)
 	local finishing: number? = nil -- the pizza whose Next is on its way
 	local finishingFrom = "" -- and the step it leaves
 
-	-- The early-dough cue (MakeGuide.cue; MAKE-01): a chip under the flour crock with an arrow up
-	-- at the real scoop, the crock pulsing twice. Supplied art: ui_hint_chip (the footer's own
-	-- chip) and ui_tutorial_arrow; the words are live text. It takes no input.
+	-- The early-dough cue (MakeGuide.cue; MAKE-01): an arrow up at the real scoop from the gap
+	-- under the flour crock, the crock pulsing twice. Supplied art: ui_tutorial_arrow. Its words,
+	-- "Flour the board first.", are the footer's alone (MakeGuide.channels; the v49 audit found
+	-- them in a chip here and in the footer at once), so the cue itself carries none. It takes no
+	-- input, and it stays in the crock's column, clear of Undo.
 	local cue = MakeGuide.cue()
 	local cueL = StationLayout.flourCue(L, compact)
-	local cueChip = Ui.new("ImageLabel", {
-		Name = "FlourFirst",
-		BackgroundTransparency = 1,
-		ScaleType = Enum.ScaleType.Slice,
-		SliceCenter = Assets.Meta.hintChip.slice,
-		SliceScale = math.min(cueL.w / Assets.Meta.hintChip.width, cueL.h / Assets.Meta.hintChip.height),
-		Position = UDim2.fromOffset(cueL.x, cueL.y),
-		Size = UDim2.fromOffset(cueL.w, cueL.h),
-		ZIndex = 14,
-		Visible = false,
-		Parent = dough,
-	})
-	Art.apply(cueChip, "ui_hint_chip")
-	Ui.text({
-		Name = "Text",
-		Text = if cueL.lines == 1 then MakeGuide.EARLY else "Flour the\nboard first.",
-		FontFace = Theme.Font.body,
-		TextSize = cueL.textSize,
-		TextColor3 = C.ink,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextWrapped = false,
-		Size = UDim2.fromScale(1, 1),
-		ZIndex = 15,
-		Parent = cueChip,
-	})
 	local cueArrow = Ui.new("ImageLabel", {
 		Name = "FlourFirstArrow",
 		BackgroundTransparency = 1,
@@ -937,13 +916,13 @@ function Make.new(ctx: any, container: Frame)
 		Parent = dough,
 	})
 	Art.apply(cueArrow, "ui_tutorial_arrow")
-	-- The line the flour meter and the footer both show (MakeGuide.flour), nil once the dough
-	-- is on the board; and the ticket's steps as last drawn.
+	-- The flour step's line (MakeGuide.flour), nil once the dough is on the board, and where it
+	-- shows (MakeGuide.channels: the footer, or the gauge card's quantity words, never both).
 	local guideLine: MakeGuide.Line? = nil
-	-- Undo's frame, once made. On a phone the cue's chip reaches into Undo's cell; the cue only
-	-- shows on an empty board, where Undo has nothing to undo, so Undo steps aside for it.
-	local undoFrame: GuiObject? = nil
-	local cueOverUndo = false
+	local guideChannels: MakeGuide.Channels = MakeGuide.channels(nil, false)
+	-- While "Excellent" is about to move the step on by itself (autoExcellent), the step's "tap
+	-- Next" lines would be stale: the footer stays quiet until it has moved on or been cancelled.
+	local autoPending: string? = nil
 	local stripList: { string } = {}
 	local stepsKey = ""
 
@@ -1257,14 +1236,17 @@ function Make.new(ctx: any, container: Frame)
 				early = cue:showing(now),
 			})
 			guideLine = line
-			flourGauge:set(flourCount(m), if flourGauge.narrow then line.short else line.text, line.warn)
 		end
-		-- The chip shows only while the line itself is the early one, so the two cannot differ.
+		-- One place for the words: the gauge card speaks only while the scoop is over the board
+		-- and working (the phone's bare meter never does), the footer at every other moment. An
+		-- empty text, never nil: FlourGauge's own default for a short count is "Keep pouring".
+		guideChannels = MakeGuide.channels(guideLine, not gaugeInline, flourGauge.narrow)
+		if flouring and m then
+			flourGauge:set(flourCount(m), guideChannels.gauge, guideLine ~= nil and guideLine.warn)
+		end
+		-- The arrow and the pulse follow the early line itself, whose words are in the footer.
 		local early = flouring and cue:showing(now) and guideLine ~= nil and guideLine.state == "early"
-		cueChip.Visible, cueArrow.Visible = early, early
-		if undoFrame and cueOverUndo then
-			undoFrame.Visible = not early
-		end
+		cueArrow.Visible = early
 		crockScale.Scale = if early then cue:scale(now, Motion.reduced()) else 1
 		syncStrip()
 		-- The bare meter needs the strip drawn with room for it (it waits for a held drag to end).
@@ -2006,8 +1988,6 @@ function Make.new(ctx: any, container: Frame)
 		undo.frame.Size = UDim2.fromOffset(w, math.max(56, math.min(cellH * 0.6, 64)))
 		undo.frame.ZIndex = 5
 		undo.frame.Parent = dough
-		undoFrame = undo.frame
-		cueOverUndo = cueL.x + cueL.w > x + cellW / 2 - w / 2
 	end
 	-- Rail action for the board's steps: on to the next step once this one's minimum is met.
 	-- Shares the Make action slot with Topping's Send to oven.
@@ -2291,7 +2271,9 @@ function Make.new(ctx: any, container: Frame)
 		end
 		praisedKey = key
 		showPraise()
+		autoPending = key
 		Motion.after(autoKey, Praise.ENTER + Praise.HOLD, function()
+			autoPending = nil
 			local now = if current then shown(current) else nil
 			if live or not now or current.id .. "|" .. now.step ~= key or not stepWorthy(now) or not canFinish(now) then
 				-- Not this time: it may show again once the step is Excellent with the hand off.
@@ -2302,6 +2284,14 @@ function Make.new(ctx: any, container: Frame)
 			end
 			goNext()
 		end)
+	end
+	-- "Excellent" is showing and the step is about to move on by itself: no "tap Next" (or any
+	-- other step line) under it. A fresh press, another ticket or the step moving on ends this.
+	local function quietForExcellent(): boolean
+		if not autoPending or live or not current then
+			return false
+		end
+		return autoPending == current.id .. "|" .. shown(current).step
 	end
 
 	function station.tick(now: number)
@@ -2400,6 +2390,9 @@ function Make.new(ctx: any, container: Frame)
 			return toppings.status(snap)
 		end
 		local m = shown(current)
+		if quietForExcellent() then
+			return nil
+		end
 		local spent = exhaustedLine(m)
 		if spent then
 			return { text = spent }
@@ -2424,8 +2417,10 @@ function Make.new(ctx: any, container: Frame)
 		end
 		local phase = phaseOf()
 		if guideLine then
-			-- Flouring, until the dough is on the board: the flour meter's own line.
-			return { text = guideLine.text }
+			-- Flouring, until the dough is on the board: the flour line, unless the gauge card is
+			-- saying it (MakeGuide.channels), when the footer stays quiet.
+			local words = guideChannels.footer
+			return if words then { text = words } else nil
 		elseif phase == "roll" and #shown(current).strokes == 0 then
 			return { text = "Pick up the rolling pin and roll it across the dough" }
 		end
@@ -2434,9 +2429,14 @@ function Make.new(ctx: any, container: Frame)
 
 	-- First-shift pointer, one lesson per part of the dough step, then Topping's own. The
 	-- glove keeps clear of the tool column, the step label and Undo (Tutorial's hint.clear).
-	local keepClear = { stepsBox, crock, tub, pot, bowl, pinGrab, undo.frame, gauge, flourGauge.frame, cueChip }
+	local keepClear = { stepsBox, crock, tub, pot, bowl, pinGrab, undo.frame, gauge, flourGauge.frame, cueArrow }
 	local hintFor: (any) -> any
+	-- The pointer's text goes to the same footer as station.status (Main shows one or the
+	-- other, never both), so each says only what the footer owns.
 	function station.hint(snap: any): any
+		if quietForExcellent() then
+			return nil
+		end
 		local h = hintFor(snap)
 		if h and current and current.make.step ~= "toppings" then
 			h.clear = keepClear
@@ -2513,7 +2513,8 @@ function Make.new(ctx: any, container: Frame)
 			-- the hand the words alone (the glove does not chase the hand).
 			local line = guideLine
 			local target = if line.target == "scoop" then crock elseif line.target == "tub" then tub else nil
-			return { target = target, text = line.text, from = if compact then "right" else "below", square = true }
+			-- While the gauge card has the pour words the footer is empty ("" points without a line).
+			return { target = target, text = guideChannels.footer or "", from = if compact then "right" else "below", square = true }
 		elseif phase == "roll" then
 			local m = shown(current)
 			if #m.strokes == 0 and not ctx.learned["Make.roll"] then

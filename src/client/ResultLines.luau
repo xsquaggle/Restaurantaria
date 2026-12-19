@@ -4,6 +4,17 @@
 -- first, each defect said once (Astra 2026-11-30: the card explained one cheese deduction
 -- three times; one actionable line instead, the grade itself shows the hold). Kept apart from the card's layout (Main's showResult) so the wording can be checked
 -- without a client. Nothing here grades: every number is the server's.
+--
+-- The first note is the one the receipt shows, and it names the decisive mistake (audit MOT-01,
+-- v49: at Make 84, Bake 14, Cut 100 the card spoke of cheese while Bake cost 25.8 of the 34
+-- points lost). ResultLines.lead picks it from the server's own scores and notes: a hold that
+-- set the grade first, else the station whose score cost the grade most. Words only.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage.Shared
+local Config = require(Shared.Config)
+local Recipes = require(Shared.Recipes)
 
 local ResultLines = {}
 
@@ -30,16 +41,128 @@ export type Model = {
 	service: number?,
 	-- The coins the order paid (the server's), for the receipt's count.
 	coins: number,
+	-- What the first note explains (ResultLines.lead): "held", "make", "bake", "cut" or
+	-- "wait"; nil for a perfect pizza.
+	lead: string?,
 }
 
 -- A held grade's note reads "<problem>: grade held to N" (or "Make held to N"). Astra r14:
 -- say the food problem first and the hold after it, never only a formula.
-function ResultLines.splitHeld(note: string): (string, string?)
+local function holdOf(note: string): (string, string?, string?)
 	local problem, what, value = string.match(note, "^(.-): (%a+) held to (%d+)$")
 	if not problem or problem == "" then
+		return note, nil, nil
+	end
+	return problem, what, value
+end
+function ResultLines.splitHeld(note: string): (string, string?)
+	local problem, what, value = holdOf(note)
+	if not what then
 		return note, nil
 	end
 	return problem, string.format("That held %s to %s", if what == "grade" then "the grade" else what, value)
+end
+
+-- The bake's lesson (MOT-01): its notes carry the ticket's doneness and which way the bake
+-- missed it ("Baked 12s short of well"), so an early pull and a late one get opposite advice.
+-- Burnt has no doneness in its note (it is one time for every order).
+ResultLines.BAKE_EARLY = "Wait for %s before taking it out."
+ResultLines.BAKE_LATE = "Take it out sooner, at %s."
+ResultLines.BAKE_BURNT = "Burnt. Take it out at the ticket's bake."
+
+-- "under", "over" or "burnt" and the ticket's doneness id, from one bake note; nil when the
+-- note does not say.
+function ResultLines.bakeTiming(note: string): (string?, string?)
+	local id = string.match(note, "^Baked %d+s short of (%a+)$")
+	if id then
+		return "under", id
+	end
+	id = string.match(note, "^Baked %d+s past (%a+)$")
+	if id then
+		return "over", id
+	end
+	if note == "Burnt" then
+		return "burnt", nil
+	end
+	return nil, nil
+end
+
+-- The receipt's advice for a bake note, by the doneness's own name ("Well done"); nil when the
+-- note gives no direction ("Still raw" alone stays as it is).
+function ResultLines.bakeLine(note: string): string?
+	local state, id = ResultLines.bakeTiming(note)
+	if state == "burnt" then
+		return ResultLines.BAKE_BURNT
+	elseif state and id then
+		local doneness = (Recipes.Doneness :: any)[id]
+		local name = if doneness then doneness.label else id
+		return string.format(if state == "under" then ResultLines.BAKE_EARLY else ResultLines.BAKE_LATE, name)
+	end
+	return nil
+end
+
+-- The note that names a station's own cause: Bake's timing note when it has one (with the food
+-- state on, "Undercooked" comes before it), else the station's first note, with any hold's
+-- wording taken off.
+local function causeOf(station: string, notes: { string }): string?
+	if station == "bake" then
+		for _, n in notes do
+			if ResultLines.bakeTiming(n) then
+				return n
+			end
+		end
+	end
+	local first = notes[1]
+	return if first then (holdOf(first)) else nil
+end
+
+local STATIONS = { "make", "bake", "cut" }
+
+-- The decisive mistake (MOT-01), from the server's result only: (what, note).
+--  1. A hold that set the grade ("...: grade held to N"; the server adds it only when the hold
+--     was below the weighted grade): "held" and the hold's problem.
+--  2. Else the station with the largest weighted loss, (100 - score) x its weight in the grade
+--     (Config.Grade.weights for the split join, equal parts for the average one), the earlier
+--     station on a tie, with its own cause (causeOf). A station without a note is passed over
+--     for the next.
+--  3. Service (the wait) only when no station has a lesson: in the split join it moves the pay,
+--     not the grade, and it never takes the cooking lesson's place.
+-- nil, nil for a perfect pizza.
+function ResultLines.lead(r: any): (string?, string?)
+	for _, key in { "make", "bake", "cut", "wait" } do
+		local part = r[key]
+		for _, n in (if part then part.notes else {}) do
+			local problem, what = holdOf(n)
+			if what == "grade" then
+				return "held", problem
+			end
+		end
+	end
+	local weights = if r.join == "split" then Config.Grade.weights else { make = 1, bake = 1, cut = 1 }
+	local losses = {}
+	for i, key in STATIONS do
+		local loss = (100 - r[key].score) * ((weights :: any)[key] or 0)
+		if loss > 0 then
+			table.insert(losses, { key = key, loss = loss, i = i })
+		end
+	end
+	table.sort(losses, function(a, b)
+		if a.loss ~= b.loss then
+			return a.loss > b.loss
+		end
+		return a.i < b.i
+	end)
+	for _, s in losses do
+		local note = causeOf(s.key, r[s.key].notes)
+		if note then
+			return s.key, note
+		end
+	end
+	local waited = r.wait and r.wait.notes[1]
+	if waited then
+		return "wait", waited
+	end
+	return nil, nil
 end
 
 local function has(list: { string }, text: string): boolean
@@ -134,7 +257,9 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 		for _, part in { r.make, r.bake, r.cut, r.wait } do
 			local n = part.notes[round]
 			if n then
-				table.insert(raw, n)
+				-- A hold's note as its food problem (the grade shown is the held one, so the
+				-- hold itself is not spelled out again; Astra 2026-11-30).
+				table.insert(raw, (holdOf(n)))
 				added = true
 			end
 		end
@@ -144,9 +269,8 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 		round += 1
 	end
 	-- Priority while there are more notes than room (Astra r14 4.3; audit D-1, D-2):
-	-- 1. the hold that set the grade, as its food problem (the grade shown is the held one, so
-	--    the hold itself is not spelled out again; Astra 2026-11-30), or else the first note in
-	--    turn;
+	-- 1. the decisive mistake (ResultLines.lead: the hold that set the grade, else the costliest
+	--    station's cause, Service last), or else the first note in turn;
 	-- 2. the food's state ("Burnt", "Still raw"...), which is never pushed off by a later note;
 	-- 3. "Sauce on the crust" whenever the sauce step recorded it: at result size a crust spill
 	--    cannot be seen on the thumbnail (Astra r14 QA 4);
@@ -157,15 +281,10 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 			table.insert(notes, n)
 		end
 	end
-	for i, n in raw do
-		local problem, hold = ResultLines.splitHeld(n)
-		if hold then
-			table.remove(raw, i)
-			add(problem)
-			break
-		end
-	end
-	if #notes == 0 and raw[1] then
+	local lead, leadNote = ResultLines.lead(r)
+	if leadNote then
+		add(leadNote)
+	elseif raw[1] then
 		add(raw[1])
 	end
 	for _, n in r.bake.notes do
@@ -182,6 +301,10 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 		add(n)
 	end
 	notes = ResultLines.condense(notes, cheeseSay)
+	-- A bake that leads says what to do at the oven, early or late (MOT-01).
+	if lead == "bake" and leadNote and notes[1] == leadNote then
+		notes[1] = ResultLines.bakeLine(leadNote) or leadNote
+	end
 	while #notes > ResultLines.MAX_NOTES do
 		table.remove(notes)
 	end
@@ -199,6 +322,7 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 		day = if (r.dayCoins or 0) > 0 then { name = r.dayName or "Today", coins = r.dayCoins } else nil,
 		service = if split then r.wait.score else nil,
 		coins = paid,
+		lead = lead,
 	}
 end
 

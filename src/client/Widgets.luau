@@ -326,7 +326,16 @@ end
 -- ring round the badge and the live status word. The ring is her full-circle sprite shown
 -- through two half-clips whose gradients reveal it clockwise; nothing is drawn in code.
 
-export type OvenStatus = { frame: Frame, set: (OvenStatus, number, string, string, string) -> (), setFolded: (OvenStatus, boolean) -> (), setWidth: (OvenStatus, number) -> () }
+-- setOven is the HUD's whole update for one oven: its standing comes from HudPlan.ovenSlot, the
+-- function Bake reads too (OVEN-01), and `baking` (ctx.ovenStatus, or nil when it is empty) only
+-- shows on a working oven. It returns that standing (HudPlan.OvenState).
+export type OvenStatus = {
+	frame: Frame,
+	set: (OvenStatus, number, string, string, string) -> (),
+	setOven: (OvenStatus, any, number, boolean, number, any?) -> any,
+	setFolded: (OvenStatus, boolean) -> (),
+	setWidth: (OvenStatus, number) -> (),
+}
 
 local HALF = NumberSequence.new({
 	NumberSequenceKeypoint.new(0, 0),
@@ -339,6 +348,8 @@ local HALF = NumberSequence.new({
 local OVEN_STATES = { "idle", "cooking", "ready", "overdone", "burnt" }
 
 function Widgets.ovenStatus(width: number, height: number, compact: boolean): OvenStatus
+	-- Required here, not at the top, so this change stays inside the oven pill.
+	local HudPlan = require(script.Parent.HudPlan)
 	local names = {}
 	for _, state in OVEN_STATES do
 		table.insert(names, "ui_oven_badge_" .. state)
@@ -435,6 +446,15 @@ function Widgets.ovenStatus(width: number, height: number, compact: boolean): Ov
 			end
 			number.Text = slotText
 			status.Text = statusText
+		end,
+		setOven = function(self: OvenStatus, snap: any, slot: number, fresh: boolean, base: number, baking: any?): any
+			local standing = HudPlan.ovenSlot(snap, slot, fresh, base)
+			if baking and standing.state == "working" then
+				self:set(baking.progress, baking.state, tostring(slot), if compact then baking.word else baking.text)
+			else
+				self:set(0, "idle", tostring(slot), standing.word)
+			end
+			return standing
 		end,
 		-- Folded to the ring alone (badge, number and ring fill) when the HUD row is short.
 		setFolded = function(_o: OvenStatus, on: boolean)

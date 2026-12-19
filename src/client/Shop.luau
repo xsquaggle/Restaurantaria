@@ -12,11 +12,11 @@
 --
 -- Supplied art: ui_panel_summary, ui_scrim, ui_hud_pill, icon_coin, ui_button_primary_* (Buy),
 -- ui_button_secondary_* (Back and the unavailable price), icon_save_check_mark (Owned).
--- Declared stand-ins: the three card pictures (shop_tip_jar, shop_waiting_bench,
--- shop_striped_awning) are crops of Lawson's prop sheets, and the second oven's and the portion
--- cups' are the delivered oven and tray art, until thumbnails rendered from the
--- finished models replace them (ART-REQUESTS-PENDING AR-46); until they are uploaded the well
--- shows its cream fill only. The lock is a live glyph. Functional pass: a 220 ms fade in and
+-- Card pictures: shop_tip_jar, shop_waiting_bench and shop_striped_awning (crops of Lawson's
+-- prop sheets); the second oven shows ar64_repair_oven and the portion cups ar65_tool_cups
+-- (audit v49 AR-64/65, ShopLines.PICTURES), falling back to the delivered oven and tray art
+-- until those are uploaded, and to the well's cream fill when neither is. The lock is a live
+-- glyph. Functional pass: a 220 ms fade in and
 -- out, no other motion and no sound (the polish pass adds the wallet count and the Owned pop).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -243,8 +243,9 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 			Parent = card,
 		}, { Ui.corner(if compact then 8 else 14) })
 		local picture = Ui.new("ImageLabel", { Name = "Picture", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, Size = UDim2.fromScale(1, 1), Parent = well })
-		if Art.has(upgrade.art) then
-			Art.apply(picture, upgrade.art)
+		local pictureName = ShopLines.picture(upgrade, Art.has)
+		if pictureName then
+			Art.apply(picture, pictureName)
 		end
 		local y = (if compact then 6 else 12) + wellH + (if compact then 4 else 12)
 		Ui.text({ Name = "Name", Text = upgrade.name, FontFace = Theme.Font.display, TextSize = textMain, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, textMain + 6), Parent = card })

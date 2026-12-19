@@ -335,6 +335,62 @@ local Assets = {
 	shop_tip_jar = "rbxassetid://73886904328995",
 	shop_waiting_bench = "rbxassetid://131644379950626",
 	shop_striped_awning = "rbxassetid://113055620006839",
+	-- Astra's packages AR-58 to AR-68 for the build after version 49 (art/ART-MAP.md), cut into
+	-- single images (an atlas wider than 1024 px is shrunk on upload) and uploaded 2026-12-19.
+	-- AR-59: the broken second oven, on prop_oven's own canvas.
+	ar59_oven_broken = "rbxassetid://94549764306648",
+	-- AR-62: Pete's handover letter (1024 x 768).
+	ar62_pete_letter = "rbxassetid://102291900653152",
+	-- AR-66: purchase effects (512 px cells).
+	ar66_fx_glint = "rbxassetid://122549595798195",
+	ar66_fx_coin_trail = "rbxassetid://108972707374312",
+	ar66_fx_dust = "rbxassetid://78685947251030",
+	ar66_fx_gleam = "rbxassetid://100521101825656",
+	-- AR-63: the star plaque (1024 x 256) and its earned star (174 px).
+	ar63_plaque_base = "rbxassetid://111162581064775",
+	ar63_plaque_star = "rbxassetid://123375027796277",
+	-- AR-58: removable room wear (1024 px cells).
+	ar58_wear_mint_peel = "rbxassetid://97409746784699",
+	ar58_wear_plaster_stain = "rbxassetid://134804144096615",
+	ar58_wear_glass_crack = "rbxassetid://71300242063667",
+	ar58_wear_floor_scuff = "rbxassetid://110140997690098",
+	-- AR-64 and AR-65: shop pictures for repairs, decor and tools (512 px cells).
+	ar64_repair_oven = "rbxassetid://107435691635401",
+	ar64_repair_roof = "rbxassetid://72646595106237",
+	ar64_repair_counter = "rbxassetid://97763468678539",
+	ar64_repair_window = "rbxassetid://133044228446035",
+	ar64_repair_paint = "rbxassetid://89235204144184",
+	ar64_repair_floor = "rbxassetid://101596194636771",
+	ar65_decor_mat = "rbxassetid://108427596611842",
+	ar65_decor_plant = "rbxassetid://85187860084245",
+	ar65_decor_table = "rbxassetid://137042988594091",
+	ar65_tool_ladle = "rbxassetid://135421600638463",
+	ar65_tool_cups = "rbxassetid://118287829233374",
+	-- AR-67: what levels 4, 5 and 6 unlock.
+	ar67_unlock_mushroom_pepperoni = "rbxassetid://126326731437159",
+	ar67_unlock_garden = "rbxassetid://109897188099264",
+	ar67_unlock_half_half = "rbxassetid://101264117096325",
+	-- AR-68: one picture per kind of day (DayCards ids).
+	ar68_day_rainy = "rbxassetid://86465357851700",
+	ar68_day_friday = "rbxassetid://88962333415772",
+	ar68_day_rush = "rbxassetid://104131550939776",
+	ar68_day_welldone = "rbxassetid://76722164015401",
+	ar68_day_team = "rbxassetid://84493825643514",
+	ar68_day_newest = "rbxassetid://73269226093713",
+	ar68_day_big = "rbxassetid://126905072521098",
+	ar68_day_party = "rbxassetid://74537651037869",
+	ar68_day_quiet = "rbxassetid://128843436563829",
+	ar68_day_heat = "rbxassetid://104512253848619",
+	-- AR-61: the roof leak's four layers. An isolated preview only: nothing in the game shows
+	-- them until the roof repair is decided.
+	ar61_leak_stain = "rbxassetid://94952936036872",
+	ar61_leak_drop = "rbxassetid://93943880181872",
+	ar61_leak_bucket = "rbxassetid://85545453603336",
+	ar61_leak_ripple = "rbxassetid://115447873008752",
+	-- DECLARED STAND-IN for the tip jar model (prop3d_tip_jar.glb, not imported yet): the shop
+	-- card's own jar picture (shop_tip_jar) cut from its cream ground, 407 x 342, uploaded
+	-- 2026-12-19. OrderRoom shows it on the counter only while the model is missing.
+	room_tip_jar_card = "rbxassetid://102121939242498",
 }
 
 -- Layout metadata measured from the runtime exports (fractions of the exported image).
@@ -452,6 +508,9 @@ Assets.Meta = {
 	needle = { aspect = 263 / 895, hub = 0.873 },
 	cutBoard = { aspect = 2227 / 1476 },
 	cutterHandle = { aspect = 414 / 1061, axle = 0.097 },
+	-- The room's stand-in jar card: its picture's shape, and where the jar's glass ends above
+	-- the soft shadow painted under it (share of the picture's height from the top).
+	roomJarCard = { aspect = 407 / 342, foot = 0.93 },
 }
 
 -- The pack's two aliases (asset-manifest.json): same art under a second name.

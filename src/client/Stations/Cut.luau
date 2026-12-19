@@ -136,6 +136,81 @@ function Cut.new(ctx: any, container: Frame)
 		ServeGate.press(gate, os.clock())
 	end)
 
+	-- The question an unfinished pizza asks before it is served (ServeGate.Ask, CUT-01): a
+	-- cream card over the board with the count, Keep cutting first and Serve anyway second.
+	-- It stands over the work surface, away from Serve on the rail, so a second or third tap
+	-- aimed at Serve lands on neither answer. Both answers are 56 px tall or more.
+	local ask: ServeGate.Ask? = nil
+	local onServeAnyway = function() end
+	local askPad = if ctx.compact then 12 else 18
+	local askTitleSize = if ctx.compact then 18 else 24
+	local askSubSize = if ctx.compact then 14 else 18
+	local askButtonH = if ctx.compact then 56 else 68
+	local askGap = if ctx.compact then 8 else 12
+	local askW = math.min(area.X - pad * 2, if ctx.compact then 340 else 500)
+	local askH = askPad * 2 + askTitleSize + 4 + askSubSize + askGap + askButtonH
+	local askCard = Ui.new("ImageLabel", {
+		Name = "ServeAsk",
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Slice,
+		SliceCenter = Assets.Meta.card.slice,
+		SliceScale = math.min(0.5, askH / (2 * Assets.Meta.card.corner)),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(area.X / 2, area.Y / 2),
+		Size = UDim2.fromOffset(askW, askH),
+		Active = true,
+		Visible = false,
+		ZIndex = 8,
+		Parent = frame,
+	})
+	Art.apply(askCard, "ui_card_result")
+	local askTitle = Ui.text({
+		Name = "Count",
+		Text = "",
+		FontFace = Theme.Font.display,
+		TextSize = askTitleSize,
+		TextColor3 = Theme.Colour.ink,
+		TextWrapped = false,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(askPad, askPad),
+		Size = UDim2.new(1, -askPad * 2, 0, askTitleSize + 2),
+		ZIndex = 9,
+		Parent = askCard,
+	})
+	local askSub = Ui.text({
+		Name = "Order",
+		Text = "",
+		FontFace = Theme.Font.bodySemi,
+		TextSize = askSubSize,
+		TextColor3 = Theme.Colour.ink,
+		TextWrapped = false,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(askPad, askPad + askTitleSize + 4),
+		Size = UDim2.new(1, -askPad * 2, 0, askSubSize + 2),
+		ZIndex = 9,
+		Parent = askCard,
+	})
+	local function closeAsk()
+		ask = nil
+		askCard.Visible = false
+	end
+	local keepCutting = Widgets.button("Keep cutting", function()
+		closeAsk()
+	end)
+	keepCutting.frame.AnchorPoint = Vector2.new(0, 1)
+	keepCutting.frame.Position = UDim2.new(0, askPad, 1, -askPad)
+	keepCutting.frame.Size = UDim2.new(0.5, -askPad - askGap / 2, 0, askButtonH)
+	keepCutting.frame.ZIndex = 9
+	keepCutting.frame.Parent = askCard
+	local serveAnyway = Widgets.button("Serve anyway", function()
+		onServeAnyway()
+	end, "secondary")
+	serveAnyway.frame.AnchorPoint = Vector2.new(1, 1)
+	serveAnyway.frame.Position = UDim2.new(1, -askPad, 1, -askPad)
+	serveAnyway.frame.Size = UDim2.new(0.5, -askPad - askGap / 2, 0, askButtonH)
+	serveAnyway.frame.ZIndex = 9
+	serveAnyway.frame.Parent = askCard
+
 	-- The cutter: the generated wheel on its handle, resting on the board right of the
 	-- pizza. While cutting it follows the pointer, its handle trailing the stroke and the
 	-- wheel spinning with the distance rolled, then it glides back to rest. When the stroke
@@ -358,8 +433,8 @@ function Cut.new(ctx: any, container: Frame)
 	-- A press anywhere on the work surface starts a stroke (slice 3): on a phone the board leaves
 	-- only a few pixels around the crust, so a stroke may begin on the worktop beside the board
 	-- and still reach across the pizza. Undo keeps its own presses.
-	local function overUndo(position: Vector3): boolean
-		local at, size = undo.frame.AbsolutePosition, undo.frame.AbsoluteSize
+	local function over(target: GuiObject, position: Vector3): boolean
+		local at, size = target.AbsolutePosition, target.AbsoluteSize
 		return position.X >= at.X and position.X <= at.X + size.X and position.Y >= at.Y and position.Y <= at.Y + size.Y
 	end
 	frame.InputBegan:Connect(function(input: InputObject)
@@ -368,8 +443,16 @@ function Cut.new(ctx: any, container: Frame)
 		if not isMouse and input.UserInputType ~= Enum.UserInputType.Touch then
 			return
 		end
-		if overUndo(input.Position) then
+		if over(undo.frame, input.Position) then
 			return
+		end
+		-- The question keeps its own presses; a press anywhere else on the work surface is the
+		-- answer "keep cutting", and the stroke it starts is a cut like any other.
+		if ask then
+			if over(askCard, input.Position) then
+				return
+			end
+			closeAsk()
 		end
 		if stroke and stale(stroke, input, isMouse) then
 			cancelStroke("stale (release lost)")
@@ -466,6 +549,7 @@ function Cut.new(ctx: any, container: Frame)
 		end
 	end)
 
+	local sendServe: (number, number) -> ()
 	onServe = function()
 		local now = os.clock()
 		local snap = ctx.snapshot
@@ -480,6 +564,39 @@ function Cut.new(ctx: any, container: Frame)
 			return
 		end
 		local ticket = ticketId :: number
+		-- Fewer cuts than the order wants: ask first, and serve only from the question's own
+		-- answer. While it is open Serve does nothing more.
+		local customer = if snap then ctx.customer(snap, ticket) else nil
+		local cuts = if current and current.id == id then #current.cuts else 0
+		local needed = if customer then customer.order.slices // 2 else 0
+		if ServeGate.unfinished(cuts, needed) then
+			if not ServeGate.stands(ask, id, cuts) then
+				ask = { pizza = id, ticket = ticket, cuts = cuts, needed = needed }
+				askTitle.Text = string.format("Cuts %d of %d", cuts, needed)
+				askSub.Text = string.format("This order wants %d slices", (customer :: any).order.slices)
+				askCard.Visible = true
+				trace(string.format("serve asks pizza=%d cuts=%d/%d", id, cuts, needed))
+			end
+			serve:forgive()
+			return
+		end
+		sendServe(id, ticket)
+	end
+
+	-- Serve anyway: the player's own choice to send it as it is. Only while the question still
+	-- stands for the pizza on the board, and never while a serve of it is on its way.
+	onServeAnyway = function()
+		local a = ask
+		closeAsk()
+		if not a or not current or not ServeGate.stands(a, current.id, #current.cuts) or gate.shown ~= a.pizza or ctx.pending[a.pizza] then
+			trace("serve anyway dropped: the board changed")
+			return
+		end
+		trace(string.format("serve anyway pizza=%d ticket=%d cuts=%d/%d", a.pizza, a.ticket, a.cuts, a.needed))
+		sendServe(a.pizza, a.ticket)
+	end
+
+	sendServe = function(id: number, ticket: number)
 		ctx.pending[id] = true
 		ctx.refresh()
 		ctx.send("serve", { pizzaId = id, ticketId = ticket }, function(ok, reason)
@@ -505,6 +622,9 @@ function Cut.new(ctx: any, container: Frame)
 		current = ctx.focusPizza(snap, "cutting")
 		if stroke and (not current or current.id ~= stroke.pizzaId) then
 			cancelStroke("ticket changed")
+		end
+		if ask and not ServeGate.stands(ask, if current then current.id else nil, if current then #current.cuts else 0) then
+			closeAsk()
 		end
 		undo:setEnabled(current ~= nil and #current.cuts > 0)
 		serve:setLabel(if current and ctx.pending[current.id] then "Serving..." else "Serve")
@@ -551,6 +671,7 @@ function Cut.new(ctx: any, container: Frame)
 	function station.setActive(active: boolean)
 		if not active then
 			cancelStroke("station changed")
+			closeAsk()
 		end
 	end
 
@@ -564,12 +685,20 @@ function Cut.new(ctx: any, container: Frame)
 		if not current then
 			return { text = "Take a pizza out of the oven to cut it" }
 		end
+		-- The question speaks for itself while it is open.
+		if ask then
+			return nil
+		end
 		return gestureLine()
 	end
 
 	-- First-shift pointer: drag across the pizza for the first cut. The gesture's instruction
 	-- wins (no glove then), and the glove keeps off the pizza while a stroke is held.
 	function station.hint(_snap: any): any
+		-- No glove over the question (it pointed across the card's edge).
+		if ask then
+			return nil
+		end
 		local line = gestureLine()
 		if line then
 			return line

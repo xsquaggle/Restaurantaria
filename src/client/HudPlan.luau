@@ -153,13 +153,84 @@ end
 
 -- The oven words a pill can show, and the widest of them by the width guess: "Overdone" on a
 -- phone (not "Cooking"), "Cooking 12s" on a wide screen.
-HudPlan.OVEN_WORDS = { "Empty", "Cooking", "Ready", "Overdone", "Burnt", "Broken" }
+HudPlan.OVEN_WORDS = { "Empty", "Cooking", "Ready", "Overdone", "Burnt", "Broken", "Fixed" }
 function HudPlan.ovenWordWidth(compact: boolean, size: number): number
 	local w = if compact then 0 else HudPlan.textWidth("Cooking 12s", size)
 	for _, word in HudPlan.OVEN_WORDS do
 		w = math.max(w, HudPlan.textWidth(word, size))
 	end
 	return w
+end
+
+-- One oven's standing (v49 OVEN-01, "Agree on the paid repair"): the HUD pill and the Bake
+-- station both read this, so they cannot disagree. Before it, the HUD judged by the shift's
+-- working count alone and kept saying Broken after a confirmed purchase (the count is fixed
+-- when a shift starts), then said Empty while Bake said Fixed.
+--   broken   not working this shift and not paid for
+--   fixed    paid for (the server owns the upgrade, or acknowledged the purchase in this
+--            visit) but this shift was started before it: it works from the next shift
+--   switch   working, paid for in this visit and not switched on yet ("Switch it on")
+--   working  working: Empty, or the baking states (Cooking, Ready, Overdone, Burnt), which
+--            the caller takes from ctx.ovenStatus
+-- A pizza in the oven means it is on, so the automatic path (loading it before the switch)
+-- and the manual switch end in the same state; consumesFresh tells the caller to drop its
+-- fresh flag then, so taking the pizza out never brings the switch back.
+export type OvenInput = {
+	slot: number, -- the oven, 1-based
+	working: number, -- ovens that work this shift (snapshot ovenSlots)
+	base: number, -- ovens that work without the repair (Config.Oven.startWorking)
+	owned: boolean, -- the server's progress says the repair is owned
+	fresh: boolean, -- the client's ctx.freshOven: the purchase was acknowledged in this visit and the oven not switched on
+	occupied: boolean, -- a pizza is in it (snapshot ovens[slot])
+}
+export type OvenState = {
+	state: string, -- "broken" | "fixed" | "switch" | "working"
+	word: string, -- the written state while no pizza is in it
+	button: string, -- Bake's button
+	enabled: boolean, -- whether Bake's button acts without a pizza
+	consumesFresh: boolean,
+}
+HudPlan.OVEN_UPGRADE = "secondOven"
+
+function HudPlan.ovenState(i: OvenInput): OvenState
+	local repaired = i.slot > i.base
+	if i.slot > i.working then
+		if i.owned or i.fresh then
+			return { state = "fixed", word = "Fixed", button = "Works next shift", enabled = false, consumesFresh = false }
+		end
+		return { state = "broken", word = "Broken", button = "Fix it in the shop", enabled = false, consumesFresh = false }
+	end
+	if i.occupied then
+		return { state = "working", word = "Empty", button = "Take out", enabled = false, consumesFresh = repaired and i.fresh }
+	end
+	if repaired and i.fresh then
+		return { state = "switch", word = "Fixed", button = "Switch it on", enabled = true, consumesFresh = false }
+	end
+	return { state = "working", word = "Empty", button = "Take out", enabled = false, consumesFresh = false }
+end
+
+-- The same, read from a snapshot (ovens, ovenSlots, progress.upgrades) and the client's fresh
+-- flag. Missing fields read as an older snapshot: every oven works, nothing owned.
+function HudPlan.ovenSlot(snap: any, slot: number, fresh: boolean, base: number): OvenState
+	local ovens = if type(snap) == "table" and type(snap.ovens) == "table" then snap.ovens else {}
+	local slots = #ovens
+	local working = if type(snap) == "table" and type(snap.ovenSlots) == "number" then snap.ovenSlots else math.max(slots, slot)
+	local progress = if type(snap) == "table" then snap.progress else nil
+	local upgrades = if type(progress) == "table" then progress.upgrades else nil
+	local owned = type(upgrades) == "table" and upgrades[HudPlan.OVEN_UPGRADE] == true
+	return HudPlan.ovenState({
+		slot = slot,
+		working = working,
+		base = base,
+		owned = owned,
+		fresh = fresh == true,
+		occupied = ovens[slot] ~= nil and ovens[slot] ~= false,
+	})
+end
+
+-- A ticket's number as the rail writes it ("#01", Widgets' ticket and rail tabs).
+function HudPlan.ticketText(id: number): string
+	return string.format("#%02d", id)
 end
 
 function HudPlan.pillHeight(hudH: number, compact: boolean): number

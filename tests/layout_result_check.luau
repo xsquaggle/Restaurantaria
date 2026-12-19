@@ -215,7 +215,7 @@ check("D-2: hold first", m.notes[1], "No cheese")
 check("D-2: Burnt kept, right after the hold", m.notes[2], "Burnt")
 m = ResultLines.model(result({
 	make = part(85, { "Dough too small" }, sauceDetail),
-	bake = part(40, { "Still raw" }),
+	bake = part(80, { "Still raw" }),
 }), "Ko")
 check("D-2 no hold: food before crust", m.notes[2], "Still raw")
 check("D-2 no hold: crust after food", m.notes[3], "Sauce on the crust")
@@ -266,6 +266,40 @@ m = ResultLines.model(result({
 }), "Ha")
 check("notes capped", #m.notes, ResultLines.MAX_NOTES)
 check("notes take turns", table.concat(m.notes, ""), "acd")
+
+------------------------------------------------------------------------------------------
+-- MOT-03: the receipt keeps 8 px clear of the customers' heads. Boxes as estimated from the
+-- v49 iPad captures (1024x768, station px): the receipt 551x367 anchored at right 1007, top
+-- 26; three spots' heads. Numbers only; Studio captures check the real head boxes.
+
+local ServeSequence = require(Client.ServeSequence)
+local ASPECT = 1536 / 1024
+local ipadHeads = {
+	{ x0 = 163, y0 = 290, x1 = 240, y1 = 369 },
+	{ x0 = 375, y0 = 290, x1 = 428, y1 = 350 },
+	{ x0 = 538, y0 = 314, x1 = 629, y1 = 384 },
+}
+local w, h, clear = ServeSequence.clearSize(551, 367, 1007, 26, ipadHeads, 8, ASPECT, 224)
+check("MOT-03 ipad: clears by size", clear, true)
+check("MOT-03 ipad: bottom 8 px above the third head", 26 + h <= 314 - 8, true)
+check("MOT-03 ipad: largest that clears", 26 + h + 2 > 314 - 8, true)
+check("MOT-03 ipad: same aspect", w, math.floor(h * ASPECT))
+check("MOT-03 ipad: never below the phone receipt", h >= 224, true)
+w, h, clear = ServeSequence.clearSize(551, 367, 1007, 26, {}, 8, ASPECT, 224)
+check("MOT-03 nobody there: usual size", w == 551 and h == 367 and clear, true)
+-- Desktop (1920x1080): the receipt 600x400 at right 1903 reaches in to 1303; the third head
+-- ends near 1232, more than 8 px short of it: unchanged.
+w, h, clear = ServeSequence.clearSize(600, 400, 1903, 42, { { x0 = 1046, y0 = 600, x1 = 1232, y1 = 740 } }, 8, ASPECT, 224)
+check("MOT-03 desktop: usual size", w == 600 and h == 400 and clear, true)
+-- A phone receipt (224 high) has no smaller size: it reports not clear, and the crowd steps aside.
+w, h, clear = ServeSequence.clearSize(336, 224, 650, 15, { { x0 = 356, y0 = 54, x1 = 404, y1 = 120 } }, 8, ASPECT, 224)
+check("MOT-03 phone: not clear by size", clear, false)
+check("MOT-03 phone: size unchanged", w == 336 and h == 224, true)
+-- Exactly 8 px away is clear; 7 px is not.
+w, h, clear = ServeSequence.clearSize(300, 200, 1000, 0, { { x0 = 600, y0 = 0, x1 = 692, y1 = 50 } }, 8, ASPECT, 200)
+check("MOT-03 margin: 8 px clear", clear, true)
+w, h, clear = ServeSequence.clearSize(300, 200, 1000, 0, { { x0 = 600, y0 = 0, x1 = 693, y1 = 50 } }, 8, ASPECT, 200)
+check("MOT-03 margin: 7 px meets", clear, false)
 
 local report = string.format("layout and result checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then

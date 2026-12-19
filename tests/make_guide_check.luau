@@ -155,6 +155,62 @@ do
 	check("bands unchanged: plenty", plenty, 64)
 end
 
+-- One instruction in one place (v49 audit, MAKE-01: "Flour the board first." in the cue's chip
+-- and the footer at once; "Pick up the scoop" in the gauge card and the footer). For every
+-- line, on a phone (bare meter, no words) and a wide screen (a gauge card with a line), the
+-- words show in exactly one of the footer and the gauge, never both; the early cue's chip has
+-- none of its own (Make draws only the arrow and the pulse).
+do
+	local cases = {}
+	for count = 0, full do
+		for _, held in { false, true } do
+			for _, over in { false, true } do
+				for _, ago in { 0, 0.05, 1, false } do
+					for _, early in { false, true } do
+						table.insert(cases, { count, held, over, if ago == false then nil else ago, early })
+					end
+				end
+			end
+		end
+	end
+	for _, cs in cases do
+		local l = at(cs[1], cs[2], cs[3], cs[4], cs[5])
+		for _, wide in { false, true } do
+			for _, narrow in { false, true } do
+				local ch = MakeGuide.channels(l, wide, narrow)
+				local name = string.format("channels %s count %d held %s over %s %s", l.state, cs[1], tostring(cs[2]), tostring(cs[3]), if wide then "wide" else "phone")
+				local inFooter = ch.footer ~= nil and ch.footer ~= ""
+				local inGauge = ch.gauge ~= ""
+				check(name .. ": said exactly once", (if inFooter then 1 else 0) + (if inGauge then 1 else 0), 1)
+				if not wide then
+					check(name .. ": the phone's bare meter has no words", ch.gauge, "")
+					check(name .. ": the footer has the full line", ch.footer, l.text)
+				elseif l.state == "pour" or l.state == "stop" then
+					check(name .. ": the gauge card has the pour words", ch.gauge, if narrow then l.short else l.text)
+					check(name .. ": the footer quiet while the card speaks", ch.footer, nil)
+				else
+					check(name .. ": at rest the gauge is quantity alone", ch.gauge, "")
+					check(name .. ": the footer has the instruction", ch.footer, l.text)
+				end
+				-- "Keep pouring" (in either place) only while flour is landing.
+				if ch.footer == MakeGuide.POUR or ch.gauge == MakeGuide.POUR then
+					check(name .. ": Keep pouring only while landing", l.landing and cs[2] and cs[3], true)
+				end
+			end
+		end
+	end
+	-- The early dough: one hint, in the footer, on a phone and a wide screen alike.
+	for _, wide in { false, true } do
+		local ch = MakeGuide.channels(at(0, false, false, nil, true), wide)
+		check("early dough once" .. (if wide then " (wide)" else " (phone)"), ch.footer, "Flour the board first.")
+		check("early dough not in the gauge" .. (if wide then " (wide)" else " (phone)"), ch.gauge, "")
+	end
+	-- The dough on the board: no flour line anywhere.
+	local none = MakeGuide.channels(nil, true)
+	check("no line: footer free for the step's own", none.footer, nil)
+	check("no line: gauge empty", none.gauge, "")
+end
+
 local summary = string.format("make guide checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(summary .. "\n" .. table.concat(failures, "\n"))

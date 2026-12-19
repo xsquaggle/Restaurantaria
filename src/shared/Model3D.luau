@@ -32,6 +32,78 @@ local function imported(name: string): MeshPart?
 	return if m and m:IsA("MeshPart") then m else nil
 end
 
+-- A file with several meshes (the tip jar: glass and coins; the bench: wood, frame and
+-- fasteners) comes out of Studio's importer as a Model of MeshParts, and is kept whole. A
+-- "piece" is either kind, as it lies in Models3D.
+local function importedPiece(name: string): PVInstance?
+	local root = ReplicatedStorage:FindFirstChild("Models3D")
+	local m = root and root:FindFirstChild(name)
+	if m and m:IsA("MeshPart") then
+		return m
+	elseif m and m:IsA("Model") and m:FindFirstChildWhichIsA("BasePart", true) then
+		return m
+	end
+	return nil
+end
+
+function Model3D.hasPiece(name: string): boolean
+	return importedPiece(name) ~= nil
+end
+
+-- The world box of everything in a piece.
+local function worldBox(piece: Instance): (Vector3, Vector3)
+	local lo, hi = Vector3.one * math.huge, Vector3.one * -math.huge
+	local function add(part: BasePart)
+		local half = part.Size / 2
+		for _, sx in { -1, 1 } do
+			for _, sy in { -1, 1 } do
+				for _, sz in { -1, 1 } do
+					local p = part.CFrame * Vector3.new(half.X * sx, half.Y * sy, half.Z * sz)
+					lo, hi = lo:Min(p), hi:Max(p)
+				end
+			end
+		end
+	end
+	if piece:IsA("BasePart") then
+		add(piece)
+	end
+	for _, d in piece:GetDescendants() do
+		if d:IsA("BasePart") then
+			add(d)
+		end
+	end
+	return lo, hi
+end
+
+-- A copy of an imported piece standing on `foot`: the bottom centre of its own box goes there,
+-- whatever pivot the importer gave it, turned by its Yaw attribute (degrees) so its front faces
+-- -Z. Returns the copy (not parented) and its box's size; nil when it is not imported.
+function Model3D.stand(name: string, foot: Vector3): (PVInstance?, Vector3?)
+	local source = importedPiece(name)
+	if not source then
+		return nil, nil
+	end
+	local copy = source:Clone()
+	local function still(part: BasePart)
+		part.Anchored = true
+		part.CanCollide = false
+		part.CanQuery = false
+		part.CanTouch = false
+	end
+	if copy:IsA("BasePart") then
+		still(copy)
+	end
+	for _, d in copy:GetDescendants() do
+		if d:IsA("BasePart") then
+			still(d)
+		end
+	end
+	copy:PivotTo(CFrame.Angles(0, math.rad((source:GetAttribute("Yaw") or 0) :: number), 0))
+	local lo, hi = worldBox(copy)
+	copy:PivotTo(copy:GetPivot() + (foot - Vector3.new((lo.X + hi.X) / 2, lo.Y, (lo.Z + hi.Z) / 2)))
+	return copy, hi - lo
+end
+
 function Model3D.has(name: string): boolean
 	return imported(name) ~= nil or folder(name) ~= nil
 end

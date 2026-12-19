@@ -85,6 +85,26 @@ check("level 2: wallet decides", v.status, "Need 5 more")
 v = ShopLines.cardView({ upgrades = { "secondOven" }, perks = {} }, 0, secondOven, 1)
 check("owned below its level", v.state, "owned")
 
+-- Card pictures (audit v49 AR-64/65): the new art once uploaded, else the stand-in, else none;
+-- the jar, bench and awning keep their own pictures.
+local function all(_name: string): boolean
+	return true
+end
+local function legacy(name: string): boolean
+	return string.sub(name, 1, 2) ~= "ar"
+end
+local function nothing(_name: string): boolean
+	return false
+end
+check("picture: second oven repair", ShopLines.picture(secondOven, all), "ar64_repair_oven")
+check("picture: portion cups", ShopLines.picture(portionCups, all), "ar65_tool_cups")
+check("picture: jar keeps its own", ShopLines.picture(jar, all), "shop_tip_jar")
+check("picture: bench keeps its own", ShopLines.picture(bench, all), "shop_waiting_bench")
+check("picture: awning keeps its own", ShopLines.picture(awning, all), "shop_striped_awning")
+check("picture: oven stand-in until uploaded", ShopLines.picture(secondOven, legacy), secondOven.art)
+check("picture: cups stand-in until uploaded", ShopLines.picture(portionCups, legacy), portionCups.art)
+check("picture: none at all", ShopLines.picture(jar, nothing), nil)
+
 -- From a snapshot: the save's coins, the owned upgrades.
 local coins, b, level = ShopLines.fromSnapshot({ profile = { tips = 31 }, progress = { level = 4, upgrades = { tipJar = true, bench = false, awning = false } } })
 check("snapshot: level", level, 4)

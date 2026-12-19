@@ -1,10 +1,12 @@
 --!strict
 -- What a served customer says and shows (Lawson 2026-12-02: "The customer should have a
 -- reaction on their face, with the dialogue that pops up over their head with their reaction
--- (in this case, being too much cheese)"). From the server's result alone: the first of the
--- receipt's notes that names something a customer can see or taste picks the complaint (the
--- receipt leads with the same note, so both name one problem; preparation advice such as
--- "Flour the whole board first" is passed over); with no problem to name, the grade's band
+-- (in this case, being too much cheese)"). From the server's result alone: the receipt's
+-- first note, the one it shows (ResultLines.lead: the decisive mistake), picks the complaint
+-- when it names something a customer can see or taste, so the customer and the card always
+-- name the same station and cause (audit MOT-01: the card spoke of cheese while the customer
+-- said underdone). Later notes are never named instead: preparation advice such as "Flour the
+-- whole board first" leads to no complaint at all; with no problem to name, the grade's band
 -- picks a line from the speaker's personality pool (dialogue plan rev 4: P01 Warm Regular, P02
 -- Big Appetite, P03 Connoisseur), else a shared line. Never a problem the grading did not
 -- record, and never one at 90 or above.
@@ -59,8 +61,8 @@ ServeReaction.SHARED = {
 }
 
 -- Problems the grading records, in the receipt's wording (the raw notes and ResultLines'
--- condensed lines), with what the customer says about each. `kind` lets a pool's own line
--- take over (burnt). The first of the receipt's notes that matches is the one said.
+-- condensed lines and bake advice), with what the customer says about each. `kind` lets a
+-- pool's own line take over (burnt). Only the receipt's first note is matched.
 export type Problem = { kind: string, match: { string }?, pattern: string?, test: ((string) -> boolean)?, lines: { string } }
 
 -- "Made 2 cuts, the order needed 4": the cuts made and needed.
@@ -69,12 +71,15 @@ local function cutCounts(note: string): (number, number)
 	return tonumber(made) or -1, tonumber(needed) or -1
 end
 ServeReaction.PROBLEMS = {
-	{ kind = "burnt", match = { "Burnt" }, lines = { "That's a little too toasty.", "I think the oven won this round.", "Smoky. Very smoky." } },
+	-- The bake advice (ResultLines.BAKE_*) names the same miss as the note it comes from.
+	{ kind = "burnt", match = { "Burnt", "Burnt. Take it out at the ticket's bake." }, lines = { "That's a little too toasty.", "I think the oven won this round.", "Smoky. Very smoky." } },
 	{ kind = "raw", match = { "Still raw" }, lines = { "Hmm, the dough's still raw!" } },
 	{ kind = "under", match = { "Undercooked" }, lines = { "Could've stayed in the oven a bit longer." } },
 	{ kind = "dark", match = { "Nearly burnt" }, lines = { "A bit dark around the edges." } },
 	{ kind = "under", pattern = "^Baked %d+s short of ", lines = { "A little underdone for me." } },
+	{ kind = "under", pattern = "^Wait for .+ before taking it out%.$", lines = { "A little underdone for me." } },
 	{ kind = "over", pattern = "^Baked %d+s past ", lines = { "A bit more done than I asked for." } },
+	{ kind = "over", pattern = "^Take it out sooner, at .+%.$", lines = { "A bit more done than I asked for." } },
 	{ kind = "cheese", match = { "Too much cheese" }, lines = { "Whoa, that's a lot of cheese!", "That's way too much cheese!" } },
 	{ kind = "cheese", match = { "No cheese" }, lines = { "Um... where's the cheese?" } },
 	{ kind = "cheese", match = { "Not enough cheese", "Not enough cheese on the dough" }, lines = { "Could use more cheese." } },
@@ -157,13 +162,10 @@ function ServeReaction.pick(result: any, model: any, cast: number?, seed: number
 	local line: string
 	local named: string? = nil
 	local found: Problem? = nil
-	if band ~= "excellent" then
-		for _, note in model.notes do
-			found = ServeReaction.problem(note)
-			if found then
-				break
-			end
-		end
+	-- Only the note the receipt shows, so the two never disagree (MOT-01).
+	local shown = model.notes[1]
+	if band ~= "excellent" and shown then
+		found = ServeReaction.problem(shown)
 	end
 	if found then
 		named = found.kind

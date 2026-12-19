@@ -3,7 +3,9 @@
 -- the visible station, and her arrow at something to watch rather than tap (Bake's gauge).
 -- The glove switches to her pressed glove at the bottom of each tap; both drawings share the
 -- fingertip, so the contact point holds still. The instruction itself (and Bake's key) goes
--- in the reserved hint strip (Widgets.hintStrip), never over the work surface. Each
+-- in the reserved hint strip (Widgets.hintStrip), never over the work surface; Main shows the
+-- pointer's text or the station's status there, never both, and a hint with an empty text
+-- points without a line (MAKE-01, one instruction at a time). Each
 -- station's pointer stops once that action has been done. The art never takes input.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

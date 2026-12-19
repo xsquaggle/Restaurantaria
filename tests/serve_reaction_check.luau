@@ -120,8 +120,15 @@ check("held at 72: neutral", react(held, 2, 1, "Spread cheese over the bare spot
 local looksEven = react(held, 2, 1, "Next time, spread the raw cheese more evenly")
 check("covered-looking pizza: no cheese complaint", looksEven.problem, nil)
 check("covered-looking pizza at 72: Bo's good line", looksEven.line, ServeReaction.POOLS[2].good)
+-- MOT-01: the customer names only what the receipt shows. The hold set the grade, so the card
+-- leads with the cheese advice; a later bake note is not named in its place.
 local evenThenBake = react(result(72, { make = part(85, { "Cheese bunched or missing: grade held to 72" }), bake = part(80, { "Baked 5s past regular" }) }), 2, 1, "Next time, spread the raw cheese more evenly")
-check("advice passed over: the next note is named", evenThenBake.line, "A bit more done than I asked for.")
+check("advice leads: no other station named", evenThenBake.problem, nil)
+check("advice leads: Bo's good line", evenThenBake.line, ServeReaction.POOLS[2].good)
+-- Without a hold the costlier station leads both: Bake (loss 30 x 0.3) over Make (15 x 0.5).
+local bakeFirst = result(80, { make = part(85, { "Cheese patchy, with bare parts" }), bake = part(70, { "Baked 5s short of well" }) })
+check("bake leads: the receipt's advice", ResultLines.model(bakeFirst, "Bo", "Spread cheese over the bare spots").notes[1], "Wait for Well done before taking it out.")
+check("bake leads: the customer says underdone", react(bakeFirst, 2, 1, "Spread cheese over the bare spots").line, "A little underdone for me.")
 check("flour advice is passed over", react(result(60, { make = part(60, { "Flour the whole board first" }) }), 1).problem, nil)
 -- Several notes: the receipt's first that can be named.
 local several = result(55, { make = part(60, { "Too much sauce" }), cut = part(50, { "2 cuts missed the centre" }) })
@@ -146,6 +153,7 @@ local samples = {
 	"2 toppings were not on the order", "3 pepperoni landed outside the whole pizza", "Pepperoni were bunched instead of spread evenly",
 	"The pizza wasn't cut", "Made 2 cuts, the order needed 4", "Made 5 cuts, the order needed 4", "Slices were uneven sizes",
 	"2 cuts stopped short of the crust", "1 cut missed the centre", "3 cuts wobbled off a straight line", "Waited longer than they liked",
+	"Wait for Well done before taking it out.", "Take it out sooner, at Regular bake.", "Burnt. Take it out at the ticket's bake.",
 }
 local named, neverPleased, quietTop = 0, true, true
 for _, note in samples do

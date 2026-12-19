@@ -50,6 +50,19 @@ local HEAD_REACH = 3
 local HEAD_PAD = 0.15
 -- A look that has not replicated by then is stood in for by any other look.
 local LOOK_WAIT = 5
+-- MOT-03: px kept clear between a customer's head box and the receipt, and how fast the
+-- standing customers sidestep out from under it and back (share of the gap closed per second;
+-- 12 settles in about a quarter of a second). The sidestep is rounded to this many px so the
+-- idle animation's sway never makes them shuffle.
+OrderCrowd.MARGIN = 8
+local SIDE_RATE = 12
+local SIDE_STEP = 4
+
+export type Box = ServeReaction.Box
+
+-- The crowd of the Order room on screen now (one at a time), for the receipt (MOT-03).
+local active: any = nil
+local holder: any = nil
 
 -- The reaction on faces that can move (dynamic heads' FaceControls), per mood: proposals to
 -- check in Studio. A property a head lacks is skipped.
@@ -102,6 +115,9 @@ type Figure = {
 	faceControls: Instance?,
 	faceDecal: Decal?,
 	hop: number,
+	-- Studs the figure stands to the left of its place while the receipt needs the room
+	-- (sidestep below; +X is screen left). Drawn on top of pos, never walked.
+	side: number,
 }
 
 -- A look is complete once the parts a figure needs have replicated: its root, its Humanoid
@@ -136,6 +152,68 @@ function OrderCrowd.pick(looks: Instance?, look: string, waited: number, failed:
 	return nil
 end
 
+-- MOT-03: how far (px, leftwards) each spot's customer sidesteps so no head box comes within
+-- `margin` of `avoid` (the receipt), in station px. boxes: the head box of each occupied spot
+-- where it stands unmoved. The whole group moves together by the least that clears; only if
+-- the leftmost head would then pass the station's left edge (less its margin) is the group
+-- also drawn closer: the leftmost moves as far as it can, the rightmost all the way, the
+-- others in between by where they stand. Nothing in the way: all 0.
+function OrderCrowd.sidestep(boxes: { [number]: Box }, avoid: Box?, margin: number): { [number]: number }
+	local out: { [number]: number } = {}
+	for i in boxes do
+		out[i] = 0
+	end
+	if not avoid then
+		return out
+	end
+	local need, left, first, last = 0, math.huge, math.huge, -math.huge
+	for _, b in boxes do
+		if b.y1 + margin > avoid.y0 and b.y0 - margin < avoid.y1 and b.x0 - margin < avoid.x1 then
+			need = math.max(need, b.x1 + margin - avoid.x0)
+		end
+		left = math.min(left, b.x0)
+		first = math.min(first, (b.x0 + b.x1) / 2)
+		last = math.max(last, (b.x0 + b.x1) / 2)
+	end
+	if need <= 0 then
+		return out
+	end
+	local room = math.max(0, left - margin)
+	for i, b in boxes do
+		if need <= room or last - first < 1 then
+			out[i] = need
+		else
+			out[i] = room + (need - room) * (((b.x0 + b.x1) / 2 - first) / (last - first))
+		end
+	end
+	return out
+end
+
+-- The head boxes of the Order room's spots (station px), for the receipt to keep clear of:
+-- empty when no room or no customer is shown. See crowd.zones.
+function OrderCrowd.zones(): { Box }
+	return if active then active.zones() else {}
+end
+
+-- While a receipt (owner) shows over the room, the standing customers sidestep out from under
+-- its box (station px); release() with the same owner, or nil for any, lets them return.
+function OrderCrowd.reserve(box: Box, owner: any)
+	holder = owner
+	if active then
+		active.reserve(box)
+	end
+end
+
+function OrderCrowd.release(owner: any?)
+	if owner ~= nil and holder ~= owner then
+		return
+	end
+	holder = nil
+	if active then
+		active.reserve(nil)
+	end
+end
+
 function OrderCrowd.new(room: any)
 	-- The server's container (QA18-01): never just the first folder of the name, which a saved
 	-- place can leave empty.
@@ -160,6 +238,23 @@ function OrderCrowd.new(room: any)
 	-- order's receipt is the avatar the player saw.
 	local used: { [number]: Model } = {}
 	local clock = 0
+	-- MOT-03: the receipt's box while it needs room (station px), and the sidestep each spot's
+	-- customer takes for it now, in studs (+X: screen left).
+	local avoid: Box? = nil
+	local stepAside: { [number]: number } = {}
+	-- Defined with crowd.head and crowd.reserve below.
+	local boxAt: (Figure, Vector3) -> (number, number, number, number)
+	local sidesteps: () -> ()
+
+	-- The head box of a seated figure as it will stand in spot i with no sidestep, at the
+	-- counter or a pace back (either can happen while a receipt shows), as one box.
+	local function spotBox(f: Figure, i: number): Box
+		local shown = f.pos + Vector3.new(f.side, 0, 0)
+		local x = size.X * SPOTS[i]
+		local a0, a1, a2, a3 = boxAt(f, floor(x, standZ) - shown)
+		local b0, b1, b2, b3 = boxAt(f, floor(x, waitZ) - shown)
+		return { x0 = math.min(a0, b0), y0 = math.min(a1, b1), x1 = math.max(a2, b2), y1 = math.max(a3, b3) }
+	end
 
 	local function build(id: number, model: Model): Figure
 		local root = model:FindFirstChild("HumanoidRootPart") :: BasePart
@@ -222,6 +317,7 @@ function OrderCrowd.new(room: any)
 			faceControls = head:FindFirstChildOfClass("FaceControls"),
 			faceDecal = nil,
 			hop = 0,
+			side = 0,
 		}
 		local decal = head:FindFirstChild("face")
 		if decal and decal:IsA("Decal") then
@@ -274,6 +370,9 @@ function OrderCrowd.new(room: any)
 
 	local function leave(f: Figure)
 		f.leaving = true
+		-- A sidestepped customer walks out from where they stand.
+		f.pos += Vector3.new(f.side, 0, 0)
+		f.side = 0
 		local x = f.pos.X - origin.X
 		f.path = { floor(x, laneZ), floor(EXIT_X, laneZ) }
 	end
@@ -457,6 +556,7 @@ function OrderCrowd.new(room: any)
 				end
 			end
 		end
+		sidesteps()
 		for id, f in figures do
 			local r = f.reacting
 			if r then
@@ -499,6 +599,21 @@ function OrderCrowd.new(room: any)
 				local turn = (0 - f.yaw + math.pi) % (2 * math.pi) - math.pi
 				f.yaw += math.clamp(turn, -TURN * dt, TURN * dt)
 			end
+			-- MOT-03: a seated customer sidesteps (still facing the player) to where the
+			-- receipt leaves them room, and back once it has gone. One reacting or leaving
+			-- stays where they are.
+			if not f.reacting and not f.leaving then
+				local want = if f.spot then stepAside[f.spot :: number] or 0 else 0
+				local before = f.side
+				f.side += (want - f.side) * math.min(1, dt * SIDE_RATE)
+				if math.abs(want - f.side) < 0.01 then
+					f.side = want
+				end
+				-- The feet step while the sidestep is under way.
+				if dt > 0 and math.abs(f.side - before) / dt > 0.3 then
+					moving = true
+				end
+			end
 			if moving ~= f.walking then
 				f.walking = moving
 				if f.walk and f.idle then
@@ -506,16 +621,78 @@ function OrderCrowd.new(room: any)
 					f.idle:AdjustWeight(if moving then 0.001 else 1, 0.2)
 				end
 			end
-			local at = f.pos + Vector3.new(0, f.lift + f.hop, 0)
+			local at = f.pos + Vector3.new(f.side, f.lift + f.hop, 0)
 			f.root.CFrame = CFrame.new(at) * CFrame.Angles(0, f.yaw, 0)
 		end
 	end
 
-	-- Pixels between neighbouring spots on the stand line, at head height.
+	-- Pixels between neighbouring spots on the stand line, at head height: the closest pair
+	-- while customers sidestep for the receipt (their name tags narrow to match).
 	function crowd.spacing(): number
+		local xs = {}
+		for i = 1, #SPOTS do
+			xs[i] = room.project(floor(size.X * SPOTS[i] + (stepAside[i] or 0), standZ) + Vector3.new(0, 5, 0)).X
+		end
+		local least = math.huge
+		for i = 1, #SPOTS - 1 do
+			least = math.min(least, math.abs(xs[i] - xs[i + 1]))
+		end
+		return least
+	end
+
+	-- The head box of each spot (station px) as its customer stands there with no sidestep,
+	-- at the counter or a pace back. An empty spot gets a seated customer's box moved over to
+	-- it, so a customer who arrives while the receipt shows is kept clear too. Empty when no
+	-- customer is seated.
+	function crowd.zones(): { Box }
+		local byspot: { [number]: Box } = {}
+		local any: Figure? = nil
+		for _, f in figures do
+			if f.spot and not f.leaving then
+				byspot[f.spot :: number] = spotBox(f, f.spot :: number)
+				any = any or f
+			end
+		end
+		local out: { Box } = {}
+		if not any then
+			return out
+		end
+		for i = 1, #SPOTS do
+			table.insert(out, byspot[i] or spotBox(any :: Figure, i))
+		end
+		return out
+	end
+
+	-- The receipt's box (station px) while it shows over the room; nil once it has gone.
+	function crowd.reserve(box: Box?)
+		avoid = box
+		if not box then
+			table.clear(stepAside)
+		end
+	end
+
+	-- Each tick: the sidestep each occupied spot needs for the receipt, in studs. Rounded to
+	-- SIDE_STEP px so the idle sway never shifts it; figures that react or leave do not count.
+	sidesteps = function()
+		table.clear(stepAside)
+		if not avoid then
+			return
+		end
+		local boxes: { [number]: Box } = {}
+		for _, f in figures do
+			if f.spot and not f.leaving and not f.reacting then
+				boxes[f.spot :: number] = spotBox(f, f.spot :: number)
+			end
+		end
+		local px = OrderCrowd.sidestep(boxes, avoid, OrderCrowd.MARGIN)
 		local a = room.project(floor(size.X * SPOTS[1], standZ) + Vector3.new(0, 5, 0))
 		local b = room.project(floor(size.X * SPOTS[2], standZ) + Vector3.new(0, 5, 0))
-		return math.abs(a.X - b.X)
+		local studsPerPx = math.abs(size.X * (SPOTS[1] - SPOTS[2])) / math.max(math.abs(a.X - b.X), 1)
+		for i, n in px do
+			if n > 0 then
+				stepAside[i] = math.ceil(n / SIDE_STEP) * SIDE_STEP * studsPerPx
+			end
+		end
 	end
 
 	-- True once the customer stands at their spot.
@@ -532,10 +709,17 @@ function OrderCrowd.new(room: any)
 		if not f then
 			return nil
 		end
+		-- Where it stands on the floor now (with any sidestep), and where it is asked about.
+		local shown = f.pos + Vector3.new(f.side, 0, 0)
 		local shift = Vector3.zero
 		if atStand and f.spot then
-			shift = floor(size.X * SPOTS[f.spot :: number], standZ) - f.pos
+			shift = floor(size.X * SPOTS[f.spot :: number] + f.side, standZ) - shown
 		end
+		return boxAt(f, shift)
+	end
+
+	-- The head box of figure f moved by `shift` (studs) from where it is drawn: x0, y0, x1, y1.
+	boxAt = function(f: Figure, shift: Vector3): (number, number, number, number)
 		local head = f.headParts[1]
 		local limit = head.Position.Y + head.Size.Y / 2 + HEAD_REACH
 		local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
@@ -578,8 +762,14 @@ function OrderCrowd.new(room: any)
 		end
 		table.clear(figures)
 		table.clear(pending)
+		if active == crowd then
+			active = nil
+		end
 	end
 
+	-- The newest room's crowd is the one the receipt keeps clear of (a layout rebuild makes a
+	-- new one and destroys the old).
+	active = crowd
 	return crowd
 end
 

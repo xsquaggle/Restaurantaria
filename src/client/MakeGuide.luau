@@ -2,7 +2,8 @@
 -- What the Make station tells the player while flouring and placing the dough (Astra's QA
 -- round 2, MAKE-01, relayed by Lawson 2026-12-03: "Help me grab the right tool" and "Make
 -- 'Keep pouring' appear only while flour is landing"). One function decides the line for the
--- flour meter and the footer together, so the two can never disagree; the station only feeds
+-- flour meter and the footer together, so the two can never disagree, and MakeGuide.channels
+-- decides which one of them shows it (v49 audit: never both at once); the station only feeds
 -- it what is true right now. Pure: no drawing, no input, no grades. The flour itself, what the
 -- server accepts and the Dough grade are untouched.
 --
@@ -130,6 +131,86 @@ function MakeGuide.cue(): Cue
 		return 1 + (cfg.peak - 1) * math.sin(math.pi * phase)
 	end
 	return c
+end
+
+-- One instruction in one place (Astra's v49 audit, MAKE-01: "Flour the board first." showed in
+-- the cue's chip and in the footer at once, and "Pick up the scoop" in the gauge card and the
+-- footer). Who says what while flouring:
+--   footer (the hint strip, fed by Make's status() and, on the first shift, the pointer's
+--     hint() text): every instruction: "Flour the board first.", "Pick up the scoop", "Place
+--     the dough", "Move over the board", "Slide the scoop". On a phone, whose meter is bare,
+--     also the pour words below.
+--   gauge card (wide screens only): quantity words while the scoop is over the board and
+--     working: "Keep pouring" while flour is landing, then the stop words. At rest it is
+--     quantity alone (no words); the footer is quiet while the card speaks.
+--   early cue: the crock's two pulses and the arrow; its chip no longer carries words.
+-- gaugeWords: the gauge card has a line of its own (false for the phone's bare meter).
+export type Channels = { footer: string?, gauge: string }
+function MakeGuide.channels(l: Line?, gaugeWords: boolean, narrow: boolean?): Channels
+	if not l then
+		return { footer = nil, gauge = "" }
+	end
+	if gaugeWords and (l.state == "pour" or l.state == "stop") then
+		return { footer = nil, gauge = if narrow then l.short else l.text }
+	end
+	return { footer = l.text, gauge = "" }
+end
+
+-- The step row's five connected nodes (MAKE-01: "Roll and Sauce show only three of five
+-- icons"). Applied to StationLayout.stepStrip's result: the connectors between the medallions
+-- give way first, down to CONNECTOR_MIN, at full size; then the medallions shrink, down to a
+-- 34 px current one (a 24 px icon) and 25 px others (icons of 15 px or more); only below that
+-- does the row keep StationLayout's window of previous, current and next (the count keeps the
+-- total). The label band (16 px verb, 14 px count at the least) is untouched. With the flour
+-- meter in the row the active step stands alone beside it, as before.
+-- Five nodes therefore fit when the plate's inner width (plate less its two pads) is at least
+-- 34 + 4 * (25 + 4) = 150 px; six need 179 px.
+MakeGuide.CONNECTOR_MIN = 4
+MakeGuide.NODE_MIN = 34
+MakeGuide.OTHER_SHARE = 0.76
+function MakeGuide.rowFit(inner: number, rowH: number, n: number): (number?, number?)
+	local d = math.floor(rowH)
+	while d >= MakeGuide.NODE_MIN do
+		local other = math.floor(d * MakeGuide.OTHER_SHARE)
+		if d + (n - 1) * (other + MakeGuide.CONNECTOR_MIN) <= inner then
+			return d, other
+		end
+		d -= 1
+	end
+	return nil, nil
+end
+
+function MakeGuide.stepRow(S: any, n: number, index: number): any
+	if S.meter or n < 1 then
+		return S
+	end
+	local inner = S.w - S.pad * 2
+	local dCur, dOther = MakeGuide.rowFit(inner, S.rowH, n)
+	if not dCur or not dOther then
+		return S
+	end
+	local total = dCur + (n - 1) * dOther
+	local gap = if n > 1 then (inner - total) / (n - 1) else 0
+	local nodes: { any } = {}
+	local x = S.pad
+	for i = 1, n do
+		local d = if i == index then dCur else dOther
+		table.insert(nodes, {
+			index = i,
+			state = if i == index then "current" elseif i < index then "done" else "next",
+			x = x + d / 2,
+			d = d,
+			-- StationLayout.stepStrip's icon shares, with its 24 and 14 px floors.
+			icon = if i == index then math.max(math.floor(d * 0.72), math.min(24, math.floor(d * 0.84))) else math.max(math.floor(d * 0.62), math.min(14, math.floor(d * 0.72))),
+		})
+		x += d + gap
+	end
+	local out = table.clone(S)
+	out.nodes = nodes
+	out.windowed = false
+	out.before = false
+	out.after = false
+	return out
 end
 
 return MakeGuide

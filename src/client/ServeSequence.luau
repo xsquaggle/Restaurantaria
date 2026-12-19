@@ -271,4 +271,36 @@ function ServeSequence.coinsAt(tl: Timeline, t: number): number
 	return shown
 end
 
+-- MOT-03 (version 49 review): the receipt kept clear of the customers' faces. w0, h0: the
+-- receipt's size as ResultReceipt.fit gives it; right, top: its anchored top right corner;
+-- heads: the customers' head boxes (x0, y0, x1, y1) in the same px; margin: px kept clear
+-- around each head; aspect: width over height; floorH: the smallest height it may take (the
+-- phone receipt's, so its text floors and Done stay as on a phone). Returns the largest size,
+-- from h0 down in 2 px steps, whose box meets no head, and true; when none does, w0, h0
+-- unchanged and false (the customers sidestep instead: OrderCrowd.reserve). Same anchor, same
+-- content: only the scale changes.
+type Box = { x0: number, y0: number, x1: number, y1: number }
+function ServeSequence.clearSize(w0: number, h0: number, right: number, top: number, heads: { Box }, margin: number, aspect: number, floorH: number): (number, number, boolean)
+	local function meets(w: number, h: number): boolean
+		for _, b in heads do
+			if b.x1 + margin > right - w and b.x0 - margin < right and b.y1 + margin > top and b.y0 - margin < top + h then
+				return true
+			end
+		end
+		return false
+	end
+	if not meets(w0, h0) then
+		return w0, h0, true
+	end
+	local h = h0 - 2
+	while h >= floorH do
+		local w = math.floor(h * aspect)
+		if not meets(w, h) then
+			return w, h, true
+		end
+		h -= 2
+	end
+	return w0, h0, false
+end
+
 return ServeSequence

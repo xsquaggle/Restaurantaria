@@ -5,9 +5,20 @@
 -- current verb and total visible through flour, dough, roll, sauce and cheese."), and the
 -- "Flour the board first." cue's place (StationLayout.flourCue). Layout numbers only: what is
 -- drawn is checked in Studio.
+--
+-- Since the v49 audit (MAKE-01: "Roll and Sauce show only three of five icons") the station
+-- draws the strip through MakeGuide.stepRow, which keeps every step wherever the row holds
+-- them, shortening the connectors (to 4 px) before shrinking the medallions (to a 34 px current
+-- one); these checks measure that composition, as drawn.
 
 local Client = game:GetService("StarterPlayer").StarterPlayerScripts.Client
 local StationLayout = require(Client.StationLayout)
+local MakeGuide = require(Client.MakeGuide)
+
+-- The strip as Make draws it.
+local function strip(gridW: number, stripH: number, n: number, index: number, meter: boolean, verbs: any?): any
+	return MakeGuide.stepRow(StationLayout.stepStrip(gridW, stripH, n, index, meter, verbs), n, index)
+end
 
 local failures = {}
 local passed = 0
@@ -56,7 +67,7 @@ for _, sz in sizes do
 					continue
 				end
 				local name = string.format("%dx%d top %d (%s) step %d/%d%s", sz[1], sz[2], sz[3], sz[4], index, n, if meter then " with meter" else "")
-				local S = StationLayout.stepStrip(L.gridW, c.stripH, n, index, meter)
+				local S = strip(L.gridW, c.stripH, n, index, meter)
 				check(name .. ": plate inside the cell", S.w <= L.gridW + 0.001 and S.h <= c.stripH + 0.001, true)
 				check(name .. ": verb at least 16 px", S.verbSize >= 16, true)
 				check(name .. ": count at least 14 px", S.countSize >= 14, true)
@@ -98,6 +109,9 @@ for _, sz in sizes do
 				if meter then
 					check(name .. ": the active step alone beside the meter", #S.nodes, 1)
 				elseif S.windowed then
+					-- Only where the row cannot hold every step even with 4 px connectors and the
+					-- smallest medallions.
+					check(name .. ": windowed only where every step cannot fit", MakeGuide.rowFit(S.w - S.pad * 2, S.rowH, n), nil)
 					check(name .. ": window of three", #S.nodes, math.min(3, n))
 					check(name .. ": hidden steps before", S.before, S.nodes[1].index > 1)
 					check(name .. ": hidden steps after", S.after, S.nodes[#S.nodes].index < n)
@@ -109,15 +123,34 @@ for _, sz in sizes do
 	end
 end
 
--- The handoff's own numbers at 667 x 375.
+-- The handoff's own numbers at 667 x 375, and the v49 audit's five connected nodes.
 do
-	-- The tightest phone: a 317 px tall game area (667 x 375 less Roblox's 58 px top bar).
+	-- The tightest phone: a 317 px tall game area (667 x 375 less Roblox's 58 px top bar). The
+	-- v49 audit found three of five nodes here; the connectors now give way first, so all five
+	-- fit at full size: a 34 px current medallion (24 px icon) and 25 px others, 4 px apart.
 	local L, c = cellFor(667, 317, 0)
-	local S = StationLayout.stepStrip(L.gridW, c.stripH, 5, 3, false)
-	check("667: five steps crowd the 161 px column, so three are drawn", S.windowed, true)
-	check("667: previous, current, next", table.concat({ S.nodes[1].index, S.nodes[2].index, S.nodes[3].index }, ","), "2,3,4")
-	check("667: first step shows 1, 2, 3", StationLayout.stepStrip(L.gridW, c.stripH, 5, 1, false).nodes[3].index, 3)
-	check("667: last step shows 3, 4, 5", StationLayout.stepStrip(L.gridW, c.stripH, 5, 5, false).nodes[1].index, 3)
+	local S = strip(L.gridW, c.stripH, 5, 3, false)
+	check("667x317: all five steps drawn", #S.nodes, 5)
+	check("667x317: not windowed", S.windowed, false)
+	check("667x317: no hidden steps", S.before or S.after, false)
+	check("667x317: current medallion at full row height", S.nodes[3].d, math.floor(S.rowH))
+	check("667x317: current medallion 34 px", S.nodes[3].d, 34)
+	check("667x317: current icon 24 px", S.nodes[3].icon, 24)
+	check("667x317: others 25 px", S.nodes[1].d, 25)
+	check("667x317: other icons at least 14 px", S.nodes[1].icon >= 14, true)
+	for i = 1, 4 do
+		local a, b = S.nodes[i], S.nodes[i + 1]
+		check("667x317: connector " .. i .. " at least 4 px", b.x - b.d / 2 - (a.x + a.d / 2) >= MakeGuide.CONNECTOR_MIN - 0.001, true)
+	end
+	-- StationLayout alone would still window this row: the fit is the station's (MakeGuide).
+	check("667x317: StationLayout alone windows it", StationLayout.stepStrip(L.gridW, c.stripH, 5, 3, false).windowed, true)
+	for index = 1, 5 do
+		check("667x317: every step drawn at step " .. index, #strip(L.gridW, c.stripH, 5, index, false).nodes, 5)
+	end
+	-- Six steps (toppings) need 179 px of row: the phone keeps previous, current, next.
+	local S6 = strip(L.gridW, c.stripH, 6, 3, false)
+	check("667x317: six steps windowed", S6.windowed, true)
+	check("667x317: previous, current, next of six", table.concat({ S6.nodes[1].index, S6.nodes[2].index, S6.nodes[3].index }, ","), "2,3,4")
 	check("667: verb 16 px", S.verbSize, 16)
 	check("667: count 14 px", S.countSize, 14)
 	check("667: short words on the narrow plate", S.narrow, true)
@@ -125,15 +158,31 @@ do
 	-- room beside the count; the label's left inset is 6 px.
 	check("667: room for the longest short verb", S.verbW - 6 >= math.ceil(11 * 0.58 * 16), true)
 	check("667: the count's capsule holds 3/5", S.capsuleW >= math.ceil(3 * 0.6 * 14) + 6, true)
-	print(string.format("  667x317 (tightest phone): plate %.0f x %.0f, band %d, current medallion %d with a %d px icon, others %d with %d px", S.w, S.h, S.bandH, S.nodes[2].d, S.nodes[2].icon, S.nodes[1].d, S.nodes[1].icon))
+	print(string.format("  667x317 (tightest phone): plate %.0f x %.0f, row %.0f px inner, current medallion %d with a %d px icon, others %d with %d px", S.w, S.h, S.w - S.pad * 2, S.nodes[3].d, S.nodes[3].icon, S.nodes[1].d, S.nodes[1].icon))
+	-- The rule's floor: five nodes need 34 + 4 * (25 + 4) = 150 px of row.
+	check("five-node floor: 150 px fits", MakeGuide.rowFit(150, 34, 5), 34)
+	check("five-node floor: 149 px does not", MakeGuide.rowFit(149, 34, 5), nil)
+	check("five-node floor: a 33 px row does not", MakeGuide.rowFit(400, 33, 5), nil)
+	check("connectors before icons: full size where 4 px connectors fit", MakeGuide.rowFit(44 + 4 * (33 + 4), 44, 5), 44)
+	check("connectors before icons: one px less shrinks the medallion", MakeGuide.rowFit(44 + 4 * (33 + 4) - 1, 44, 5), 43)
+	-- The 487 px work surface (667 x 375, the HUD in the top bar).
 	local La, ca = cellFor(667, 375, 0)
-	local Sa = StationLayout.stepStrip(La.gridW, ca.stripH, 5, 3, false)
-	print(string.format("  667x375 (HUD in the top bar): plate %.0f x %.0f, verb %d px, count %d px, current medallion %d with a %d px icon", Sa.w, Sa.h, Sa.verbSize, Sa.countSize, Sa.nodes[2].d, Sa.nodes[2].icon))
+	local Sa = strip(La.gridW, ca.stripH, 5, 3, false)
+	check("667x375: all five steps drawn", #Sa.nodes, 5)
+	check("667x375: full row height, no shrinking", Sa.nodes[3].d, math.floor(Sa.rowH))
+	check("667x375: verb at least 16 px", Sa.verbSize >= 16, true)
+	check("667x375: count at least 14 px", Sa.countSize >= 14, true)
+	print(string.format("  667x375 (HUD in the top bar): plate %.0f x %.0f, verb %d px, count %d px, current medallion %d with a %d px icon, others %d with %d px", Sa.w, Sa.h, Sa.verbSize, Sa.countSize, Sa.nodes[3].d, Sa.nodes[3].icon, Sa.nodes[1].d, Sa.nodes[1].icon))
 	local L2, c2 = cellFor(1920, 1080, 0)
-	local S2 = StationLayout.stepStrip(L2.gridW, c2.stripH, 5, 3, false)
+	local S2 = strip(L2.gridW, c2.stripH, 5, 3, false)
 	check("1920: every step drawn", S2.windowed, false)
 	local Li, ci = cellFor(1024, 710, 0)
-	check("iPad: all five steps drawn", StationLayout.stepStrip(Li.gridW, ci.stripH, 5, 3, false).windowed, false)
+	check("iPad: all five steps drawn", strip(Li.gridW, ci.stripH, 5, 3, false).windowed, false)
+	local Lp, cp = cellFor(1024, 768, 0)
+	local Sp = strip(Lp.gridW, cp.stripH, 5, 3, false)
+	check("1024x768: all five steps drawn", #Sp.nodes, 5)
+	check("1024x768: full row height, no shrinking", Sp.nodes[3].d, math.floor(Sp.rowH))
+	print(string.format("  1024x768: plate %.0f x %.0f, verb %d px, count %d px, current medallion %d with a %d px icon, others %d with %d px", Sp.w, Sp.h, Sp.verbSize, Sp.countSize, Sp.nodes[3].d, Sp.nodes[3].icon, Sp.nodes[1].d, Sp.nodes[1].icon))
 	check("1920: bigger than revision 2's 1.9 times cap", S2.h > 60 * 1.9, true)
 	print(string.format("  1920x1080: plate %.0f x %.0f, verb %d px, count %d px, current medallion %d with a %d px icon", S2.w, S2.h, S2.verbSize, S2.countSize, S2.nodes[3].d, S2.nodes[3].icon))
 end
