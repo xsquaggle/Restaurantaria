@@ -74,3 +74,15 @@ One line each: what, why, how to reverse. Newest at the bottom. Calls made by Cl
 - 2026-12-18 A card's coins are paid beside the order's own and named on the receipt; no card changes a grade | grades stay truthful | DayCards.pay
 - 2026-12-18 A day with a card starts when the player closes the card, at the latest after 20 s | reading it cost patience | Config.Shift.cardHold
 - 2026-12-18 A seventh arrival time (104 s), only for Pizza Friday's extra guest at full upgrades | the card would have promised a guest who never came | Config.Shift.arrivals
+
+## Cleared from Lawson's list, 20 Dec
+
+- 2026-12-20 The small phone's flour step shows all five step dots, with the scoop outline clear of the row | Astra's reply 28 (MAKE-01) and the clean run both ask for it | the Make strip as in version 51
+- 2026-12-20 The receipt's cheese advice reads "Next time, spread the cheese more evenly." | Astra's reply 28: shorter, and "raw" adds nothing | the advice text as in version 51
+- 2026-12-20 The tip jar stands clear of the third guest on the small phone | the clean run found it hidden behind them | OrderRoom.UPGRADE_SPOTS
+- 2026-12-20 The first-coin tap is offered once more when the game is reopened before it was ever tapped | the clean run found it lost on a reopen | as in version 51
+- 2026-12-20 The awning stays without a level gate and portion cups stay at level 3 (the plan said 3 and 6) | at 120 coins the awning is past level 3 in practice, and a card that is both locked and too dear reads as two walls; levels 4 to 6 open toppings, not shop items | level = 3 on the awning, level = 6 on portion cups (CONTENT.md section 4)
+- 2026-12-20 Star 2 stays "buy 3 things" until the roof leak exists in the room, then becomes "patch the roof" with earned stars kept | the painted room has nothing to patch | Goals.Stars
+- 2026-12-20 Cut tremor stays 0.15, and a cut that both bends and misses the centre pays only the larger fault | provisional since 29 Oct with no complaint in play | the cut constants in Config
+- 2026-12-20 November's open polish picks (cutter lift A/B, oven A/B, waiting lines, chatter line, serve settle, 3D box, one Make gesture grammar) wait for the final polish pass | Lawson, 2 Dec: polish at the end | restaurantaria/rundown/OPEN-DECISIONS.md in the shared folder
+- 2026-12-20 The offline suite runs in the cloud, not on Lawson's PC; paper_card_check is Studio-only | no download needed on his PC; that check builds real UI the mock does not cover | add it back to DEFAULT_CHECKS in tests/offline/run.py

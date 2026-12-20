@@ -283,6 +283,19 @@ local GLOBALS: any = setmetatable({
 		new = function(r, g, b)
 			return { R = r, G = g, B = b }
 		end,
+		fromHex = function(hex)
+			local h = string.gsub(hex, "#", "")
+			return {
+				R = tonumber(string.sub(h, 1, 2), 16) / 255,
+				G = tonumber(string.sub(h, 3, 4), 16) / 255,
+				B = tonumber(string.sub(h, 5, 6), 16) / 255,
+			}
+		end,
+	},
+	Font = {
+		new = function(family, weight, style)
+			return { Family = family, Weight = weight, Style = style }
+		end,
 	},
 	-- Plain value stand-ins, enough for layout code that only stores them.
 	UDim = {
@@ -293,6 +306,24 @@ local GLOBALS: any = setmetatable({
 	UDim2 = {
 		fromOffset = function(x, y)
 			return { X = { Scale = 0, Offset = x }, Y = { Scale = 0, Offset = y } }
+		end,
+		fromScale = function(x, y)
+			return { X = { Scale = x, Offset = 0 }, Y = { Scale = y, Offset = 0 } }
+		end,
+		new = function(xs, xo, ys, yo)
+			return { X = { Scale = xs or 0, Offset = xo or 0 }, Y = { Scale = ys or 0, Offset = yo or 0 } }
+		end,
+	},
+	-- Assets.Meta stores nine-slice centres as Rects and anchor points as Vector2s when the
+	-- module loads.
+	Vector2 = {
+		new = function(x, y)
+			return { X = x or 0, Y = y or 0 }
+		end,
+	},
+	Rect = {
+		new = function(minX, minY, maxX, maxY)
+			return { Min = { X = minX, Y = minY }, Max = { X = maxX, Y = maxY }, Width = maxX - minX, Height = maxY - minY }
 		end,
 	},
 	typeof = function(v: any): string

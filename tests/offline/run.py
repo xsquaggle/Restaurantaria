@@ -39,7 +39,8 @@ DEFAULT_CHECKS = [
     "tests/hud_plan_check.luau",
     "tests/next_step_check.luau",
     "tests/result_advice_check.luau",
-    "tests/paper_card_check.luau",
+    # tests/paper_card_check.luau builds real UI (PizzaArt and the client art modules), which the
+    # mock does not cover: run it in Studio (20 Dec).
     "tests/screen_area_check.luau",
     "tests/roll_drag_check.luau",
     "tests/roll_option_b_check.luau",

@@ -27,7 +27,8 @@ local function freshProfile(data: any?)
 	SaveService.profiles[fake] = {
 		status = "failed",
 		message = "test",
-		data = data or { tips = 0, xp = 0, shiftsCompleted = 0, recentShiftIds = {}, unlockedRecipes = {}, tutorialBonusPaid = false },
+		-- The loader always gives a profile its pizzeria table (SaveService.fresh and read).
+		data = data or { tips = 0, xp = 0, shiftsCompleted = 0, recentShiftIds = {}, unlockedRecipes = {}, tutorialBonusPaid = false, pizzeria = { upgrades = {}, perks = {}, served = 0 } },
 	}
 	return SaveService.profiles[fake]
 end

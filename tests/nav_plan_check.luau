@@ -408,7 +408,8 @@ for _, slot in { "tab", "screen" } do
 end
 check("the swish is quieter than the click", Sounds.VOLUME.screen < Sounds.VOLUME.tab, true)
 check("the click is no louder than the coin", Sounds.VOLUME.tab <= Sounds.VOLUME.clink, true)
-check("clink still unchosen", Sounds.IDS.clink, "")
+-- The clink was chosen on 16 Dec (DECISIONS.md: keep "VC coin clink 1" from the place).
+check("clink is chosen", Sounds.IDS.clink ~= "", true)
 check("stamp still unchosen", Sounds.IDS.stamp, "")
 
 local summary = string.format("nav plan checks: %d passed, %d failed", passed, #failures)
