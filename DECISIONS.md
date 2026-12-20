@@ -100,3 +100,7 @@ One line each: what, why, how to reverse. Newest at the bottom. Calls made by Cl
 - 2026-12-20 The jar's glass is 0.3 transparent, SmoothPlastic throughout | at 0.5 the jar all but vanished on the counter; Roblox ignores the file's vertex alpha | the part's Transparency
 - 2026-12-20 Awning over the painted window's top, bench on the left behind the first guest, both almost on the painting's plane (RoomOffset attributes on the models) | the first guesses left the awning floating over the chalkboard and the bench hidden behind the counter | delete the RoomOffset attributes
 
+## Bench and awning hidden until the room art has a place for them, 20 Dec (version 53)
+
+- 2026-12-20 Lawson (20:23 UTC, his pick on the card "Choose how the bench and awning sit in the painted room for now"): "Hide both until new art" | the painted room already paints an awning and has no free floor for a bench, and on the small phone the window top is out of frame | move `prop3d_bench` and `prop3d_awning` from `ServerStorage.UpgradeModels_Parked` back into `ReplicatedStorage.Models3D`
+- 2026-12-20 Hidden by parking the two models in ServerStorage, with no change to the game code; buying either still gives its benefit | the room draws an upgrade only when its model is in Models3D, and the server works the benefit out from the save (Progression.effects), not from the models | as above
