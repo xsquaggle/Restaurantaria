@@ -163,8 +163,14 @@ end
 ------------------------------------------------------------------------------------------
 -- Small pieces
 
--- Everything under `root` that can fade, with the transparency it rests at.
-type Parts = { { inst: Instance, prop: string, rest: number } }
+-- Everything under `root` that can fade, with the transparency it rests at. `apply`: a part
+-- that fades itself (a label whose words carry an outline of their own, see `gilded`).
+type Parts = { { inst: Instance, prop: string, rest: number, apply: ((number) -> ())? } }
+
+-- Labels with an amount drawn in gold: their words are rich text, and a rich-text outline does
+-- not follow the label's own transparency, so each such label has a function that writes its
+-- words again for a level of light (1 at rest, 0 gone).
+local gildedLabels: { [Instance]: (number) -> () } = setmetatable({}, { __mode = "k" }) :: any
 
 local function collect(root: Instance, skip: { Instance }?): Parts
 	local parts: Parts = {}
@@ -183,6 +189,9 @@ local function collect(root: Instance, skip: { Instance }?): Parts
 			table.insert(parts, { inst = inst, prop = "ImageTransparency", rest = inst.ImageTransparency })
 		elseif inst:IsA("TextLabel") then
 			table.insert(parts, { inst = inst, prop = "TextTransparency", rest = inst.TextTransparency })
+			if gildedLabels[inst] then
+				table.insert(parts, { inst = inst, prop = "", rest = 0, apply = gildedLabels[inst] })
+			end
 		elseif inst:IsA("UIStroke") then
 			table.insert(parts, { inst = inst, prop = "Transparency", rest = inst.Transparency })
 		end
@@ -197,8 +206,31 @@ end
 -- e: 1 at rest, 0 gone.
 local function setLevel(parts: Parts, e: number)
 	for _, part in parts do
-		(part.inst :: any)[part.prop] = 1 + (part.rest - 1) * e
+		if part.apply then
+			part.apply(e)
+		else
+			(part.inst :: any)[part.prop] = 1 + (part.rest - 1) * e
+		end
 	end
+end
+
+-- Writes `label`'s words with `amount` in gold, outlined (`edge` px), and the rest plain, and
+-- keeps the outline fading with the label.
+local function gilded(label: TextLabel, before: string, amount: string, after: string, gold: string, goldEdge: string, edge: number)
+	local shown = -1
+	local function write(e: number)
+		local t = math.floor((1 - math.clamp(e, 0, 1)) * 20 + 0.5) / 20
+		if t == shown then
+			return
+		end
+		shown = t
+		label.Text = if amount == ""
+			then before .. after
+			else string.format('%s<font color="%s"><stroke color="%s" thickness="%d" joins="round" transparency="%.2f">%s</stroke></font>%s', before, gold, goldEdge, edge, t, amount, after)
+	end
+	label.RichText = true
+	gildedLabels[label] = write
+	write(1)
 end
 
 -- A text outline as a share of the text's size, so it keeps its weight on every screen and under
@@ -214,12 +246,14 @@ local function outline(colour: Color3, share: number, size: number): UIStroke
 	return stroke
 end
 
--- A line's width at a size, from the engine when it has measured it.
+-- A line's width at a size, in the layer's own units, from the engine when it has measured it.
+-- The engine measures in screen px: the scratch label's Unit attribute is how many of those one
+-- unit of the layer is (the summary layer is drawn larger on tall screens).
 local function widthOf(scratch: TextLabel, text: string, font: Font, size: number): number
 	scratch.FontFace = font
 	scratch.TextSize = size
 	scratch.Text = text
-	local w = scratch.TextBounds.X
+	local w = scratch.TextBounds.X / (scratch:GetAttribute("Unit") or 1)
 	if w <= 0 then
 		w = LevelUpPlan.textWidth(text, size) * 1.15
 	end
@@ -314,7 +348,7 @@ type Card = {
 	pieces: { { holder: Frame, image: ImageLabel, piece: LevelUpPlan.Piece } },
 	glints: { { image: ImageLabel, px: number, k: number } },
 	pill: GuiObject?,
-	check: ImageLabel?,
+	check: Frame?,
 	glow: Shine.EdgeGlow,
 	parts: Parts,
 	hit: TextButton,
@@ -352,6 +386,16 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	})
 	local scratch = Ui.text({ Name = "Measure", Visible = false, TextWrapped = false, Size = UDim2.fromOffset(4000, 200), Parent = holder })
 	scratch:SetAttribute("AuditSkip", true)
+	local unit = 1
+	local above: Instance? = parent
+	while above and not above:IsA("LayerCollector") do
+		local layerScale = above:FindFirstChildOfClass("UIScale")
+		if layerScale then
+			unit *= layerScale.Scale
+		end
+		above = above.Parent
+	end
+	scratch:SetAttribute("Unit", unit)
 
 	-- The same depth as the summary's scrim: drawn solid it blacked out the whole shop up to the
 	-- top bar (device pass 2026-12-18).
@@ -627,11 +671,11 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			Padding = UDim.new(0, math.round(L.chooseText * 0.4)),
 		}),
 	})
-	local goldEdge = math.max(1, math.round(L.chooseText * 0.07))
-	local chooseText = string.gsub(LevelUpPlan.CHOOSE, "(%d+)", function(n: string): string
-		return string.format('<font color="%s"><stroke color="%s" thickness="%d" joins="round">%s</stroke></font>', INK.gold, INK.goldEdge, goldEdge, n)
-	end)
-	Ui.text({ Name = "Words", LayoutOrder = 1, RichText = true, Text = chooseText, FontFace = Theme.Font.display, TextSize = L.chooseText, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0), Parent = chooseRow })
+	local chooseBefore, chooseAmount, chooseAfter = string.match(LevelUpPlan.CHOOSE, "^(.-)(%d+)(.*)$")
+	local chooseWords = Ui.text({ Name = "Words", LayoutOrder = 1, Text = LevelUpPlan.CHOOSE, FontFace = Theme.Font.display, TextSize = L.chooseText, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0), Parent = chooseRow })
+	if chooseAmount then
+		gilded(chooseWords, chooseBefore, chooseAmount, chooseAfter, INK.gold, INK.goldEdge, math.max(1, math.round(L.chooseText * 0.07)))
+	end
 	Ui.text({ Name = "Dot", LayoutOrder = 2, Text = "•", FontFace = Theme.Font.display, TextSize = L.chooseNote, TextColor3 = C.mutedInk, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0), Parent = chooseRow })
 	Ui.text({ Name = "When", LayoutOrder = 3, Text = LevelUpPlan.CHOOSE_NOTE, FontFace = Theme.Font.display, TextSize = L.chooseNote, TextColor3 = C.mutedInk, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0), Parent = chooseRow })
 	local failNote = Ui.text({
@@ -753,7 +797,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			end
 			for j, g in def.glints do
 				local px = math.max(8, math.round(L.picture.w * g.size))
-				local image = Ui.new("ImageLabel", { Name = "Glint" .. j, BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(g.x, g.y), Size = UDim2.fromOffset(px, px), ImageTransparency = 0.15, ZIndex = 10 + j, Parent = pf })
+				local image = Ui.new("ImageLabel", { Name = "Glint" .. j, BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(g.x, g.y), Size = UDim2.fromOffset(px, px), ZIndex = 10 + j, Parent = pf })
 				Art.apply(image, GLINT)
 				table.insert(glints, { image = image, px = px, k = i * 2 + j })
 			end
@@ -776,36 +820,43 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			pill = sliced("Pill", "lvl_pill", Assets.Meta.levelPill, s, { Position = UDim2.fromOffset(L.pill.x, L.pill.y), Size = UDim2.fromOffset(L.pill.w, L.pill.h), ZIndex = 3, Parent = body })
 		end
 		local lead, rest = LevelUpPlan.benefitParts(Progression.benefit(perk.effect))
-		local edgePx = math.max(1, math.round(L.benefitSize * 0.08))
-		local benefitText = if lead ~= ""
-			then string.format('<font color="%s"><stroke color="%s" thickness="%d" joins="round">%s</stroke></font>%s', INK.gold, INK.goldEdge, edgePx, lead, rest)
-			else rest
+		-- One line, a little smaller if it must be (never under the floor); two lines when the plan
+		-- gave the pill room for them.
 		local padX = math.max(math.round(10 * s), 6)
+		local room = L.pill.w - 2 * padX
+		local benefitSize = L.benefitSize
+		local benefitW = widthOf(scratch, lead .. rest, Theme.Font.bodyBold, benefitSize) + 6
+		if L.benefitLines == 1 and benefitW > room then
+			benefitSize = math.max(if compact then 14 else 16, math.floor(benefitSize * room / benefitW))
+		end
 		local benefit = Ui.text({
 			Name = "Benefit",
-			RichText = true,
-			Text = benefitText,
+			Text = lead .. rest,
 			FontFace = Theme.Font.bodyBold,
-			TextSize = L.benefitSize,
+			TextSize = benefitSize,
 			TextColor3 = INK.benefit,
-			TextScaled = true,
-			TextWrapped = true,
+			TextWrapped = L.benefitLines > 1,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextYAlignment = Enum.TextYAlignment.Center,
-			Position = UDim2.fromOffset(L.pill.x + padX, L.pill.y + 2),
-			Size = UDim2.fromOffset(L.pill.w - 2 * padX, L.pill.h - 4 - math.round(2 * s)),
+			Position = UDim2.fromOffset(L.pill.x + padX - 4, L.pill.y + 2),
+			Size = UDim2.fromOffset(room + 8, L.pill.h - 4 - math.round(2 * s)),
 			ZIndex = 4,
 			Parent = body,
 		})
-		Ui.new("UITextSizeConstraint", { MinTextSize = if compact then 14 else 16, MaxTextSize = L.benefitSize, Parent = benefit })
+		gilded(benefit, "", lead, rest, INK.gold, INK.goldEdge, math.max(1, math.round(benefitSize * 0.08)))
 
-		-- The chosen card's check, on its upper right corner; hidden until a choice.
-		local check: ImageLabel? = nil
+		-- The chosen card's check, on its upper right corner; hidden until a choice. The supplied
+		-- check is ivory, so it stands on a green disc (an interface mark).
+		local check: Frame? = nil
 		if Art.has(CHECK) then
-			local px = math.max(24, math.round(56 * s))
-			local image = Ui.new("ImageLabel", { Name = "Check", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -math.round(px * 0.38), 0, math.round(px * 0.38)), Size = UDim2.fromOffset(px, px), Visible = false, ZIndex = 8, Parent = body })
+			local px = math.max(26, math.round(60 * s))
+			local disc = Ui.new("Frame", { Name = "Check", BackgroundColor3 = C.success, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -math.round(px * 0.3), 0, math.round(px * 0.3)), Size = UDim2.fromOffset(px, px), Visible = false, ZIndex = 8, Parent = body }, {
+				Ui.round(),
+				Ui.new("UIStroke", { Color = WHITE, Thickness = math.max(2, math.round(px * 0.08)) }),
+			})
+			local image = Ui.new("ImageLabel", { Name = "Mark", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.66, 0.66), Parent = disc })
 			Art.apply(image, CHECK)
-			check = image
+			check = disc
 		end
 
 		-- The hit area never moves: it is the card's place on the panel.
@@ -1291,7 +1342,9 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		Motion.after(own({}), T.leaveAt, function()
 			-- The parts' present look is where they fade from.
 			for _, part in everything do
-				part.rest = (part.inst :: any)[part.prop]
+				if not part.apply then
+					part.rest = (part.inst :: any)[part.prop]
+				end
 			end
 			local edgeFrom = T.edgeLevel
 			Motion.run(own({}), T.leave, function(p)

@@ -201,8 +201,8 @@ do
 	check("cards float out of step", LevelUpPlan.bob(0.4, 1) ~= LevelUpPlan.bob(0.4, 2), true)
 	for step = 0, 60 do
 		local size, transparency = LevelUpPlan.twinkle(step * 0.11, 3)
-		check("twinkle size bounded", size >= 0.7 and size <= 1.13, true)
-		check("twinkle light bounded", transparency >= -1e-6 and transparency <= 0.31, true)
+		check("twinkle size bounded", size >= 0.8 and size <= 1.17, true)
+		check("twinkle light bounded", transparency >= -1e-6 and transparency <= 0.13, true)
 	end
 	check("shake starts at rest", LevelUpPlan.shake(0), 0)
 	check("shake ends at rest", math.abs(LevelUpPlan.shake(1)) < 1e-9, true)

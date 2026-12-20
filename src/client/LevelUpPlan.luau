@@ -402,12 +402,12 @@ function LevelUpPlan.bob(clock: number, i: number): number
 end
 
 -- A sparkle's size (share of its own) and transparency at `clock` seconds; `k` sets its place
--- in the cycle. It rests small and faint, flares once a cycle and falls back.
+-- in the cycle. It rests a little smaller and softer, flares once a cycle and falls back.
 function LevelUpPlan.twinkle(clock: number, k: number): (number, number)
 	local q = (clock / LevelUpPlan.T.twinkle + k * 0.37) % 1
 	local flare = math.max(0, 1 - math.abs(q - 0.5) / 0.22)
 	flare = flare * flare * (3 - 2 * flare)
-	return 0.72 + 0.4 * flare, 0.3 - 0.3 * flare
+	return 0.84 + 0.32 * flare, 0.12 - 0.12 * flare
 end
 
 -- A head shake: px to the side at progress p (three swings, dying away), ending on 0.
