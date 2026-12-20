@@ -95,10 +95,10 @@ end
 -- area: the layer's size in its own px; chars: the body's length. The sheet is as tall as the
 -- area allows (8 px each side) up to 600 px wide on phones and 760 elsewhere. The button sits
 -- on the sheet in its band; where that band is too small for the 54 px (72 px) button, or the
--- body would not fit its band at 16 px (22 px), the sheet shrinks and the button goes under it.
+-- body would not fit its band at 16 px (26 px), the sheet shrinks and the button goes under it.
 function PaperCard.letterLayout(area: Vector2, compact: boolean, chars: number): LetterLayout
-	local textSize = if compact then 16 else 22
-	local titleSize = if compact then 24 else 34
+	local textSize = if compact then 16 else 26
+	local titleSize = if compact then 24 else 40
 	local btnW, btnH = if compact then 220 else 300, if compact then 54 else 72
 	-- Astra's smallest primary button is 168 x 48; narrower than that, the button goes below.
 	local minW = 168

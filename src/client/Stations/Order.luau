@@ -184,6 +184,23 @@ function Order.new(ctx: any, container: Frame)
 			Parent = tap,
 		})
 		Art.apply(glint, "ar66_fx_glint")
+		-- The coin waits here unseen from the start: made on the tap, its picture had not come
+		-- up before most of its quarter second was over (Studio clips, 19 Dec). Astra's trail is
+		-- turned a quarter turn, so its largest coin leads downwards, and drawn 2.2 times the tap
+		-- target so it reads (at 1.5 it was a sliver).
+		local JAR_SPAN = 2.2
+		local coin = Ui.new("ImageLabel", {
+			Name = "Coin",
+			BackgroundTransparency = 1,
+			ImageTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Rotation = 90,
+			Size = UDim2.fromScale(JAR_SPAN, JAR_SPAN),
+			ZIndex = 7,
+			Parent = tap,
+		})
+		Art.apply(coin, "ar66_fx_coin_trail")
 		jarTap, jarGlint = tap, glint
 		tap.Activated:Connect(function()
 			if jarTap ~= tap then
@@ -200,25 +217,15 @@ function Order.new(ctx: any, container: Frame)
 				return
 			end
 			glint.Visible = false
-			-- The coin comes down from the upper left into the jar's mouth: Astra's trail turned so
-			-- its largest coin leads.
-			local side = tap.AbsoluteSize.X
-			local coin = Ui.new("ImageLabel", {
-				Name = "Coin",
-				BackgroundTransparency = 1,
-				ScaleType = Enum.ScaleType.Fit,
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Rotation = 100,
-				Size = UDim2.fromOffset(side * 1.5, side * 1.5),
-				ZIndex = 6,
-				Parent = tap,
-			})
-			Art.apply(coin, "ar66_fx_coin_trail")
-			local from, to = Vector2.new(-0.55, -1.25), Vector2.new(0.42, 0.1)
+			-- The coin comes down from the upper left into the jar's mouth. Its leading coin sits
+			-- 0.3 of the picture right of and below its middle; it ends on the mouth (0.5, 0.2 of
+			-- the tap target).
+			local to = Vector2.new(0.5 - 0.3 * JAR_SPAN, 0.2 - 0.3 * JAR_SPAN)
+			local from = to + Vector2.new(-0.75, -0.8)
 			Motion.run(Motion.keyOf(tap, "coin"), JAR_COIN, function(p: number)
 				local at = from:Lerp(to, p)
 				-- A shallow arc: it rises a little before it falls.
-				coin.Position = UDim2.fromScale(at.X, at.Y - 0.35 * math.sin(p * math.pi) * (1 - p))
+				coin.Position = UDim2.fromScale(at.X, at.Y - 0.3 * math.sin(p * math.pi) * (1 - p))
 				coin.ImageTransparency = if p > 0.8 then (p - 0.8) / 0.2 else 0
 			end, function()
 				coin:Destroy()

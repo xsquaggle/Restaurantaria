@@ -178,11 +178,11 @@ export type Wear = {
 	on: boolean,
 }
 
--- First places, from the camera solve (eye 22 studs before the counter, the back wall ~46
--- away; the three guests at X +4.2, 0, -4.2 cover the back wall from about X +10.6 to -10.6,
--- and the rail starts near X -14). At most two obvious marks in the phone crop: the peel left
--- of the left guest and the stain right of the right guest, so one stays in sight with all
--- three guests there. Nothing sits on or over the counter top. The crack and the scuff are
+-- Places seen in Studio on 19 Dec (1920 x 1080, three guests): the room shows the back wall from
+-- about X +16 (the screen's left edge) to X -7.5 (where the rail begins), 52 px a stud there.
+-- At most two obvious marks in the phone crop: the peel left of the left guest and the stain
+-- right of the right guest's tag (at X -12.6 it lay behind the rail), so one stays in sight
+-- with all three guests there. Nothing sits on or over the counter top. The crack and the scuff are
 -- placed but off; switch them per screen with `on` or the attribute.
 OrderLobby.WEAR = {
 	{
@@ -191,7 +191,7 @@ OrderLobby.WEAR = {
 	},
 	{
 		id = "plaster_stain", image = "ar58_wear_plaster_stain", repair = "paint", surface = "wall",
-		pos = Vector2.new(-12.6, 6.8), size = 2.8, opacity = 0.45, on = true,
+		pos = Vector2.new(-6.0, 7.4), size = 2.8, opacity = 0.45, on = true,
 	},
 	{
 		id = "glass_crack", image = "ar58_wear_glass_crack", repair = "window", surface = "glass",

@@ -49,7 +49,7 @@ OrderRoom.UPGRADE_MODELS = { tipJar = "prop3d_tip_jar", bench = "prop3d_bench", 
 -- an owned upgrade with neither model nor card has no piece in the room.
 type Spot = { foot: Vector3, card: { art: string, width: number }? }
 OrderRoom.UPGRADE_SPOTS = {
-	tipJar = { foot = Vector3.new(-6.1, 0, 0.2), card = { art = "room_tip_jar_card", width = 1.21 } },
+	tipJar = { foot = Vector3.new(-5.8, 0, 0.2), card = { art = "room_tip_jar_card", width = 1.21 } },
 	bench = { foot = Vector3.new(9, -2.9, 12) },
 	awning = { foot = Vector3.new(-2, 5.6, 13.6) },
 } :: { [string]: Spot }

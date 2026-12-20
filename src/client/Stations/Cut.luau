@@ -156,7 +156,9 @@ function Cut.new(ctx: any, container: Frame)
 		SliceCenter = Assets.Meta.card.slice,
 		SliceScale = math.min(0.5, askH / (2 * Assets.Meta.card.corner)),
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(area.X / 2, area.Y / 2),
+		-- Right of the count and Undo column where the station has the width for both (a phone:
+		-- centred, it lay over Undo's corner); otherwise centred.
+		Position = UDim2.fromOffset(math.clamp(math.max(area.X / 2, pad * 2 + undoW + askW / 2), askW / 2, math.max(askW / 2, area.X - pad - askW / 2)), area.Y / 2),
 		Size = UDim2.fromOffset(askW, askH),
 		Active = true,
 		Visible = false,
@@ -164,6 +166,10 @@ function Cut.new(ctx: any, container: Frame)
 		Parent = frame,
 	})
 	Art.apply(askCard, "ui_card_result")
+	-- On a tall screen it grows with the board (at 1080 px it was a small card on a large pizza).
+	if not ctx.compact then
+		Ui.new("UIScale", { Scale = math.clamp(area.Y / 620, 1, 1.5), Parent = askCard })
+	end
 	local askTitle = Ui.text({
 		Name = "Count",
 		Text = "",

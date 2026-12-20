@@ -518,7 +518,9 @@ local function background(name: string): Frame
 	-- (the camera's ViewportSize stops at the safe area).
 	local full = ScreenArea.current.full
 	local screen = Vector2.new(full.x1 - full.x0, full.y1 - full.y0)
-	local k = math.max(screen.X / meta.width, screen.Y / meta.height)
+	-- zoom: a backdrop drawn larger than the cover (Bake on a short phone, so its worktop meets
+	-- the ovens' feet; Stations/Bake.alignBackdrop).
+	local k = math.max(screen.X / meta.width, screen.Y / meta.height) * ((meta :: any).zoom or 1)
 	local align = meta.align or Vector2.new(0, 0.5)
 	local holder = Ui.new("Frame", {
 		Name = name,
@@ -580,6 +582,14 @@ local function buildLayout()
 	-- which on a phone lies a few pixels under the strip (version 49 review, ART-01).
 	ctx.stationTop = top
 	ctx.stationOverhang = stripH
+	-- A station may set its backdrop's place for this screen before the backdrops are laid out
+	-- (Bake: its worktop under the ovens' feet).
+	for _, name in STATION_ORDER do
+		local align = (Stations[name] :: any).alignBackdrop
+		if align then
+			align(ctx)
+		end
+	end
 
 	local root = Ui.new("Frame", { Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = gui })
 
@@ -1731,9 +1741,9 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 	-- MOT-03 (version 49 review): over the Order room the receipt keeps 8 px clear of every
 	-- customer's head (where they stand at the counter or a pace back; an empty spot counts as
 	-- if someone stood there). Same anchor (top right), same content: first at its usual
-	-- size, else as large as clears, never below the phone receipt's height; where even that
-	-- meets a head (phones), the customers sidestep left while it shows (OrderCrowd.reserve)
-	-- and step back once it has gone. Boxes in Order station px.
+	-- size, else as large as clears, never below the phone receipt's height. While it shows, a
+	-- customer who would still come under it sidesteps (OrderCrowd.reserve) and steps back once
+	-- it has gone. Boxes in Order station px.
 	local OrderCrowd = require(script.Parent.OrderCrowd)
 	OrderCrowd.release()
 	local orderFrame = ui.stations.Order.frame
@@ -1742,9 +1752,14 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 		local at = orderFrame.AbsolutePosition
 		local right = ui.root.AbsolutePosition.X + ui.root.AbsoluteSize.X - 17 - at.X
 		local top = ui.toastHolder.AbsolutePosition.Y - at.Y
-		local w, h = ServeSequence.clearSize(receiptSize.X, receiptSize.Y, right, top, OrderCrowd.zones(), OrderCrowd.MARGIN, ResultReceipt.ASPECT, math.min(receiptSize.Y, ResultReceipt.PHONE_H))
+		local w, h, clear = ServeSequence.clearSize(receiptSize.X, receiptSize.Y, right, top, OrderCrowd.zones(), OrderCrowd.MARGIN, ResultReceipt.ASPECT, math.min(receiptSize.Y, ResultReceipt.PHONE_H))
 		receiptSize = Vector2.new(w, h)
-		keepClear = { x0 = right - w, y0 = top, x1 = right, y1 = top + h }
+		-- Where no size clears (a phone: the receipt takes two thirds of the room), the customers
+		-- stay where they stand, as before. Moved aside there, three do not fit in what is left:
+		-- the next one slid over the customer being served (Studio, 19 Dec, 667 x 375).
+		if clear then
+			keepClear = { x0 = right - w, y0 = top, x1 = right, y1 = top + h }
+		end
 	end
 	local toast: any
 	local coin: any
@@ -2291,7 +2306,8 @@ RunService.RenderStepped:Connect(function()
 	-- (Studio captures can hide it with the HideTutorial attribute on the screen gui.)
 	local firstShift = ((snap.profile or {}).shiftsCompleted or 0) == 0 and not gui:GetAttribute("HideTutorial")
 	local hint = nil
-	if firstShift and not snap.finished and current and current.hint and not ctx.learned[ctx.station] then
+	-- Not under a card that is waiting for its own button (Pete's letter): one instruction at a time.
+	if firstShift and not snap.finished and current and current.hint and not ctx.learned[ctx.station] and not ctx.paper then
 		hint = current.hint(snap, now)
 	end
 	ui.tutorial.show(hint, now)

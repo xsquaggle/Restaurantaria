@@ -133,11 +133,51 @@ local function worktopLine(ctx: any): number?
 	if not meta or screenW <= 0 or screenH <= 0 then
 		return nil
 	end
-	local k = math.max(screenW / meta.width, screenH / meta.height)
+	local k = math.max(screenW / meta.width, screenH / meta.height) * ((meta :: any).zoom or 1)
 	local bgH = math.ceil(meta.height * k)
 	local alignY = if meta.align then meta.align.Y else 0.5
 	local bgTop = full.y0 + alignY * screenH - alignY * bgH
 	return bgTop + WORKTOP_Y * bgH - (core.y0 + stationTop(ctx))
+end
+
+-- On a short, wide screen (a phone) the backdrop's worktop line falls below the station's bottom
+-- edge, under the hint strip. Standing on it there, the ovens' Take out buttons lay under the
+-- strip's chip (Studio, 19 Dec: 874 x 402 and 800 x 360). So the backdrop is laid for the
+-- ovens instead: slid down in its crop, and where that is not enough drawn a little larger (at
+-- most ZOOM_MAX), until its worktop line lies FOOT_INSIDE px inside the station's bottom edge.
+-- The ovens then stand on the worktop and clear of the strip. Main calls this before it lays the
+-- backdrops out; the place is kept in the backdrop's own metadata (align, zoom), which Main, the
+-- screen veil and worktopLine above all read. A screen whose line is already inside the station
+-- (a tablet, a desktop) keeps the centred backdrop at its own size.
+local FOOT_INSIDE = 3
+local ZOOM_MAX = 1.3
+function Bake.alignBackdrop(ctx: any)
+	local meta = Assets.Meta.backgrounds[Bake.background] :: any
+	local area = ScreenArea.current
+	local full, core = area.full, area.core
+	local screenW, screenH = full.x1 - full.x0, full.y1 - full.y0
+	if not meta or screenW <= 0 or screenH <= 0 then
+		return
+	end
+	meta.align, meta.zoom = nil, nil
+	local k = math.max(screenW / meta.width, screenH / meta.height)
+	local bgH = math.ceil(meta.height * k)
+	-- Where the line is wanted, from the screen's top, and where the centred backdrop puts it.
+	local want = core.y0 + stationTop(ctx) + (ctx.stationSize :: Vector2).Y - FOOT_INSIDE
+	local centred = full.y0 + 0.5 * (screenH - bgH) + WORKTOP_Y * bgH
+	if centred <= want then
+		return
+	end
+	-- Bottom-aligned, the line stands (1 - WORKTOP_Y) of the backdrop's height above the screen's
+	-- bottom edge: the backdrop grows until that reaches the wanted line.
+	local zoom = math.clamp((full.y1 - want) / (1 - WORKTOP_Y) / bgH, 1, ZOOM_MAX)
+	bgH = math.ceil(meta.height * k * zoom)
+	if bgH - screenH < 1 then
+		return
+	end
+	local a = (want - full.y0 - WORKTOP_Y * bgH) / (screenH - bgH)
+	meta.align = Vector2.new(0, math.clamp(a, 0, 1))
+	meta.zoom = if zoom > 1.001 then zoom else nil
 end
 
 function Bake.new(ctx: any, container: Frame)

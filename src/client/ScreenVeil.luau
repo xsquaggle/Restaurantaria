@@ -92,6 +92,15 @@ function ScreenVeil.new(clip: Frame, layer: GuiObject): ScreenVeil
 			local at, size, corner = layer.AbsolutePosition, layer.AbsoluteSize, clip.AbsolutePosition
 			local x, y, w, h =
 				NavPlan.veilRect(view.X, view.Y, veil.meta.width, veil.meta.height, align.X, align.Y, at.X, at.Y, size.X, size.Y, corner.X, corner.Y)
+			-- A backdrop drawn larger than the cover (its zoom, set by its station) keeps its
+			-- aligned corner.
+			local zoom = (veil.meta :: any).zoom or 1
+			if zoom ~= 1 then
+				local w2, h2 = math.ceil(w * zoom), math.ceil(h * zoom)
+				x += align.X * (w - w2)
+				y += align.Y * (h - h2)
+				w, h = w2, h2
+			end
 			veil.holder.Position = UDim2.fromOffset(x, y)
 			veil.holder.Size = UDim2.fromOffset(w, h)
 			if not veil.kept then
