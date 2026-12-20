@@ -60,6 +60,7 @@ DEFAULT_CHECKS = [
     "tests/order_crowd_check.luau",
     "tests/menu_check.luau",
     "tests/progression_check.luau",
+    "tests/level_up_plan_check.luau",
     "tests/shop_check.luau",
     "tests/goals_check.luau",
     "tests/day_cards_check.luau",

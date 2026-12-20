@@ -34,7 +34,7 @@ function T.audit(title)
  local texts,inputs,F={},{},{} local function fault(k,t) F[k]=F[k] or {} table.insert(F[k],t) end
  local function n2(v) return string.format("%d,%d",math.round(v.X),math.round(v.Y)) end
  for _,d in pg:GetDescendants() do
-  if not d:IsA("GuiObject") or d:FindFirstAncestorWhichIsA("SurfaceGui") or d:FindFirstAncestor("RestaurantariaDevDiagnostics") or d:FindFirstAncestor("Freecam") or d.Name=="Pencil" then continue end
+  if not d:IsA("GuiObject") or d:FindFirstAncestorWhichIsA("SurfaceGui") or d:FindFirstAncestor("RestaurantariaDevDiagnostics") or d:FindFirstAncestor("Freecam") or d.Name=="Pencil" or d:GetAttribute("AuditSkip") then continue end
   if modal and not d:IsDescendantOf(modal) then continue end
   local isText=(d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text~="" and d.TextTransparency<0.95
   local isInput=d:IsA("GuiButton") and d.Active

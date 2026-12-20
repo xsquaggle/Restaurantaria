@@ -391,6 +391,17 @@ local Assets = {
 	-- card's own jar picture (shop_tip_jar) cut from its cream ground, 407 x 342, uploaded
 	-- 2026-12-19. OrderRoom shows it on the counter only while the model is missing.
 	room_tip_jar_card = "rbxassetid://102121939242498",
+	-- The level-up card (Lawson's approved direction, 2026-12-20). DECLARED STAND-INS, each cut
+	-- from his approved picture (Level-2-approved-direction.png) with the words and pictures
+	-- that lay over it filled in from the piece's own clean pixels; Astra's final pieces are
+	-- asked for as AR-69 to AR-74. Empty until uploaded: the card then falls back to the art it
+	-- had before (ui_panel_summary, ui_button_secondary_idle) and shows no hat or title marks.
+	lvl_panel = "",
+	lvl_card = "",
+	lvl_banner = "",
+	lvl_pill = "",
+	lvl_hat = "",
+	lvl_burst = "",
 }
 
 -- Layout metadata measured from the runtime exports (fractions of the exported image).
@@ -511,6 +522,16 @@ Assets.Meta = {
 	-- The room's stand-in jar card: its picture's shape, and where the jar's glass ends above
 	-- the soft shadow painted under it (share of the picture's height from the top).
 	roomJarCard = { aspect = 407 / 342, foot = 0.93 },
+	-- The level-up card's stand-in pieces (tools/level-up/cut_levelup.py). slice: in the file's
+	-- px; scale: file px per px of the approved picture, so SliceScale = the card's own scale
+	-- (LevelUpPlan's s) over it; corner: the piece's corner radius in the picture's px; lip: its
+	-- lower lip in the picture's px.
+	levelPanel = { slice = Rect.new(112, 112, 912, 408), width = 1024, height = 520, scale = 1024 / 1206, corner = 78.5 },
+	levelCard = { slice = Rect.new(100, 100, 620, 428), width = 720, height = 544, scale = 2, corner = 38.5, lip = 8 },
+	levelBanner = { slice = Rect.new(84, 72, 172, 108), width = 256, height = 188, scale = 2, corner = 35, lip = 4 },
+	levelPill = { slice = Rect.new(56, 44, 104, 60), width = 160, height = 108, scale = 2, corner = 21, lip = 2 },
+	levelHat = { aspect = 250 / 232 },
+	levelBurst = { aspect = 99 / 138 },
 }
 
 -- The pack's two aliases (asset-manifest.json): same art under a second name.

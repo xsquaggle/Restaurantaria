@@ -1634,8 +1634,8 @@ local function refreshSummary(snap: any)
 end
 
 -- The level-up card: over the summary once the shift's XP is saved and a perk choice is owed,
--- after the summary's reward motion has played (or been skipped). Gone once the choice is
--- saved; a second owed level (a save that jumped two) gets its own card next.
+-- after the summary's reward motion has played (or been skipped). It leaves by itself once the
+-- choice is saved; a second owed level (a save that jumped two) gets its own card next.
 local function refreshLevelUp(snap: any)
 	local choice = snap.progress and snap.progress.perkChoice
 	local want = snap.finished == true
@@ -1645,16 +1645,28 @@ local function refreshLevelUp(snap: any)
 		and not (ctx.summaryShow and SummaryCard.playing(ctx.summaryShow))
 	local card = ctx.levelCard
 	if card and (not want or card.level ~= choice.level or card.holder.Parent ~= ui.summary) then
+		-- A card whose choice is with the save leaves by itself, once the save no longer asks
+		-- for that level: the next card, if another level is owed, comes up after it has gone.
+		if card:busy() and card.holder.Parent == ui.summary and ui.summary.Visible and snap.finished == true then
+			card:confirm()
+			return
+		end
 		card:destroy()
 		ctx.levelCard = nil
 		card = nil
 	end
 	if want and not card then
-		ctx.levelCard = LevelUpCard.show(ui.summary, ui.cardArea, ctx.compact, choice, function(id: string, done: (boolean) -> ())
+		local shown: any
+		shown = LevelUpCard.show(ui.summary, ui.cardArea, ctx.compact, choice, function(id: string, done: (boolean) -> ())
 			ctx.send("choosePerk", { id = id, level = choice.level }, function(ok: boolean)
 				done(ok)
 			end)
+		end, function()
+			if ctx.levelCard == shown then
+				ctx.levelCard = nil
+			end
 		end)
+		ctx.levelCard = shown
 	end
 end
 
@@ -2351,6 +2363,7 @@ end
 
 -- The serve payoff's sound slots (silent until a sound is chosen in Studio).
 Sounds.install()
+LevelUpCard.preload()
 
 -- The interface's own pictures (plates, icons, medallions, trays, toppings) are fetched at once, in
 -- the background: over a phone's connection a ticket or a hint showed its words before its plate.
