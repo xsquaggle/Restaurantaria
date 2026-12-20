@@ -86,3 +86,17 @@ One line each: what, why, how to reverse. Newest at the bottom. Calls made by Cl
 - 2026-12-20 Cut tremor stays 0.15, and a cut that both bends and misses the centre pays only the larger fault | provisional since 29 Oct with no complaint in play | the cut constants in Config
 - 2026-12-20 November's open polish picks (cutter lift A/B, oven A/B, waiting lines, chatter line, serve settle, 3D box, one Make gesture grammar) wait for the final polish pass | Lawson, 2 Dec: polish at the end | restaurantaria/rundown/OPEN-DECISIONS.md in the shared folder
 - 2026-12-20 The offline suite runs in the cloud, not on Lawson's PC; paper_card_check is Studio-only | no download needed on his PC; that check builds real UI the mock does not cover | add it back to DEFAULT_CHECKS in tests/offline/run.py
+
+## Lawson's answers, 20 Dec 19:30 UTC (his words; to be built, not built yet)
+
+- 2026-12-20 Lawson: "80%. Award full coverage credit at 80% of the intended cheese area, excluding the crust. Keep excessive quantity as a separate consideration." | replaces full credit only at 100% real coverage, which made a perfect cheese score impossible | coverageFull back to 1
+- 2026-12-20 Lawson: "Cap at 50 for the initial playtest. I agree that 70 is too generous for a fully burnt pizza, but 35 feels overly punitive for our youngest players. Ensure there's a clear warning before burning begins." | a burnt pizza with everything else perfect graded 70 | foodCapOn = false; the cap value is for the initial playtest and is his to revisit
+- 2026-12-20 Lawson: "Fix. Make cheese dispensing primarily distance-based, with a small initial sprinkle and no continuous dispensing while stationary. Slow and fast gestures following the same path should produce comparable amounts." | a slow, careful hand over-poured and read "Too much cheese" (clean run, 20 Dec) | the shaker's timed drop as in version 51
+
+## Upgrade models in the place, 20 Dec (version 52)
+
+- 2026-12-20 The jar, bench and awning are Astra's GLBs with the vertex colours re-encoded for Roblox | glTF stores them in linear light and Roblox shows them as stored, so they came in dark (copper coins, near-black brackets) | upload the originals again (`restaurantaria/models/upgrades/` in the shared folder)
+- 2026-12-20 Each is scaled 1/0.28 after insert and has Yaw 0 | an Open Cloud model upload comes in at 1 unit = 1 stud, and the importer already turns the front to the camera | Model:ScaleTo, the Yaw attribute
+- 2026-12-20 The jar's glass is 0.3 transparent, SmoothPlastic throughout | at 0.5 the jar all but vanished on the counter; Roblox ignores the file's vertex alpha | the part's Transparency
+- 2026-12-20 Awning over the painted window's top, bench on the left behind the first guest, both almost on the painting's plane (RoomOffset attributes on the models) | the first guesses left the awning floating over the chalkboard and the bench hidden behind the counter | delete the RoomOffset attributes
+
