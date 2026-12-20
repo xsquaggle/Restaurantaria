@@ -100,3 +100,17 @@ One line each: what, why, how to reverse. Newest at the bottom. Calls made by Cl
 - 2026-12-20 The jar's glass is 0.3 transparent, SmoothPlastic throughout | at 0.5 the jar all but vanished on the counter; Roblox ignores the file's vertex alpha | the part's Transparency
 - 2026-12-20 Awning over the painted window's top, bench on the left behind the first guest, both almost on the painting's plane (RoomOffset attributes on the models) | the first guesses left the awning floating over the chalkboard and the bench hidden behind the counter | delete the RoomOffset attributes
 
+## Level-up card to the approved direction, 20 Dec
+
+- 2026-12-20 Lawson: the approved picture sets typography, colours, illustration style, hierarchy, depth and personality; motion, feedback, effects and sound are Claude's; its perk names and effects are illustrative | his brief | n/a
+- 2026-12-20 The game's three perks and their rules stay; only the card changed | no balance change without his word | Progression.Perks
+- 2026-12-20 Perk pictures are art already in the game: the coin twice, AR-68's stopwatch and guests | the approved picture uses the same two; nothing new to upload | LevelUpPlan.Pictures
+- 2026-12-20 Panel, perk card, banner, pill, hat and title marks are stand-ins cut from the approved picture, used only once uploaded; until then the older art | art must be supplied; an upload needs Lawson's OK | the lvl_ ids in Assets
+- 2026-12-20 The title, names and "UNLOCKED!" are live text in layered lettering (face, side, outline) | labels stay live, and it reads the same for every level | LevelUpCard.lettering
+- 2026-12-20 "Starts next day" stands where the picture says "Once per shift" | the game's perks are passive and count from the next shift | LevelUpPlan.CHOOSE_NOTE
+- 2026-12-20 The banner names the topping; the pizzas it opens are a quiet second line, "+N pizza" on a phone, nothing when the pizza's name is the topping's | keeps what the old card told | LevelUpPlan.pizzaNote
+- 2026-12-20 On a phone the rows above the cards are 15% tighter than the picture and the benefit line is 14 px | the cards keep room for picture, name and benefit | LevelUpPlan.layout (tight)
+- 2026-12-20 A press counts 0.35 s after the last card is dealt or the arrival is skipped | taps that hurry the summary must not pick a perk | LevelUpPlan.T.arm
+- 2026-12-20 The card leaves by itself 0.85 s after a saved choice; a refused save shakes the card and shows the retry line | the choice is seen before it goes | LevelUpPlan.T.hold
+- 2026-12-20 Sounds: Temple Blocks 1, 7 and 5 (Pro Sound Effects, Roblox's licensed library) for the level, the unlock and the choice; the tab's click, softer, for each card | SOUND-STYLE's rank, confirmation and button families; proposals nobody has heard | empty the four slots in Sounds.IDS
+
