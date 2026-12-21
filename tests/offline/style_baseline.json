@@ -1,0 +1,142 @@
+{
+ "AvatarFace.luau": {
+  "colour": 3,
+  "font": 0,
+  "tween": 0
+ },
+ "ChefPill.luau": {
+  "colour": 2,
+  "font": 0,
+  "tween": 0
+ },
+ "FlourGauge.luau": {
+  "colour": 5,
+  "font": 0,
+  "tween": 0
+ },
+ "FoodSurface.luau": {
+  "colour": 4,
+  "font": 0,
+  "tween": 0
+ },
+ "GradeRing.luau": {
+  "colour": 4,
+  "font": 0,
+  "tween": 0
+ },
+ "LevelUpCard.luau": {
+  "colour": 21,
+  "font": 0,
+  "tween": 0
+ },
+ "Main.client.luau": {
+  "colour": 3,
+  "font": 1,
+  "tween": 4
+ },
+ "MakeLayers.luau": {
+  "colour": 27,
+  "font": 0,
+  "tween": 0
+ },
+ "OrderLobby.luau": {
+  "colour": 5,
+  "font": 1,
+  "tween": 0
+ },
+ "OrderRoom.luau": {
+  "colour": 3,
+  "font": 0,
+  "tween": 0
+ },
+ "PaperCard.luau": {
+  "colour": 1,
+  "font": 0,
+  "tween": 0
+ },
+ "PizzaArt.luau": {
+  "colour": 1,
+  "font": 0,
+  "tween": 12
+ },
+ "Praise.luau": {
+  "colour": 4,
+  "font": 0,
+  "tween": 0
+ },
+ "PrepProof.luau": {
+  "colour": 11,
+  "font": 2,
+  "tween": 0
+ },
+ "ResultReceipt.luau": {
+  "colour": 5,
+  "font": 0,
+  "tween": 0
+ },
+ "SaveLine.luau": {
+  "colour": 3,
+  "font": 0,
+  "tween": 0
+ },
+ "Shine.luau": {
+  "colour": 15,
+  "font": 0,
+  "tween": 0
+ },
+ "Shop.luau": {
+  "colour": 1,
+  "font": 0,
+  "tween": 2
+ },
+ "Sounds.luau": {
+  "colour": 0,
+  "font": 0,
+  "tween": 2
+ },
+ "Stations/Bake.luau": {
+  "colour": 4,
+  "font": 0,
+  "tween": 4
+ },
+ "Stations/Cut.luau": {
+  "colour": 0,
+  "font": 0,
+  "tween": 4
+ },
+ "Stations/Make.luau": {
+  "colour": 4,
+  "font": 0,
+  "tween": 4
+ },
+ "Stations/Order.luau": {
+  "colour": 0,
+  "font": 0,
+  "tween": 4
+ },
+ "Stations/Topping.luau": {
+  "colour": 1,
+  "font": 0,
+  "tween": 12
+ },
+ "SummaryCard.luau": {
+  "colour": 7,
+  "font": 0,
+  "tween": 0
+ },
+ "TabFx.luau": {
+  "colour": 1,
+  "font": 0,
+  "tween": 0
+ },
+ "Tutorial.luau": {
+  "colour": 0,
+  "font": 0,
+  "tween": 2
+ },
+ "Widgets.luau": {
+  "colour": 4,
+  "font": 0,
+  "tween": 2
+ }
+}
