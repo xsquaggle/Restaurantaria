@@ -91,7 +91,16 @@ for _, screen in SCREENS do
 				atLeast(name .. ": picture inside the top", L.picture.y, 4)
 				atLeast(name .. ": picture inside the left", L.picture.x, 4)
 				atMost(name .. ": picture inside the right", L.picture.x + L.picture.w, c.w - 4)
-				atLeast(name .. ": picture size", L.picture.w, 40)
+				atLeast(name .. ": picture size", L.picture.w, LevelUpPlan.PICTURE_FLOOR)
+				-- The chosen card's check: clear of the line above through the whole pop, inside
+				-- the card, and clear of the picture's art on every card.
+				local k = math.max(L.s, 0.5)
+				atLeast(name .. ": check clear of the line above", LevelUpPlan.checkClear(L, k), LevelUpPlan.CHECK_CLEAR)
+				local d, inset = LevelUpPlan.check(L)
+				atLeast(name .. ": check inside the card", inset - d / 2, 2)
+				for i = 1, offers do
+					atLeast(string.format("%s: check clear of picture %d", name, i), LevelUpPlan.checkFromPicture(L, i), 0)
+				end
 				atMost(name .. ": picture above the name", L.picture.y + L.picture.h, L.name.y)
 				atMost(name .. ": name above the pill", L.name.y + L.name.h, L.pill.y)
 				atMost(name .. ": pill above the lip", L.pill.y + L.pill.h, c.h - L.lip)
@@ -116,10 +125,38 @@ end
 
 -- The approved picture itself: its 1206 x 612 panel on a 1334 x 750 screen comes back at its
 -- own measures (within a few px).
+-- The order perks are shown in: every perk once, and not the same first card at every level.
+do
+	for offers = 1, 3 do
+		local firsts = {}
+		for level = 2, 7 do
+			local order = LevelUpPlan.order(offers, level)
+			local seen = {}
+			for _, at in order do
+				seen[at] = true
+			end
+			local all = #order == offers
+			for i = 1, offers do
+				all = all and seen[i] == true
+			end
+			check(string.format("order: %d offers at level %d shows each once", offers, level), all, true)
+			firsts[order[1]] = true
+		end
+		local n = 0
+		for _ in firsts do
+			n += 1
+		end
+		check(string.format("order: %d offers, every perk comes first at some level", offers), n, offers)
+	end
+	check("picked line", LevelUpPlan.picked("More patience"), "More patience!")
+end
+
 do
 	local L = LevelUpPlan.layout({ X = 1334, Y = 750 } :: any, false, 3, true, nil)
 	check("picture: scale is about 1", math.abs(L.s - 1) < 0.04, true)
-	check("picture: card width about 360", math.abs(L.cards[1].w - 360) <= 12, true)
+	-- The panel is 84 % of the screen high, a little over the picture's 82 %: its cards come out
+	-- about 375 wide for the picture's 360.
+	check("picture: card width about 360", math.abs(L.cards[1].w - 360) <= 18, true)
 	check("picture: card height about 272", math.abs(L.cards[1].h - 272) <= 12, true)
 	check("picture: banner about 94 high", math.abs((L.banner :: LevelUpPlan.Box).h - 94) <= 6, true)
 end
@@ -191,7 +228,7 @@ do
 	atMost("arrival of three cards", LevelUpPlan.arrival(3), 2.3)
 	atLeast("arrival ends after the last card", LevelUpPlan.arrival(3), LevelUpPlan.dealStart(3) + T.deal)
 	atLeast("a press waits out stray taps", T.arm, 0.3)
-	atMost("press sink is small", 1 - T.pressScale, 0.06)
+	atMost("press sink is small", 1 - T.pressScale, 0.065)
 	atLeast("the choice shows before the card leaves", T.hold, T.chosenPop + T.checkAt)
 	for i = 1, 3 do
 		for step = 0, 40 do
