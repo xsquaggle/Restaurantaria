@@ -150,8 +150,10 @@ function LevelUpPlan.layout(area: Vector2, compact: boolean, offers: number, unl
 			title = title,
 			titleSize = titleSize,
 			numberSize = round(titleSize * 1.2),
-			hat = round(titleSize * 1.02),
-			burst = round(titleSize * 0.64),
+			-- The hat's and the marks' canvases are square with clear padding (Assets.Meta.levelHat,
+			-- levelBurst): these sizes draw the hat as tall as the picture's and the marks at theirs.
+			hat = round(titleSize * 1.11),
+			burst = round(titleSize * 0.67),
 			banner = banner,
 			bannerText = bannerText,
 			bannerNote = math.max(round(26 * s), 14),

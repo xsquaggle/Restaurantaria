@@ -391,17 +391,15 @@ local Assets = {
 	-- card's own jar picture (shop_tip_jar) cut from its cream ground, 407 x 342, uploaded
 	-- 2026-12-19. OrderRoom shows it on the counter only while the model is missing.
 	room_tip_jar_card = "rbxassetid://102121939242498",
-	-- The level-up card (Lawson's approved direction, 2026-12-20). DECLARED STAND-INS, each cut
-	-- from his approved picture (Level-2-approved-direction.png) with the words and pictures
-	-- that lay over it filled in from the piece's own clean pixels; Astra's final pieces are
-	-- asked for as AR-69 to AR-74. Empty until uploaded: the card then falls back to the art it
-	-- had before (ui_panel_summary, ui_button_secondary_idle) and shows no hat or title marks.
-	lvl_panel = "",
-	lvl_card = "",
-	lvl_banner = "",
-	lvl_pill = "",
-	lvl_hat = "",
-	lvl_burst = "",
+	-- The level-up card (Lawson's approved direction, 2026-12-20): Lawson's final pieces of
+	-- 21 Dec 2026 (Petes-Pizzeria-Level-Up-UI.zip, AR-69 to AR-73), uploaded byte-exact. They
+	-- replace the stand-ins cut from the approved picture, which were never uploaded.
+	lvl_panel = "rbxassetid://92894102524373",
+	lvl_card = "rbxassetid://133424198488330",
+	lvl_banner = "rbxassetid://97347238141752",
+	lvl_pill = "rbxassetid://134637062950709",
+	lvl_hat = "rbxassetid://108506418904664",
+	lvl_burst = "rbxassetid://93429434944471",
 }
 
 -- Layout metadata measured from the runtime exports (fractions of the exported image).
@@ -522,16 +520,17 @@ Assets.Meta = {
 	-- The room's stand-in jar card: its picture's shape, and where the jar's glass ends above
 	-- the soft shadow painted under it (share of the picture's height from the top).
 	roomJarCard = { aspect = 407 / 342, foot = 0.93 },
-	-- The level-up card's stand-in pieces (tools/level-up/cut_levelup.py). slice: in the file's
-	-- px; scale: file px per px of the approved picture, so SliceScale = the card's own scale
-	-- (LevelUpPlan's s) over it; corner: the piece's corner radius in the picture's px; lip: its
-	-- lower lip in the picture's px.
-	levelPanel = { slice = Rect.new(112, 112, 912, 408), width = 1024, height = 520, scale = 1024 / 1206, corner = 78.5 },
+	-- The level-up card's pieces (the pack's IMPORT.md). slice: in the file's px; scale: file px
+	-- per px of the approved picture, so SliceScale = the card's own scale (LevelUpPlan's s) over
+	-- it; corner: the piece's corner radius in the picture's px; lip: its lower lip or rim in the
+	-- picture's px. The hat and the title marks are square canvases with clear padding: size is
+	-- the canvas, painted the share of its height the drawing fills.
+	levelPanel = { slice = Rect.new(112, 112, 912, 408), width = 1024, height = 520, scale = 1024 / 1206, corner = 78 },
 	levelCard = { slice = Rect.new(100, 100, 620, 428), width = 720, height = 544, scale = 2, corner = 38.5, lip = 8 },
-	levelBanner = { slice = Rect.new(84, 72, 172, 108), width = 256, height = 188, scale = 2, corner = 35, lip = 4 },
-	levelPill = { slice = Rect.new(56, 44, 104, 60), width = 160, height = 108, scale = 2, corner = 21, lip = 2 },
-	levelHat = { aspect = 250 / 232 },
-	levelBurst = { aspect = 99 / 138 },
+	levelBanner = { slice = Rect.new(84, 72, 428, 108), width = 512, height = 188, scale = 2, corner = 35, lip = 4 },
+	levelPill = { slice = Rect.new(56, 44, 264, 60), width = 320, height = 108, scale = 2, corner = 21, lip = 3 },
+	levelHat = { aspect = 1, size = 512, painted = 0.92 },
+	levelBurst = { aspect = 1, size = 256, painted = 0.95, side = 0.16 },
 }
 
 -- The pack's two aliases (asset-manifest.json): same art under a second name.

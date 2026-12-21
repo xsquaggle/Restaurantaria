@@ -113,4 +113,5 @@ One line each: what, why, how to reverse. Newest at the bottom. Calls made by Cl
 - 2026-12-20 A press counts 0.35 s after the last card is dealt or the arrival is skipped | taps that hurry the summary must not pick a perk | LevelUpPlan.T.arm
 - 2026-12-20 The card leaves by itself 0.85 s after a saved choice; a refused save shakes the card and shows the retry line | the choice is seen before it goes | LevelUpPlan.T.hold
 - 2026-12-20 Sounds: Temple Blocks 1, 7 and 5 (Pro Sound Effects, Roblox's licensed library) for the level, the unlock and the choice; the tab's click, softer, for each card | SOUND-STYLE's rank, confirmation and button families; proposals nobody has heard | empty the four slots in Sounds.IDS
-
+- 2026-12-21 Lawson's final pieces (AR-69 to AR-73) replace the stand-ins, uploaded byte-exact with his pack's slice rectangles; the hat and the title marks are sized for their padded square canvases | his pack and its IMPORT.md | the lvl_ ids and sizes in Assets
+- 2026-12-21 The chosen card's check sits inside the card's corner | at the largest pop it covered "Starts next day" on the small phone; now 7.7 px clear | the check's Position in LevelUpCard

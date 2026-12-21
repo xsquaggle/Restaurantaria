@@ -145,11 +145,16 @@ for _, perk in Progression.Perks do
 	end
 end
 check("sparkle art is uploaded", Assets.get("ar66_fx_glint") ~= nil, true)
--- The stand-in pieces have their slice sizes, whether or not they are uploaded yet.
+check("hat is uploaded", Assets.get("lvl_hat") ~= nil, true)
+check("title marks are uploaded", Assets.get("lvl_burst") ~= nil, true)
+-- The card's own pieces (Lawson's, 21 Dec) are uploaded and have their slice sizes; each
+-- slice leaves both of its corners whole.
 for name, meta in { lvl_panel = "levelPanel", lvl_card = "levelCard", lvl_banner = "levelBanner", lvl_pill = "levelPill" } do
 	local m = (Assets.Meta :: any)[meta]
+	check(name .. ": slice inside the image", m.slice.Min.X > 0 and m.slice.Max.X < m.width and m.slice.Min.Y > 0 and m.slice.Max.Y < m.height and m.slice.Min.X < m.slice.Max.X and m.slice.Min.Y < m.slice.Max.Y, true)
+	check(name .. ": slice clears the corner", m.slice.Min.X >= m.corner * m.scale and m.width - m.slice.Max.X >= m.corner * m.scale, true)
 	check(name .. ": has slice sizes", m ~= nil and m.slice ~= nil and m.scale > 0, true)
-	check(name .. ": is a known art name", (Assets :: any)[name] ~= nil, true)
+	check(name .. ": is uploaded", Assets.get(name) ~= nil, true)
 end
 
 -- Words.

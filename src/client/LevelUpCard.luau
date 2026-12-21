@@ -15,10 +15,10 @@
 -- the same two), ar66_fx_glint (the gold sparkles), topping_<art>_1 (the new topping),
 -- ar67_unlock_* (the pizza levels 4 to 6 open), icon_save_check_mark (the chosen card's check),
 -- ui_scrim, fx_select_ring (through Shine).
--- DECLARED STAND-INS, cut from the approved picture (tools/level-up/cut_levelup.py; final
--- pieces asked of Astra as AR-69 to AR-74): lvl_panel, lvl_card, lvl_banner, lvl_pill, lvl_hat,
--- lvl_burst. Until they are uploaded the card uses the art it had before (ui_panel_summary,
--- ui_button_secondary_idle, a plain strip) and shows no hat and no title marks.
+-- Lawson's final pieces of 21 Dec 2026 (AR-69 to AR-73): lvl_panel, lvl_card, lvl_banner,
+-- lvl_pill, lvl_hat, lvl_burst. Where one is missing (a fresh place before upload) the card
+-- uses the art it had before (ui_panel_summary, ui_button_secondary_idle, a plain strip) and
+-- shows no hat and no title marks.
 -- Every word is live text. The chunky lettering is live text too: a tinted face with a dark
 -- outline standing on a darker side, so it reads the same for every level and name.
 -- Light (rays, the edge glow, twinkle bursts, confetti) is Shine's, with its declared
@@ -136,6 +136,9 @@ function LevelUpCard.preload()
 	end
 	preloaded = true
 	local names = { "lvl_panel", "lvl_card", "lvl_banner", "lvl_pill", "lvl_hat", "lvl_burst", GLINT, CHECK, "ui_scrim" }
+	for _, art in UNLOCK_PIZZA do
+		table.insert(names, art)
+	end
 	for _, picture in LevelUpPlan.Pictures do
 		for _, piece in picture.pieces do
 			table.insert(names, piece.art)
@@ -483,7 +486,8 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	local burstW = if hasBurst then math.round(L.burst * Assets.Meta.levelBurst.aspect) else 0
 	local gapHat = if hasHat then math.round(L.titleSize * 0.06) else 0
 	local gapNumber = math.round(L.titleSize * 0.1)
-	local gapBurst = if hasBurst then math.round(L.titleSize * 0.3) else 0
+	-- The marks' canvas has clear space at its sides: the gap is measured to the drawing.
+	local gapBurst = if hasBurst then math.round(L.titleSize * 0.3 - burstW * Assets.Meta.levelBurst.side) else 0
 	local groupW = hatW + gapHat + wordL.w + gapNumber + numberL.w
 	local titleY = math.round(L.title.h * LevelUpPlan.PICTURE.titleCentre / LevelUpPlan.PICTURE.titleRow)
 	local x = math.round((L.title.w - groupW) / 2)
@@ -540,7 +544,8 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			Art.apply(mark, "lvl_burst")
 			if i == 2 then
 				-- The same piece, mirrored.
-				local size = Art.size("lvl_burst") or Vector2.new(99, 138)
+				local canvas = Assets.Meta.levelBurst.size
+				local size = Art.size("lvl_burst") or Vector2.new(canvas, canvas)
 				mark.ImageRectOffset = Vector2.new(size.X, 0)
 				mark.ImageRectSize = Vector2.new(-size.X, size.Y)
 			end
@@ -849,8 +854,10 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		-- check is ivory, so it stands on a green disc (an interface mark).
 		local check: Frame? = nil
 		if Art.has(CHECK) then
+			-- Inside the card's corner: at the chosen card's largest pop it must stay clear of the
+			-- line above the cards ("Starts next day") by 6 px on the small phone.
 			local px = math.max(26, math.round(60 * s))
-			local disc = Ui.new("Frame", { Name = "Check", BackgroundColor3 = C.success, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -math.round(px * 0.3), 0, math.round(px * 0.3)), Size = UDim2.fromOffset(px, px), Visible = false, ZIndex = 8, Parent = body }, {
+			local disc = Ui.new("Frame", { Name = "Check", BackgroundColor3 = C.success, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -math.round(px * 0.8), 0, math.round(px * 0.8)), Size = UDim2.fromOffset(px, px), Visible = false, ZIndex = 8, Parent = body }, {
 				Ui.round(),
 				Ui.new("UIStroke", { Color = WHITE, Thickness = math.max(2, math.round(px * 0.08)) }),
 			})
