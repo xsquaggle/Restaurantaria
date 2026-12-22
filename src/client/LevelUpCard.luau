@@ -401,6 +401,19 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 				scrimRest[image] = rest
 			end
 			image.ImageTransparency = mix(rest, 1, warm)
+		elseif image and image:IsA("Frame") then
+			-- The summary's own warm, blurred room hands over to this one and takes it back:
+			-- together they stay one room.
+			local rest = scrimRest[image]
+			if not rest then
+				rest = image.BackgroundTransparency
+				scrimRest[image] = rest
+			end
+			image.BackgroundTransparency = mix(rest, 1, warm)
+			local under = Lighting:FindFirstChild("SummaryBlur")
+			if under and under:IsA("BlurEffect") then
+				under.Size = LIGHT.blur * (1 - warm)
+			end
 		end
 		local band = if stage then stage.band else nil
 		if band and band.Parent and band:IsA("ImageButton") then
@@ -1928,8 +1941,14 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		if camera and math.abs(camera.FieldOfView - fovSet) < 0.01 then
 			camera.FieldOfView = fov0
 		end
+		local under = Lighting:FindFirstChild("SummaryBlur")
+		if under and under:IsA("BlurEffect") then
+			under.Size = LIGHT.blur
+		end
 		for image, rest in scrimRest do
-			if image.Parent then
+			if image.Parent and image:IsA("Frame") then
+				image.BackgroundTransparency = rest
+			elseif image.Parent then
 				(image :: any).ImageTransparency = rest
 				if image:IsA("ImageButton") then
 					image.BackgroundTransparency = 1

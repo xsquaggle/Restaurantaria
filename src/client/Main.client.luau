@@ -1605,23 +1605,38 @@ local function refreshSummary(snap: any)
 		ctx.summaryShow = nil
 	end
 	Ui.clear(summary)
-	local scrim = Ui.new("ImageLabel", {
-		Name = "Scrim",
-		BackgroundTransparency = 1,
-		ScaleType = Enum.ScaleType.Stretch,
-		ImageTransparency = 1,
-		ZIndex = 20,
-		Parent = summary,
-	})
+	-- The room behind is warmed and blurred, never darkened (Lawson, 22 Dec 2026: the level-up's
+	-- look for this screen). A blur only reaches the 3D room, so over a 2D station the warmth
+	-- is stronger. The level-up fades this room into its own and back (LevelUpCard).
+	local Lighting = game:GetService("Lighting")
+	local scrim = Ui.new("Frame", { Name = "Scrim", BackgroundColor3 = Theme.Light.warmRoom, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 20, Parent = summary })
 	ScreenArea.coverSides(scrim)
-	Art.apply(scrim, "ui_scrim")
+	local stale = Lighting:FindFirstChild("SummaryBlur")
+	if stale then
+		stale:Destroy()
+	end
+	local blur = Instance.new("BlurEffect")
+	blur.Name = "SummaryBlur"
+	blur.Size = 0
+	blur.Enabled = summary.Visible
+	blur.Parent = Lighting
+	local shown = summary:GetPropertyChangedSignal("Visible"):Connect(function()
+		blur.Enabled = summary.Visible
+	end)
+	scrim.Destroying:Connect(function()
+		shown:Disconnect()
+		blur:Destroy()
+	end)
+	local warmth = if ctx.station == "Order" then Theme.Light.warmRoomStrength else 0.55
+	local function room(p: number)
+		scrim.BackgroundTransparency = 1 - warmth * p
+		blur.Size = Theme.Light.blur * p
+	end
 	if cue.revealEarnings and not Motion.reduced() then
-		-- On the motion clock with the panel's entry, to the backdrop's resting depth.
-		Motion.run(Motion.keyOf(scrim, "fade"), Motion.T.panelEnter, function(p)
-			scrim.ImageTransparency = 1 - (1 - Motion.T.scrim) * p
-		end)
+		-- On the motion clock with the panel's entry.
+		Motion.run(Motion.keyOf(scrim, "fade"), Motion.T.panelEnter, room)
 	else
-		scrim.ImageTransparency = Motion.T.scrim
+		room(1)
 	end
 	ctx.summarySnap = snap
 	local view = SummaryCard.build(summary, area, ctx.compact, model, function()
