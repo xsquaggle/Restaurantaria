@@ -298,8 +298,10 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 	-- 1. The chef's hat on the panel's top edge, the title in the house lettering and the
 	-- completed day (Lawson, 22 Dec 2026: the level-up's look for this screen).
 	local scratch = Widgets.scratch(card)
-	local titlePx = if tight then 22 elseif compact then 30 else 46
-	local hatPx = if tight or not Art.has("lvl_hat") then 0 elseif compact then 76 else 124
+	-- A phone held sideways has no room over the panel: the hat sits beside the title there.
+	local short = area.Y < 430
+	local titlePx = if tight then 22 elseif short then 24 elseif compact then 30 else 46
+	local hatPx = if tight or short or not Art.has("lvl_hat") then 0 elseif compact then 76 else 124
 	local emblem: ImageLabel? = nil
 	if hatPx > 0 then
 		-- Room for the part of the hat that hangs inside the panel.
@@ -313,9 +315,13 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 	end
 	local subPx = size("subtitle", compact)
 	local letterH = math.ceil(titlePx * 1.3) + math.max(1, math.round(titlePx * Theme.Lettering.word.depth))
-	local headH = letterH + subPx + (if tight then 4 else 8)
+	local headH = letterH + subPx + (if tight or short then 2 else 8)
 	local head = row(content, "Header", headH, 1)
 	head.ZIndex = 2
+	if short and not tight and Art.has("lvl_hat") then
+		local _, image = badge(head, "lvl_hat", headH - 6, 1)
+		emblem = image
+	end
 	local headText = column(head, 2);
 	(headText:FindFirstChildOfClass("UIListLayout") :: UIListLayout).HorizontalAlignment = Enum.HorizontalAlignment.Center
 	-- One piece of lettering per letter, each placed by where the word up to it ends.
@@ -342,7 +348,7 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 
 	-- 2. Earned coins: the shift's whole reward (snap.tips), in the HUD's currency. Above the
 	-- other rows (z 3), so the coin's light passes over them.
-	local earnH = if tight then 52 elseif compact then 58 else 86
+	local earnH = if tight then 52 elseif area.Y < 430 then 54 elseif compact then 58 else 86
 	local earned = row(content, "Earned", earnH, 2)
 	earned.ZIndex = 3
 	local coinHolder, coin = badge(earned, "icon_coin", earnH, 1)
@@ -353,7 +359,7 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 	-- The total in gold: the one thing here that was won. Its face is the label the count
 	-- writes to; the layers under it follow, and all three start at the left so the icon does
 	-- not slide as digits are added.
-	local coinsPx = if tight then 26 else size("coins", compact)
+	local coinsPx = if tight then 26 elseif area.Y < 430 then 28 else size("coins", compact)
 	local total = Widgets.lettering(scratch, coinText(math.max(model.coins, 0)), coinsPx, Theme.Lettering.number, "Coins")
 	total.root.LayoutOrder = 2
 	total.root.Parent = earnText
