@@ -354,32 +354,50 @@ function Make.new(ctx: any, container: Frame)
 	-- Tipped for as long as a pour is held with cheese left; the strands fall only while cheese
 	-- is really falling (the pour is by movement: held still, the bowl stays tipped and the
 	-- strands stop).
+	-- The bowl's picture follows the cheese left (CheeseCoach.bowlLevel; AR-76's pictures, the
+	-- full bowl for any that is not uploaded yet). Loaded with the station, so a swap in the
+	-- hand is never blank.
+	-- (One table for the cheese step's extra pieces: this function is near Luau's limit of 200
+	-- locals.)
 	local pourShown = false
+	local cz: any = { bowlLevel = "full", gaugeState = "plenty", coachShown = nil }
+	cz.tiltedEmptyArt = tiltedArt and Art.has("tool_cheese_bowl_tilted_empty")
+	do
+		local names = {}
+		for _, level in CheeseCoach.BOWL_LEVELS do
+			for _, base in { "tool_cheese_bowl_", "tool_cheese_bowl_tilted_" } do
+				if Art.has(base .. level) then
+					table.insert(names, base .. level)
+				end
+			end
+		end
+		if #names > 0 then
+			Art.preload(names)
+		end
+	end
+	function cz.shakerArt()
+		Art.apply(shaker, CheeseCoach.bowlArt(cz.bowlLevel, pourShown and tiltedArt, Art.has))
+	end
 	local function pouring(on: boolean, falling: boolean?)
 		strands.Visible = on and falling ~= false and strandsArt
 		if on == pourShown then
 			return
 		end
 		pourShown = on
-		if tiltedArt then
-			Art.apply(shaker, if on then "tool_cheese_bowl_tilted" else "tool_cheese_bowl")
-		end
+		cz.shakerArt()
 	end
 	-- The supply on the shaker itself (Lawson 2026-12-22: "It was very hard to tell I was
 	-- running out"): the same remaining-cheese track and fill as the tool column's gauge, small,
 	-- riding just above the shaker in the hand, where the player is looking while pouring. Not
 	-- a child of the shaker, so it stays level while the shaker shakes. Supplied art (Astra
 	-- r21); the bowl's own picture emptying is asked for as AR-76.
-	local handGauge: Frame
-	local handClip: Frame
-	local handFill: ImageLabel
-	local handScale: UIScale
-	local handW = math.floor(math.max(44, F * SHAKER_SIZE * 0.8))
+	cz.handW = math.floor(math.max(44, F * SHAKER_SIZE * 0.8))
 	do
+		local handW = cz.handW
 		local meta = Assets.Meta.cheeseGauge
 		local k = handW / meta.width
 		local h = handW * meta.height / meta.width
-		handGauge = Ui.new("Frame", {
+		local handGauge = Ui.new("Frame", {
 			Name = "ShakerSupply",
 			BackgroundTransparency = 1,
 			AnchorPoint = Vector2.new(0.5, 1),
@@ -388,10 +406,11 @@ function Make.new(ctx: any, container: Frame)
 			Visible = false,
 			Parent = hand,
 		})
-		handScale = Motion.scale(handGauge)
+		cz.handGauge = handGauge
+		cz.handScale = Motion.scale(handGauge)
 		local track = Ui.new("ImageLabel", { Name = "Track", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 22, Parent = handGauge })
 		Art.apply(track, "ui_cheese_remaining_track")
-		handClip = Ui.new("Frame", {
+		local handClip = Ui.new("Frame", {
 			Name = "Clip",
 			BackgroundTransparency = 1,
 			ClipsDescendants = true,
@@ -400,7 +419,7 @@ function Make.new(ctx: any, container: Frame)
 			ZIndex = 23,
 			Parent = track,
 		})
-		handFill = Ui.new("ImageLabel", {
+		local handFill = Ui.new("ImageLabel", {
 			Name = "Fill",
 			BackgroundTransparency = 1,
 			Position = UDim2.fromOffset(-meta.clipX * k, -meta.clipY * k),
@@ -409,18 +428,16 @@ function Make.new(ctx: any, container: Frame)
 			Parent = handClip,
 		})
 		Art.apply(handFill, "ui_cheese_remaining_fill")
+		cz.handClip, cz.handFill = handClip, handFill
 	end
 	-- The coach line (CheeseCoach): a short, large line on the board's top edge, on the
 	-- supplied hint chip, shown only while no cheese is falling (before the first pour, or a
 	-- held pour that stopped moving). Live text.
-	local coach: ImageLabel
-	local coachLabel: TextLabel
-	local coachScale: UIScale
 	do
 		local meta = Assets.Meta.hintChip
 		local textSize = CheeseCoach.textSize(compact)
 		local h = textSize + 14
-		coach = Ui.new("ImageLabel", {
+		local coach = Ui.new("ImageLabel", {
 			Name = "CheeseCoach",
 			BackgroundTransparency = 1,
 			ScaleType = Enum.ScaleType.Slice,
@@ -437,7 +454,7 @@ function Make.new(ctx: any, container: Frame)
 			Ui.new("UIPadding", { PaddingLeft = UDim.new(0, if compact then 14 else 22), PaddingRight = UDim.new(0, if compact then 14 else 22) }),
 		})
 		Art.apply(coach, "ui_hint_chip")
-		coachLabel = Ui.text({
+		cz.coachLabel = Ui.text({
 			Name = "Line",
 			Text = "",
 			FontFace = Theme.Font.display,
@@ -449,23 +466,23 @@ function Make.new(ctx: any, container: Frame)
 			ZIndex = 19,
 			Parent = coach,
 		})
-		coachScale = Motion.scale(coach)
+		cz.coach = coach
+		cz.coachScale = Motion.scale(coach)
 	end
-	local coachShown: string? = nil
-	local function showCoach(line: string?)
-		if line == coachShown then
+	function cz.showCoach(line: string?)
+		if line == cz.coachShown then
 			return
 		end
-		coachShown = line
-		coach.Visible = line ~= nil
+		cz.coachShown = line
+		cz.coach.Visible = line ~= nil
 		if line then
-			coachLabel.Text = line
+			cz.coachLabel.Text = line
 			if not Motion.reduced() then
-				Motion.pop(coachScale, 0.9, 1.08, 0.22)
+				Motion.pop(cz.coachScale, 0.9, 1.08, 0.22)
 			end
 		else
-			Motion.stop(coachScale)
-			coachScale.Scale = 1
+			Motion.stop(cz.coachScale)
+			cz.coachScale.Scale = 1
 		end
 	end
 	-- The player's sauce and cheese, between the dough and the hand.
@@ -627,8 +644,7 @@ function Make.new(ctx: any, container: Frame)
 		Art.apply(gaugeFill, "ui_cheese_remaining_fill")
 	end
 	local gaugeShown = -1
-	local gaugeState = "plenty"
-	local gaugeScale = Motion.scale(gauge)
+	cz.gaugeScale = Motion.scale(gauge)
 	local function showGauge(on: boolean, remaining: number)
 		gauge.Visible = on
 		if not on or remaining == gaugeShown then
@@ -641,20 +657,31 @@ function Make.new(ctx: any, container: Frame)
 		gaugeClip.Size = UDim2.fromOffset(meta.clipW * k * supply.share, meta.clipH * k)
 		gaugeFill.Visible = remaining > 0
 		-- The shaker's own small gauge shows the same supply.
-		local hk = handW / meta.width
-		handClip.Size = UDim2.fromOffset(meta.clipW * hk * supply.share, meta.clipH * hk)
-		handFill.Visible = remaining > 0
+		local hk = cz.handW / meta.width
+		cz.handClip.Size = UDim2.fromOffset(meta.clipW * hk * supply.share, meta.clipH * hk)
+		cz.handFill.Visible = remaining > 0
 		-- No number (Lawson 2026-12-01: "48 left. 48 what, shreds of cheese?"): a plain label
 		-- over the bar, which alone shows how much is left. From a quarter left the word says
 		-- so (Lawson 2026-12-22), and both gauges pop once as it changes. Wording is a proposal.
 		gaugeLabel.Text = supply.word
-		if supply.state ~= gaugeState then
-			local worse = supply.state ~= "plenty" and gaugeState ~= "empty"
-			gaugeState = supply.state
+		if supply.state ~= cz.gaugeState then
+			local worse = supply.state ~= "plenty" and cz.gaugeState ~= "empty"
+			cz.gaugeState = supply.state
 			if worse and not Motion.reduced() then
-				Motion.pop(gaugeScale, 1, 1.18, 0.26)
-				Motion.pop(handScale, 1, 1.25, 0.26)
+				Motion.pop(cz.gaugeScale, 1, 1.18, 0.26)
+				Motion.pop(cz.handScale, 1, 1.25, 0.26)
 			end
+		end
+	end
+
+	-- The bowl itself, in the hand and at rest in its cell, for this pizza's cheese left (the
+	-- full bowl again on a pizza with no cheese yet).
+	function cz.showBowl(remaining: number)
+		local level = CheeseCoach.bowlLevel(remaining, Assets.Meta.cheeseGauge.capacity)
+		if level ~= cz.bowlLevel then
+			cz.bowlLevel = level
+			cz.shakerArt()
+			Art.apply(bowl, CheeseCoach.bowlArt(level, false, Art.has))
 		end
 	end
 
@@ -1396,6 +1423,7 @@ function Make.new(ctx: any, container: Frame)
 		if m.step == "dough" then
 			food.frame.Visible = false
 			showGauge(false, 0)
+			cz.showBowl(PrepFood.MAX_PINCHES)
 			return
 		end
 		food.frame.Visible = true
@@ -1414,6 +1442,7 @@ function Make.new(ctx: any, container: Frame)
 		end
 		food:cheese(pinches)
 		showGauge(m.step == "cheese", math.clamp(PrepFood.MAX_PINCHES - #pinches, 0, PrepFood.MAX_PINCHES))
+		cz.showBowl(math.clamp(PrepFood.MAX_PINCHES - #pinches, 0, PrepFood.MAX_PINCHES))
 	end
 
 	------------------------------------------------------------------------------------------
@@ -1583,19 +1612,19 @@ function Make.new(ctx: any, container: Frame)
 	local shakerOn = false
 	local function showShaker(position: Vector3?)
 		shaker.Visible = position ~= nil
-		handGauge.Visible = position ~= nil
+		cz.handGauge.Visible = position ~= nil
 		if position then
 			local o = dough.AbsolutePosition
 			shaker.Position = UDim2.fromOffset(position.X - o.X, position.Y - o.Y - 4)
-			handGauge.Position = UDim2.fromOffset(position.X - o.X, position.Y - o.Y - 4 - F * SHAKER_SIZE * 0.92)
+			cz.handGauge.Position = UDim2.fromOffset(position.X - o.X, position.Y - o.Y - 4 - F * SHAKER_SIZE * 0.92)
 		end
 	end
 	local function putShakerBack()
 		pouring(false)
 		shakerOn = false
 		shaker.Visible = false
-		handGauge.Visible = false
-		showCoach(nil)
+		cz.handGauge.Visible = false
+		cz.showCoach(nil)
 		shaker.Rotation = 0
 		Motion.stop(shakerScale)
 		shakerScale.Scale = 1
@@ -2457,7 +2486,8 @@ function Make.new(ctx: any, container: Frame)
 				local room = cheeseRoom(st)
 				local held = not st.pour.stopped
 				local falling = CheeseCoach.flowing(held, st.pour.stillFor(os.clock()), room)
-				pouring(held and room > 0, falling)
+				-- With its picture, an emptied bowl stays tipped while held (nothing comes out).
+				pouring(held and (room > 0 or cz.tiltedEmptyArt), falling)
 				shaker.Rotation = if not falling or Motion.reduced() then 0 else SHAKE_DEGREES * math.sin(os.clock() * SHAKE_RATE)
 			end
 		end
@@ -2476,7 +2506,7 @@ function Make.new(ctx: any, container: Frame)
 				room = PrepFood.MAX_PINCHES - count,
 			})
 		end
-		showCoach(line)
+		cz.showCoach(line)
 	end
 
 	function station.setActive(active: boolean)

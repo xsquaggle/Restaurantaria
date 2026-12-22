@@ -74,6 +74,41 @@ function CheeseCoach.supply(remaining: number, capacity: number): Supply
 	return { state = "plenty", word = CheeseCoach.LEFT, share = share }
 end
 
+-- The bowl's picture for the cheese left (Lawson 2026-12-22: "The bowl itself could visibly get
+-- emptier as cheese is dispensed"; AR-76): the full bowl above seven eighths, then three
+-- quarters, half, "low" from Config.Cheese.lowAt (the moment the word turns to "Running low"),
+-- and empty at none. Coarse on purpose: four pictures, read at about 56 px.
+export type BowlLevel = "full" | "75" | "50" | "low" | "empty"
+
+function CheeseCoach.bowlLevel(remaining: number, capacity: number): BowlLevel
+	if remaining <= 0 then
+		return "empty"
+	elseif remaining <= Config.Cheese.lowAt then
+		return "low"
+	elseif remaining <= capacity * 5 / 8 then
+		return "50"
+	elseif remaining <= capacity * 7 / 8 then
+		return "75"
+	end
+	return "full"
+end
+
+-- The art name for a level, upright or tilted. `has` says whether a picture exists (Art.has):
+-- a level whose picture has not been made shows the full bowl, and a tilted one that is missing
+-- shows the tilted full bowl, never a blank.
+function CheeseCoach.bowlArt(level: BowlLevel, tilted: boolean, has: (string) -> boolean): string
+	local base = if tilted then "tool_cheese_bowl_tilted" else "tool_cheese_bowl"
+	if level ~= "full" then
+		local name = base .. "_" .. level
+		if has(name) then
+			return name
+		end
+	end
+	return base
+end
+
+CheeseCoach.BOWL_LEVELS = { "75", "50", "low", "empty" }
+
 -- Whether cheese counts as falling this instant (the shaker's strands and shake): a pinch
 -- landed within `linger` s. Held still, they stop.
 CheeseCoach.FLOW_LINGER = 0.2

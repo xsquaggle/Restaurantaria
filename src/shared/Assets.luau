@@ -312,6 +312,18 @@ local Assets = {
 	-- column on a square canvas (512 px, column 0.98 high), as the code shows it in a square box.
 	tool_cheese_bowl_tilted = "rbxassetid://102991276834727",
 	fx_cheese_falling_strands = "rbxassetid://90236132213659",
+	-- The cheese bowl emptying (AR-76, asked 2026-12-22; prompts in the shared folder,
+	-- restaurantaria/asset-prompts/CHEESE-POUR-PROMPTS.md). NOT MADE YET: an empty id shows the
+	-- full bowl at every level (CheeseCoach.bowlArt falls back). Each must be framed exactly as
+	-- its full bowl above (512 px, bowl 0.93 of the frame), so the swap does not jump.
+	tool_cheese_bowl_75 = "",
+	tool_cheese_bowl_50 = "",
+	tool_cheese_bowl_low = "",
+	tool_cheese_bowl_empty = "",
+	tool_cheese_bowl_tilted_75 = "",
+	tool_cheese_bowl_tilted_50 = "",
+	tool_cheese_bowl_tilted_low = "",
+	tool_cheese_bowl_tilted_empty = "",
 	-- Tab animations (TabFx, 2026-12-03). NOT UPLOADED YET: an empty id shows the declared
 	-- stand-in. Smoke: eight frames cut from the delivered fx_smoke_puff_sheet (batch-03-31-45),
 	-- 256 px each, the puff's foot at the bottom centre (repo art/ui/nav-fx). The pencil has not

@@ -77,6 +77,64 @@ check("share is clamped", CheeseCoach.supply(-3, CAP).share * 10 + CheeseCoach.s
 -- A well-covered pizza (the target, 24 pinches) is never "low": the warning is for overuse.
 check("the target amount leaves the shaker above low", CheeseCoach.supply(CAP - PrepFood.TARGET_PINCHES, CAP).state, "plenty")
 
+-- The bowl's picture for the cheese left (AR-76): five levels, the low one exactly when the
+-- word turns to "Running low"; a picture that is not uploaded falls back to the full bowl.
+do
+	local Assets = require(Shared.Assets)
+	local function level(left: number): string
+		return CheeseCoach.bowlLevel(left, CAP)
+	end
+	check("bowl: full at 48", level(48), "full")
+	check("bowl: full down to 43", level(43), "full")
+	check("bowl: three quarters from 42", level(42), "75")
+	check("bowl: three quarters down to 31", level(31), "75")
+	check("bowl: half from 30", level(30), "50")
+	check("bowl: half at the target amount used", level(CAP - PrepFood.TARGET_PINCHES), "50")
+	check("bowl: half down to one above low", level(Config.Cheese.lowAt + 1), "50")
+	check("bowl: low exactly at Running low", level(Config.Cheese.lowAt), "low")
+	check("bowl: low at one left", level(1), "low")
+	check("bowl: empty at none", level(0), "empty")
+	-- The level never rises as cheese is used.
+	local order = { full = 5, ["75"] = 4, ["50"] = 3, low = 2, empty = 1 }
+	local falling = true
+	for left = CAP - 1, 0, -1 do
+		if order[level(left)] > order[level(left + 1)] then
+			falling = false
+		end
+	end
+	check("bowl: the level only goes down as cheese is used", falling, true)
+	for left = 0, CAP do
+		local s = CheeseCoach.supply(left, CAP)
+		check("bowl low and the word low agree at " .. left, (level(left) == "low") == (s.state == "low"), true)
+	end
+
+	local all = function(_name: string): boolean
+		return true
+	end
+	local none = function(_name: string): boolean
+		return false
+	end
+	check("art: full upright is the existing bowl", CheeseCoach.bowlArt("full", false, all), "tool_cheese_bowl")
+	check("art: full tilted is the existing tilted bowl", CheeseCoach.bowlArt("full", true, all), "tool_cheese_bowl_tilted")
+	check("art: half upright", CheeseCoach.bowlArt("50", false, all), "tool_cheese_bowl_50")
+	check("art: low tilted", CheeseCoach.bowlArt("low", true, all), "tool_cheese_bowl_tilted_low")
+	check("art: empty tilted", CheeseCoach.bowlArt("empty", true, all), "tool_cheese_bowl_tilted_empty")
+	check("art: a missing picture shows the full bowl", CheeseCoach.bowlArt("low", false, none), "tool_cheese_bowl")
+	check("art: a missing tilted picture shows the tilted full bowl", CheeseCoach.bowlArt("empty", true, none), "tool_cheese_bowl_tilted")
+	-- Every slot is declared in Assets, and none is uploaded yet (an empty id = the full bowl).
+	for _, lv in CheeseCoach.BOWL_LEVELS do
+		for _, tilted in { false, true } do
+			local name = CheeseCoach.bowlArt(lv :: any, tilted, all)
+			check("slot declared: " .. name, type((Assets :: any)[name]), "string")
+			local shownAs = CheeseCoach.bowlArt(lv :: any, tilted, function(n: string): boolean
+				return Assets.get(n) ~= nil
+			end)
+			-- Until the picture is uploaded the full bowl stands in; once it is, its own name.
+			check("slot resolves: " .. name, shownAs == name or shownAs == (if tilted then "tool_cheese_bowl_tilted" else "tool_cheese_bowl"), true)
+		end
+	end
+end
+
 local summary = string.format("cheese coach checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(summary .. "\n" .. table.concat(failures, "\n"))
