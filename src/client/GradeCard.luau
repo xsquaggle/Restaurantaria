@@ -147,9 +147,10 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	-- Light behind the badge for a great grade: Astra's beams, turning.
 	local beams: { ImageLabel } = {}
 	local fan = Ui.new("Frame", { Name = "Rays", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(D * 3.2, D * 3.2), ZIndex = 1, Parent = world })
-	if party >= 3 and Art.has(RAY) and not reduced then
-		for i = 1, 12 do
-			local arm = Ui.new("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), Rotation = (i - 1) * 30, Parent = fan })
+	if Art.has(RAY) and not reduced then
+		local count = STAGE.beams[party + 1]
+		for i = 1, count do
+			local arm = Ui.new("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), Rotation = (i - 1) * 360 / count, Parent = fan })
 			local image = Ui.new("ImageLabel", { Name = "Beam", BackgroundTransparency = 1, ImageColor3 = LIGHT.ray, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(if i % 2 == 1 then 0.2 else 0.15, if i % 2 == 1 then 0.5 else 0.4), Parent = arm })
 			Art.apply(image, RAY)
 			table.insert(beams, image)
@@ -283,8 +284,8 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	local puff: ImageLabel? = nil
 	if Art.has(PUFF) and party >= 1 and not reduced then
 		local m = Assets.Meta.fxPuff
-		local w = D * 1.1
-		local image = Ui.new("ImageLabel", { Name = "Puff", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(0, D * 0.2 - (m.ground - 0.5) * w * 4 / 3), Size = UDim2.fromOffset(w, w * 4 / 3), ZIndex = 2, Parent = world })
+		local w = D * 1.8
+		local image = Ui.new("ImageLabel", { Name = "Puff", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(0, D * 0.3 - (m.ground - 0.5) * w * 4 / 3), Size = UDim2.fromOffset(w, w * 4 / 3), ZIndex = 2, Parent = world })
 		image.ImageRectSize = Vector2.new(m.width / m.cols, m.height / m.rows)
 		Art.apply(image, PUFF)
 		puff = image
@@ -298,8 +299,19 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			sparks[i] = image
 		end
 	end
+	local bits: { { image: ImageLabel, vx: number, vy: number, size: number, spin: number } } = {}
+	if Art.has(SPARKLE) and not reduced then
+		local rnd = Random.new(11)
+		for i = 1, STAGE.bits[party + 1] do
+			local image = Ui.new("ImageLabel", { Name = "Bit", BackgroundTransparency = 1, ImageTransparency = 1, ImageColor3 = if i % 4 == 0 then LIGHT.spark else LIGHT.gold, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 2, Parent = front })
+			Art.apply(image, SPARKLE)
+			table.insert(bits, { image = image, vx = (rnd:NextNumber() - 0.5) * 1700 * k, vy = (-300 - rnd:NextNumber() * 800) * k, size = 0.4 + rnd:NextNumber() * 0.7, spin = (rnd:NextNumber() - 0.5) * 900 })
+		end
+	end
+	local flash = Ui.new("Frame", { Name = "Flash", BackgroundColor3 = LIGHT.flash, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 4, Parent = holder })
+	ScreenArea.coverSides(flash)
 	local coins: { ImageLabel } = {}
-	local coinPx = math.max(math.round(56 * k), 26)
+	local coinPx = math.max(math.round(72 * k), 28)
 	for i = 1, flying do
 		local image = Ui.new("ImageLabel", { Name = "Coin", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(coinPx, coinPx), ZIndex = 3, Parent = front })
 		Art.apply(image, "icon_coin")
@@ -388,7 +400,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 		badge.ImageTransparency = 1 - seg(tt, T.fly, 0.06) * ow
 		badge.Rotation = if reduced then 0 else (1 - travel) * -24
 		for i, beam in beams do
-			beam.ImageTransparency = 1 - (if i % 2 == 1 then 0.5 else 0.34) * easeOut(seg(hq, 0, 0.3)) * ow
+			beam.ImageTransparency = 1 - (if i % 2 == 1 then 0.5 else 0.34) * STAGE.beamLight[party + 1] * easeOut(seg(hq, 0, 0.3)) * ow
 		end
 		fan.Rotation = 6 * t
 		-- The ring fills and counts; the number lands on it.
@@ -425,7 +437,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			if hq >= 0 and hq <= 0.6 then
 				local ang = i / #sparks * 6.283 + (i % 2) * 0.3
 				local d = (0.5 + (i * 53 % 40) / 100) * D * easeOut(hq / 0.55)
-				local px = D * 0.12 * sparkK * (0.6 + (i % 4) * 0.2) * (1 - hq / 0.6)
+				local px = D * 0.17 * sparkK * (0.6 + (i % 4) * 0.22) * (1 - hq / 0.6)
 				image.ImageTransparency = 0
 				image.Position = UDim2.fromOffset(centre.X + math.cos(ang) * d * 1.2, centre.Y + math.sin(ang) * d * 0.85)
 				image.Size = UDim2.fromOffset(px, px)
@@ -434,6 +446,18 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 				image.ImageTransparency = 1
 			end
 		end
+		for _, bit in bits do
+			if hq < 0 or hq > 0.9 then
+				bit.image.ImageTransparency = 1
+			else
+				bit.image.ImageTransparency = 0
+				bit.image.Position = UDim2.fromOffset(centre.X + bit.vx * hq * (1 - 0.4 * hq), centre.Y + bit.vy * hq + 1500 * k * hq * hq)
+				local px = D * 0.11 * sparkK * bit.size * (1 - seg(hq, 0.5, 0.4))
+				bit.image.Size = UDim2.fromOffset(px, px)
+				bit.image.Rotation = bit.spin * hq
+			end
+		end
+		flash.BackgroundTransparency = 1 - (if hq >= 0 and not reduced then STAGE.flash[party + 1] * (1 - easeOut(seg(hq, 0, 0.3))) * ow else 0)
 		-- The word stamps down.
 		local sq = tt - T.stamp
 		if tt < T.stampHit and (sq < 0 or reduced) then
