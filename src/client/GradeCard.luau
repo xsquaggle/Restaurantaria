@@ -121,7 +121,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	local flying = GradePlan.flying(model.coins or 0)
 	local T = GradePlan.timeline(#rows, model.coins or 0, if reduced then 0 else party)
 
-	local holder = Ui.new("TextButton", { Name = "GradeCard", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 45, Parent = parent })
+	local holder = Ui.new("Frame", { Name = "GradeCard", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 45, Parent = parent })
 	local scratch = Widgets.scratch(holder)
 	local unit: number = scratch:GetAttribute("Unit") or 1
 	local D = GradePlan.badgeSize(area.Y)
@@ -276,6 +276,9 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 
 	-- The whole card sits between the top bar and the floor it was given.
 	local floor = if stage and stage.floor then stage.floor else area.Y
+	-- A tap in the room skips; the tickets and the tabs beside and under it stay in reach (a
+	-- press there is the player moving on, and Main closes the card).
+	local tap = Ui.new("TextButton", { Name = "Tap", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromOffset(if stage and stage.centre then math.min(area.X, stage.centre.X * 2) else area.X, floor), ZIndex = 1, Parent = holder })
 	centre = Vector2.new(centre.X, math.max(D * 0.5 + area.Y * 0.07, math.min(centre.Y, floor - bottom - 6)))
 	world.Position = UDim2.fromOffset(centre.X, centre.Y)
 
@@ -284,8 +287,8 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	local puff: ImageLabel? = nil
 	if Art.has(PUFF) and party >= 1 and not reduced then
 		local m = Assets.Meta.fxPuff
-		local w = D * 1.8
-		local image = Ui.new("ImageLabel", { Name = "Puff", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(0, D * 0.3 - (m.ground - 0.5) * w * 4 / 3), Size = UDim2.fromOffset(w, w * 4 / 3), ZIndex = 2, Parent = world })
+		local w = D * 2
+		local image = Ui.new("ImageLabel", { Name = "Puff", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(0, D * 0.42 - (m.ground - 0.5) * w * 4 / 3), Size = UDim2.fromOffset(w, w * 4 / 3), ZIndex = 2, Parent = world })
 		image.ImageRectSize = Vector2.new(m.width / m.cols, m.height / m.rows)
 		Art.apply(image, PUFF)
 		puff = image
@@ -361,7 +364,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	end
 
 	local t0 = Motion.now()
-	local now = 0
+	local now = -0.001 -- so the beats at the very start are played too
 	local gone = false
 	local landed = 0
 	local leaveAt = T.leave
@@ -400,7 +403,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 		badge.ImageTransparency = 1 - seg(tt, T.fly, 0.06) * ow
 		badge.Rotation = if reduced then 0 else (1 - travel) * -24
 		for i, beam in beams do
-			beam.ImageTransparency = 1 - (if i % 2 == 1 then 0.5 else 0.34) * STAGE.beamLight[party + 1] * easeOut(seg(hq, 0, 0.3)) * ow
+			beam.ImageTransparency = 1 - (if i % 2 == 1 then 0.8 else 0.55) * STAGE.beamLight[party + 1] * easeOut(seg(hq, 0, 0.3)) * ow
 		end
 		fan.Rotation = 6 * t
 		-- The ring fills and counts; the number lands on it.
@@ -425,7 +428,8 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 		end
 		if puff then
 			local m = Assets.Meta.fxPuff
-			local frame = math.floor(hq / m.frame)
+			-- From the sheet's second picture: the first is hidden behind the badge.
+			local frame = math.floor(hq / m.frame) + 1
 			if hq >= 0 and frame < m.frames then
 				puff.ImageRectOffset = Vector2.new((frame % m.cols) * m.width / m.cols, (frame // m.cols) * m.height / m.rows)
 				puff.ImageTransparency = 0
@@ -437,7 +441,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			if hq >= 0 and hq <= 0.6 then
 				local ang = i / #sparks * 6.283 + (i % 2) * 0.3
 				local d = (0.5 + (i * 53 % 40) / 100) * D * easeOut(hq / 0.55)
-				local px = D * 0.17 * sparkK * (0.6 + (i % 4) * 0.22) * (1 - hq / 0.6)
+				local px = D * 0.2 * sparkK * (0.6 + (i % 4) * 0.22) * (1 - hq / 0.6)
 				image.ImageTransparency = 0
 				image.Position = UDim2.fromOffset(centre.X + math.cos(ang) * d * 1.2, centre.Y + math.sin(ang) * d * 0.85)
 				image.Size = UDim2.fromOffset(px, px)
@@ -452,7 +456,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			else
 				bit.image.ImageTransparency = 0
 				bit.image.Position = UDim2.fromOffset(centre.X + bit.vx * hq * (1 - 0.4 * hq), centre.Y + bit.vy * hq + 1500 * k * hq * hq)
-				local px = D * 0.11 * sparkK * bit.size * (1 - seg(hq, 0.5, 0.4))
+				local px = D * 0.13 * sparkK * bit.size * (1 - seg(hq, 0.5, 0.4))
 				bit.image.Size = UDim2.fromOffset(px, px)
 				bit.image.Rotation = bit.spin * hq
 			end
@@ -598,7 +602,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			end
 		end,
 	}
-	holder.Activated:Connect(function()
+	tap.Activated:Connect(function()
 		view:skip()
 	end)
 	holder.Destroying:Connect(function()

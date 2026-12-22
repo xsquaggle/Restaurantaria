@@ -143,8 +143,8 @@ GradePlan.STAGE = {
 	bits = { 0, 6, 12, 18 }, -- sparkles thrown up from it, by party
 	flash = { 0, 0.1, 0.2, 0.32 }, -- the room's flash at the landing, by party
 	beams = { 0, 0, 8, 12 }, -- beams of light behind the badge, by party
-	beamLight = { 0, 0, 0.6, 1 },
-	warm = { 0.35, 0.5, 0.75, 1 }, -- how warm the room turns, by party (of Theme.Light.warmRoomStrength)
+	beamLight = { 0, 0, 0.75, 1 },
+	warm = { 0.35, 0.5, 0.85, 1.15 }, -- how warm the room turns, by party (of Theme.Light.warmRoomStrength)
 	blur = { 4, 6, 9, 12 }, -- px of blur on the 3D room, by party
 }
 
