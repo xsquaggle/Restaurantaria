@@ -2452,7 +2452,8 @@ RunService.RenderStepped:Connect(function()
 	-- reason (why its action is unavailable and what to do next).
 	local status = if current and current.status and not snap.finished then current.status(snap, now) else nil
 	local line = if hint and hint.text ~= "" then hint else status
-	if ctx.railEmpty then
+	-- Not under the grade card either: its chips and advice lie over the strip while it plays.
+	if ctx.railEmpty or (ctx.gradeCard and ctx.gradeCard.holder) then
 		line = nil
 	end
 	ui.hintStrip:set(line and line.text, line and line.legend)
