@@ -62,7 +62,8 @@ export type View = {
 	coin: ImageLabel,
 	starHolder: Frame,
 	star: ImageLabel,
-	title: TextLabel,
+	-- The title, one piece of house lettering per letter (they land one after another).
+	letters: { Frame },
 	left: Frame,
 	xpRow: Frame,
 	coins: TextLabel,
@@ -111,7 +112,6 @@ local SIZE = {
 local TONE = { saved = C.basil, pending = C.mutedInk, warn = C.tomato }
 
 -- Highlight colours the light sweeps carry through text.
-local TITLE_GLINT = Color3.fromRGB(240, 164, 72)
 local COIN_GLINT = Color3.fromRGB(255, 205, 96)
 local XP_GLINT = Color3.fromRGB(38, 196, 168)
 -- The coin's colour edge-on while it spins.
@@ -225,6 +225,12 @@ local TAP_TIME = 0.5
 -- tap (not a scroll) on the reward rows while they scroll, which the full-screen layer behind
 -- may not receive; onShop, when the game has a shop, for Shop (no Shop button without it, so
 -- nothing on the card leads nowhere).
+local function coinText(n: number): string
+	return string.format("%d coin%s", n, if n == 1 then "" else "s")
+end
+
+local TITLE = "SHIFT COMPLETE!"
+
 function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, model: any, onAction: () -> (), onTap: (() -> ())?, onShop: (() -> ())?): View
 	local tight = area.Y < SummaryCard.TIGHT_HEIGHT
 	local cardW = math.min(if compact then 420 else 560, area.X - 24)
@@ -289,18 +295,44 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 		}),
 	})
 
-	-- 1. Emblem, title and the completed day.
-	local headH = if tight then 40 elseif compact then 44 else 72
-	local head = row(content, "Header", headH, 1)
-	head.ZIndex = 2
+	-- 1. The chef's hat on the panel's top edge, the title in the house lettering and the
+	-- completed day (Lawson, 22 Dec 2026: the level-up's look for this screen).
+	local scratch = Widgets.scratch(card)
+	local titlePx = if tight then 22 elseif compact then 30 else 46
+	local hatPx = if tight or not Art.has("lvl_hat") then 0 elseif compact then 76 else 124
 	local emblem: ImageLabel? = nil
-	if not tight then
-		local _, image = badge(head, "icon_shift_complete", headH, 1)
+	if hatPx > 0 then
+		-- Room for the part of the hat that hangs inside the panel.
+		Ui.new("Frame", { Name = "HatRoom", BackgroundTransparency = 1, Size = UDim2.fromOffset(1, math.round(hatPx * 0.36)), LayoutOrder = 0, Parent = content })
+		local hatHolder, image = badge(card, "lvl_hat", hatPx, 0)
+		hatHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+		hatHolder.Position = UDim2.new(0.5, 0, 0, math.round(hatPx * 0.08))
+		hatHolder.ZIndex = 26
+		image.ZIndex = 26
 		emblem = image
 	end
-	local headText = column(head, 2)
-	local title = line(headText, "Title", Theme.Font.display, size("title", compact), C.ink, 1)
-	title.Text = "Shift complete!"
+	local subPx = size("subtitle", compact)
+	local letterH = math.ceil(titlePx * 1.3) + math.max(1, math.round(titlePx * Theme.Lettering.word.depth))
+	local headH = letterH + subPx + (if tight then 4 else 8)
+	local head = row(content, "Header", headH, 1)
+	head.ZIndex = 2
+	local headText = column(head, 2);
+	(headText:FindFirstChildOfClass("UIListLayout") :: UIListLayout).HorizontalAlignment = Enum.HorizontalAlignment.Center
+	-- One piece of lettering per letter, each placed by where the word up to it ends.
+	local letters: { Frame } = {}
+	local titleW = Widgets.textWidth(scratch, TITLE, Theme.Font.display, titlePx)
+	local titleRow = Ui.new("Frame", { Name = "Title", BackgroundTransparency = 1, Size = UDim2.fromOffset(titleW + math.round(titlePx * 0.3), letterH), LayoutOrder = 1, Parent = headText })
+	for i = 1, #TITLE do
+		local ch = string.sub(TITLE, i, i)
+		if ch ~= " " then
+			local ends = Widgets.textWidth(scratch, string.sub(TITLE, 1, i), Theme.Font.display, titlePx)
+			local wide = Widgets.textWidth(scratch, ch, Theme.Font.display, titlePx)
+			local letter = Widgets.lettering(scratch, ch, titlePx, Theme.Lettering.word, "Letter" .. i)
+			letter.root.Position = UDim2.fromOffset(titlePx * 0.15 + ends - wide / 2, letterH / 2)
+			letter.root.Parent = titleRow
+			table.insert(letters, letter.root)
+		end
+	end
 	local served = string.format("%d customer%s served", model.served, if model.served == 1 then "" else "s")
 	line(headText, "Day", Theme.Font.bodyBold, size("subtitle", compact), C.mutedInk, 2).Text = if model.day and model.cardName
 		then string.format("Day %d · %s · %d served", model.day, model.cardName, model.served)
@@ -310,7 +342,7 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 
 	-- 2. Earned coins: the shift's whole reward (snap.tips), in the HUD's currency. Above the
 	-- other rows (z 3), so the coin's light passes over them.
-	local earnH = if compact then 44 else 64
+	local earnH = if tight then 52 elseif compact then 58 else 86
 	local earned = row(content, "Earned", earnH, 2)
 	earned.ZIndex = 3
 	local coinHolder, coin = badge(earned, "icon_coin", earnH, 1)
@@ -318,7 +350,27 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 	local coinGlow = Shine.glowShape(coinHolder, math.round(earnH * 2.1), WHITE, coin.ZIndex - 1, "fx_oven_glow")
 	local earnText = column(earned, 2)
 	line(earnText, "Label", Theme.Font.bodyBold, size("earnedLabel", compact), C.mutedInk, 1).Text = "Earned this shift"
-	local coins = line(earnText, "Coins", Theme.Font.display, size("coins", compact), C.tomato, 2)
+	-- The total in gold: the one thing here that was won. Its face is the label the count
+	-- writes to; the layers under it follow, and all three start at the left so the icon does
+	-- not slide as digits are added.
+	local coinsPx = if tight then 26 else size("coins", compact)
+	local total = Widgets.lettering(scratch, coinText(math.max(model.coins, 0)), coinsPx, Theme.Lettering.number, "Coins")
+	total.root.LayoutOrder = 2
+	total.root.Parent = earnText
+	local coins = total.root:FindFirstChild("Face") :: TextLabel
+	for _, layer in total.root:GetChildren() do
+		if layer:IsA("TextLabel") then
+			layer.TextXAlignment = Enum.TextXAlignment.Left
+			layer.Position = UDim2.fromOffset((total.w - total.glyph) / 2, layer.Position.Y.Offset)
+		end
+	end
+	coins:GetPropertyChangedSignal("Text"):Connect(function()
+		for _, layer in total.root:GetChildren() do
+			if layer:IsA("TextLabel") and layer ~= coins then
+				layer.Text = coins.Text
+			end
+		end
+	end)
 	local earnGroup = lift(earned)
 
 	-- The one-time tutorial bonus: its own line, never added to the earned coins.
@@ -609,7 +661,7 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 		coin = coin,
 		starHolder = starHolder,
 		star = star,
-		title = title,
+		letters = letters,
 		left = left,
 		xpRow = xpRow,
 		coins = coins,
@@ -643,10 +695,6 @@ end
 ------------------------------------------------------------------------------------------
 -- Values. writeValues puts the model's final values in the card; writeStatus the save line
 -- and the action, which always show the current save state at once (never after a motion).
-
-local function coinText(n: number): string
-	return string.format("%d coin%s", n, if n == 1 then "" else "s")
-end
 
 local function bonusText(n: number): string
 	return string.format("Tutorial bonus: +%d coin%s", n, if n == 1 then "" else "s")
@@ -1174,6 +1222,23 @@ local function atRest(show: Show)
 			coinGlint(show)
 		end
 	end)
+	-- Never quite still (Lawson, 22 Dec 2026: it "just sits there"): the hat hops and a ripple
+	-- runs through the title now and then.
+	local emblem = show.view.emblem
+	if emblem then
+		every(show, 2.1, 3.6, function()
+			Motion.pop(Motion.scale(emblem), 1, 1.1, 0.34)
+		end)
+	end
+	every(show, 3.4, 5.4, function()
+		for i, letter in show.view.letters do
+			Motion.after(Motion.keyOf(letter, "ripple"), (i - 1) * 0.04, function()
+				if letter.Parent and not show.closed then
+					Motion.pop(Motion.scale(letter), 1, 1.16, 0.2)
+				end
+			end)
+		end
+	end)
 end
 
 -- Light on the moving bar: a glow inside the fill's leading edge, a twinkle riding its tip
@@ -1467,7 +1532,7 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 	end)
 	-- The coin row is centred, so the counting label keeps its final width (the final
 	-- text is in it now) and the icon does not slide sideways as digits are added.
-	local finalW = math.ceil(view.coins.TextBounds.X)
+	local finalW = if view.coins.Name == "Face" then 0 else math.ceil(view.coins.TextBounds.X)
 	if finalW > 0 then
 		view.coins.AutomaticSize = Enum.AutomaticSize.Y
 		view.coins.Size = UDim2.fromOffset(finalW, 0)
@@ -1593,8 +1658,18 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 				end
 			end
 		end
-		Shine.text(pr, view.title, { colour = TITLE_GLINT, life = 0.75, delay = 0.22 })
 	end)
+	-- The title's letters land one after another (45 ms apart) as the heading arrives.
+	for i, letter in view.letters do
+		local scale = Motion.scale(letter)
+		pr:own(scale, function()
+			scale.Scale = 1
+		end)
+		scale.Scale = 0.01
+		pr:at(heading.start + 0.05 + (i - 1) * 0.045, function()
+			Motion.pop(scale, 0.4, 1.3, 0.24)
+		end)
+	end
 
 	-- Coin impact: the row drops in with one overshoot while the coin spins down to face-on
 	-- and its glow comes up behind it.
@@ -1709,7 +1784,9 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 				z = zAbove(view.coin),
 				angle = 30,
 			})
-			Shine.text(pr, view.coins, { colour = COIN_GLINT, life = 0.55 })
+			if view.coins.Name ~= "Face" then
+				Shine.text(pr, view.coins, { colour = COIN_GLINT, life = 0.55 })
+			end
 			surgeGlory(show, 1)
 		end)
 	end
