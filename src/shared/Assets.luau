@@ -400,6 +400,14 @@ local Assets = {
 	lvl_pill = "rbxassetid://134637062950709",
 	lvl_hat = "rbxassetid://108506418904664",
 	lvl_burst = "rbxassetid://93429434944471",
+	-- Astra's effect pictures (AR-08, AR-10, AR-23; delivered 30 Nov 2026), uploaded byte-exact on
+	-- 22 Dec 2026 with Lawson's go-ahead: a light beam, a four-point sparkle, the summary panel's
+	-- glowing outline, an eight-frame flour puff and a soft contact shadow.
+	fx_ray_beam = "rbxassetid://104505819122205",
+	fx_sparkle = "rbxassetid://103349442064427",
+	fx_panel_edge_glow_summary = "rbxassetid://82253909639800",
+	fx_flour_puff_sheet = "rbxassetid://109717514468118",
+	fx_contact_shadow = "rbxassetid://70865113879430",
 }
 
 -- Layout metadata measured from the runtime exports (fractions of the exported image).
@@ -531,6 +539,18 @@ Assets.Meta = {
 	levelPill = { slice = Rect.new(56, 44, 264, 60), width = 320, height = 108, scale = 2, corner = 21, lip = 3 },
 	levelHat = { aspect = 1, size = 512, painted = 0.92 },
 	levelBurst = { aspect = 1, size = 256, painted = 0.95, side = 0.16 },
+	-- The effect pictures, measured on the originals. Roblox stores a picture at most 1024 px on
+	-- its long side, so the px here are the stored picture's (the originals times two thirds).
+	-- fxRay: the light's source is the bottom centre, bright and wide, tapering upward; `painted`
+	-- is the share of the width the beam fills. fxSparkle: `painted` share of its square.
+	-- fxEdgeGlow: a glowing rounded outline; `line` is how far its line lies inside the picture's
+	-- edges, `corner` the line's corner radius. fxPuff: frames left to right, top to bottom, the
+	-- ground `ground` of the way down a frame. fxShadow: the ellipse's share of the picture.
+	fxRay = { aspect = 1024 / 1536, painted = 0.51 },
+	fxSparkle = { painted = 0.65 },
+	fxEdgeGlow = { slice = Rect.new(160, 133, 864, 549), line = Vector2.new(109.5, 84), corner = 23.5 },
+	fxPuff = { cols = 4, rows = 2, frames = 8, width = 1024, height = 683, ground = 0.84, frame = 0.055 },
+	fxShadow = { aspect = 1.5, wide = 0.65, tall = 0.288 },
 }
 
 -- The pack's two aliases (asset-manifest.json): same art under a second name.

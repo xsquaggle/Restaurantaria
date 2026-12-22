@@ -28,11 +28,15 @@
 -- icon_coin, ar68_day_rush, ar68_day_team (the perk pictures), ar66_fx_glint (sparkles),
 -- ar66_fx_dust (the puff under the number), topping_<art>_1 (the unlock and its rain),
 -- ar67_unlock_*, icon_save_check_mark. Every word is live text.
--- Drawn stand-ins (Shine's, declared): the rays, the soft glows, the edge glows and the
--- number's shadow. Astra's fx_ray_beam, fx_sparkle, fx_panel_edge_glow_summary and
--- fx_contact_shadow replace them once they are uploaded.
--- Not built: the large blurred pieces close to the camera (no pre-blurred art), the light
--- streak behind the falling number (needs fx_ray_beam), vibration.
+-- Astra's effect pictures (uploaded 22 Dec 2026): fx_ray_beam (the fans of light behind the
+-- hero and the streak behind the falling number), fx_sparkle (the bursts, the dust in the
+-- light, the sparkles that come and go), fx_flour_puff_sheet (the puff the number raises),
+-- fx_contact_shadow (its shadow). Where one is missing (a fresh place) Shine's drawn rays and
+-- shadow, ar66_fx_glint and ar66_fx_dust stand in.
+-- Drawn stand-ins (Shine's, declared): the soft glow behind the hero, the gold light round a
+-- card and the panel's edge glow (fx_panel_edge_glow_summary is the summary panel's outline:
+-- its corners are much tighter than this panel's, so it is not used here).
+-- Not built: the large blurred pieces close to the camera (no pre-blurred art), vibration.
 --
 -- Sound: every beat is a cue (Motion.hooks.cue: a voice, a pitch, a gain), all notes of one
 -- scale, climbing toward the landing and the pick (Sounds). Reduced motion keeps the order and
@@ -69,6 +73,10 @@ local WHITE = C.white
 local GLINT = "ar66_fx_glint"
 local DUST = "ar66_fx_dust"
 local CHECK = "icon_save_check_mark"
+local RAY = "fx_ray_beam"
+local SPARKLE = "fx_sparkle"
+local PUFF = "fx_flour_puff_sheet"
+local SHADOW = "fx_contact_shadow"
 
 -- The notes of the scale every cue is played in, as playback speeds of one pitched sound.
 local NOTE = { G4 = 3 / 4, C5 = 1, D5 = 9 / 8, E5 = 5 / 4, G5 = 3 / 2, A5 = 5 / 3, C6 = 2, D6 = 9 / 4, E6 = 5 / 2, G6 = 3 }
@@ -119,7 +127,7 @@ end
 
 -- Every picture the level-up can show, that the game holds.
 local function pictures(): { string }
-	local names = { "lvl_panel", "lvl_card", "lvl_banner", "lvl_pill", "lvl_hat", "lvl_burst", GLINT, DUST, CHECK }
+	local names = { "lvl_panel", "lvl_card", "lvl_banner", "lvl_pill", "lvl_hat", "lvl_burst", GLINT, DUST, CHECK, RAY, SPARKLE, PUFF, SHADOW }
 	for _, art in UNLOCK_PIZZA do
 		table.insert(names, art)
 	end
@@ -414,22 +422,61 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	local worldRest = world.Position
 
 	-- Light behind the hero: two fans of rays turning against each other, a soft glow, dust.
-	local raysA = Shine.rays(world, { at = UDim2.fromOffset(cx0, bigY), radius = math.round(640 * s), count = 16, colour = LIGHT.ray, opacity = 0.42, width = 0.11, z = 1 })
-	local raysB = Shine.rays(world, { at = UDim2.fromOffset(cx0, bigY), radius = math.round(900 * s), count = 10, colour = LIGHT.ray, opacity = 0.26, width = 0.07, z = 1 })
+	-- A fan of light: Astra's beam once for each ray, its bright wide end at the middle; Shine's
+	-- drawn rays where the beam is not in the place.
+	local function fan(count: number, radius: number, bright: number): Shine.Rays
+		if not Art.has(RAY) then
+			return Shine.rays(world, { at = UDim2.fromOffset(cx0, bigY), radius = radius, count = count, colour = LIGHT.ray, opacity = 0.42 * bright, width = 0.11, z = 1 })
+		end
+		local root = Ui.new("Frame", { Name = "Rays", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx0, bigY), Size = UDim2.fromOffset(radius * 2, radius * 2), ZIndex = 1, Parent = world })
+		local scale = Ui.new("UIScale", { Scale = 1, Parent = root })
+		local beams: { { image: ImageLabel, light: number } } = {}
+		for i = 1, count do
+			local long = i % 2 == 1
+			local arm = Ui.new("Frame", { Name = "Arm", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), Rotation = (i - 1) * 360 / count, Parent = root })
+			local image = Ui.new("ImageLabel", { Name = "Beam", BackgroundTransparency = 1, ImageColor3 = LIGHT.ray, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(if long then 0.2 else 0.15, if long then 0.5 else 0.39), Parent = arm })
+			Art.apply(image, RAY)
+			table.insert(beams, { image = image, light = (if long then 0.5 else 0.34) * bright })
+		end
+		return {
+			root = root,
+			setLevel = function(o: number)
+				for _, beam in beams do
+					beam.image.ImageTransparency = 1 - clamp01(beam.light * o)
+				end
+			end,
+			setTurn = function(degrees: number)
+				root.Rotation = degrees
+			end,
+			setScale = function(k: number)
+				scale.Scale = k
+			end,
+			setRadius = function(_r: number) end,
+		}
+	end
+	local raysA = fan(16, math.round(640 * s), 1)
+	local raysB = fan(10, math.round(900 * s), 0.62)
 	raysA.setLevel(0)
 	raysB.setLevel(0)
 	local glow = Shine.glowShape(world, math.round(1000 * s), LIGHT.ray, 1)
 	glow.set(1, 1)
-	local function sparkle(px: number, z: number, into: Instance): ImageLabel
-		local image = Ui.new("ImageLabel", { Name = "Spark", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(px, px), ZIndex = z, Parent = into })
-		Art.apply(image, GLINT)
+	-- A sparkle: Astra's four-point twinkle in a light's colour (it fills SPARK of its square,
+	-- so it is drawn that much larger to be the size asked for), or the gold glint.
+	local sparkArt = if Art.has(SPARKLE) then SPARKLE else GLINT
+	local SPARK = if sparkArt == SPARKLE then 1 / Assets.Meta.fxSparkle.painted else 1
+	local function sparkle(px: number, colour: Color3, z: number, into: Instance): ImageLabel
+		local image = Ui.new("ImageLabel", { Name = "Spark", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(px * SPARK, px * SPARK), ZIndex = z, Parent = into })
+		if sparkArt == SPARKLE then
+			image.ImageColor3 = colour
+		end
+		Art.apply(image, sparkArt)
 		return image
 	end
 	local rnd = Random.new(3 + level)
 	local motes: { { image: ImageLabel, x: number, y: number, phase: number, speed: number } } = {}
 	for _ = 1, if compact then 8 else 12 do
 		local px = math.round((10 + rnd:NextNumber() * 18) * fxS)
-		table.insert(motes, { image = sparkle(px, 1, world), x = (60 + rnd:NextNumber() * 1214) * kx, y = (90 + rnd:NextNumber() * 620) * ky, phase = rnd:NextNumber() * 6.28, speed = 10 + rnd:NextNumber() * 16 })
+		table.insert(motes, { image = sparkle(px, LIGHT.spark, 1, world), x = (60 + rnd:NextNumber() * 1214) * kx, y = (90 + rnd:NextNumber() * 620) * ky, phase = rnd:NextNumber() * 6.28, speed = 10 + rnd:NextNumber() * 16 })
 	end
 
 	-- The level's own topping rains behind the panel: seen above and beside it, never over a word.
@@ -955,11 +1002,46 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		end
 	end
 	-- Under the number: a shadow that grows as the new one comes down, and the puff it raises.
-	local shadow = Shine.glowShape(hero, math.round(size * 1.5), LIGHT.shadow, 2)
-	shadow.root.Position = UDim2.fromOffset(NX, size * 0.56)
-	shadow.set(0.3, 1)
-	local puff = Ui.new("ImageLabel", { Name = "Puff", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(NX - size * 0.1, size * 0.3), Size = UDim2.fromOffset(size * 2.4, size * 2.4), ZIndex = 2, Parent = hero })
-	Art.apply(puff, DUST)
+	-- shade(k, o): the shadow at k of its size and o of its darkness.
+	local shade: (number, number) -> ()
+	if Art.has(SHADOW) then
+		local m = Assets.Meta.fxShadow
+		local w = size * 1.9 / m.wide
+		local image = Ui.new("ImageLabel", { Name = "Shadow", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(NX, size * 0.56), Size = UDim2.fromOffset(w, w / m.aspect), ZIndex = 2, Parent = hero })
+		Art.apply(image, SHADOW)
+		shade = function(k: number, o: number)
+			image.Size = UDim2.fromOffset(w * k, w / m.aspect * k)
+			image.ImageTransparency = 1 - clamp01(o)
+		end
+	else
+		local drawn = Shine.glowShape(hero, math.round(size * 1.5), LIGHT.shadow, 2)
+		drawn.root.Position = UDim2.fromOffset(NX, size * 0.56)
+		drawn.root.Size = UDim2.fromOffset(size * 1.7, size * 0.42)
+		shade = function(k: number, o: number)
+			drawn.set(k, 1 - 0.75 * o)
+		end
+	end
+	shade(0.3, 0)
+	-- The puff: Astra's eight frames, their ground at the number's foot, or the dust puff.
+	local puffArt = if Art.has(PUFF) then PUFF else DUST
+	local puffW = size * 2.6
+	local puff = Ui.new("ImageLabel", { Name = "Puff", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = if puffArt == PUFF then Enum.ScaleType.Stretch else Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(NX - size * 0.1, size * 0.3), Size = UDim2.fromOffset(size * 2.4, size * 2.4), ZIndex = 2, Parent = hero })
+	Art.apply(puff, puffArt)
+	if puffArt == PUFF then
+		local m = Assets.Meta.fxPuff
+		local cellW, cellH = m.width / m.cols, m.height / m.rows
+		local puffH = puffW * cellH / cellW
+		puff.ImageRectSize = Vector2.new(cellW, cellH)
+		puff.Size = UDim2.fromOffset(puffW, puffH)
+		puff.Position = UDim2.fromOffset(NX, size * 0.52 - (m.ground - 0.5) * puffH)
+	end
+	-- The streak of light the new number falls down, where the beam is in the place.
+	local streak: ImageLabel? = nil
+	if Art.has(RAY) then
+		local image = Ui.new("ImageLabel", { Name = "Streak", BackgroundTransparency = 1, ImageColor3 = LIGHT.ray, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 1), Size = UDim2.fromOffset(size * 1.5, size * 4), ZIndex = 2, Parent = hero })
+		Art.apply(image, RAY)
+		streak = image
+	end
 	local heroRestY = P.y + math.round(L.title.h * LevelUpPlan.PICTURE.titleCentre / LevelUpPlan.PICTURE.titleRow)
 
 	------------------------------------------------------------------------------------
@@ -967,12 +1049,12 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	local front = Ui.new("Frame", { Name = "Front", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = holder })
 	local sparks: { ImageLabel } = {}
 	for i = 1, 14 do
-		sparks[i] = sparkle(math.round(46 * fxS), 2, front)
+		sparks[i] = sparkle(math.round(46 * fxS), if i % 3 == 0 then LIGHT.spark else LIGHT.gold, 2, front)
 	end
 	local bits: { { image: ImageLabel, vx: number, vy: number, size: number, spin: number } } = {}
 	rnd = Random.new(11)
-	for _ = 1, 12 do
-		table.insert(bits, { image = sparkle(math.round(30 * fxS), 2, front), vx = (rnd:NextNumber() - 0.5) * 1500, vy = -260 - rnd:NextNumber() * 760, size = 0.35 + rnd:NextNumber() * 0.75, spin = (rnd:NextNumber() - 0.5) * 900 })
+	for i = 1, 12 do
+		table.insert(bits, { image = sparkle(math.round(30 * fxS), if i % 4 == 0 then LIGHT.spark else LIGHT.gold, 2, front), vx = (rnd:NextNumber() - 0.5) * 1500, vy = -260 - rnd:NextNumber() * 760, size = 0.35 + rnd:NextNumber() * 0.75, spin = (rnd:NextNumber() - 0.5) * 900 })
 	end
 	local coins: { { image: ImageLabel, vx: number, vy: number, spin: number, phase: number } } = {}
 	rnd = Random.new(21)
@@ -991,7 +1073,12 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	end
 	local flash = Ui.new("Frame", { Name = "Flash", BackgroundColor3 = LIGHT.flash, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 4, Parent = holder })
 	ScreenArea.coverSides(flash)
-	local jump = sparkle(math.round(70 * fxS), 3, front)
+	local jump = sparkle(math.round(70 * fxS), LIGHT.gold, 3, front)
+	-- Sparkles that come and go round the panel while the cards wait, and round the chosen card.
+	local twinkles: { ImageLabel } = {}
+	for i = 1, 6 do
+		twinkles[i] = sparkle(math.round(34 * fxS), if i % 2 == 0 then LIGHT.spark else LIGHT.gold, 2, front)
+	end
 
 	-- Where a piece of another layer is, in this layer's units.
 	local function placeOf(target: GuiObject?): Vector2?
@@ -1065,7 +1152,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	-- One card at a moment. tt: the staging's clock; v: seconds since the chosen card sprang
 	-- (under 0 while it is squeezed); v2: seconds since the reward set off home; ow: how much
 	-- of the level-up is still there as it leaves.
-	local function renderCard(i: number, t: number, tt: number, v: number, v2: number, ow: number, dt: number)
+	local function renderCard(i: number, t: number, tt: number, v: number, v2: number, ow: number, dt: number, glide: number)
 		local c = cards[i]
 		local box = L.cards[i]
 		local q = tt - LevelUpPlan.dealStart(T, i)
@@ -1092,18 +1179,32 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		local halo, tint = 0, 0
 		local amtS = 1 + (if q > 0.32 and not reduced then 0.55 * ring(q - 0.32, 3, 8) else 0)
 		local checkOn = false
+		local rock = 0
 		local idle = t - READY
 		local shaking = i == refusedCard and t - refusedAt < PICK.shake
+		local x = 0
 		if not chosen then
 			if idle > 0 then
-				local start = 0.7 + (i - 1) * 0.14
+				if not reduced then
+					-- Never quite at rest: a slow float and sway, each card out of step.
+					local ramp = math.min(1, idle / 0.6) * (1 - c.hover)
+					y += STAGE.floatPx * s * ramp * math.sin(2 * math.pi * (t / STAGE.floatEvery + i * 0.31))
+					r += STAGE.swayDeg * ramp * math.sin(2 * math.pi * (t / STAGE.swayEvery + i * 0.23))
+					rock = ramp
+				end
+				local start = 0.5 + (i - 1) * 0.16
 				if idle > start and not reduced then
+					-- They take turns: a hop with a wiggle, the picture's own move, the amount's pop.
 					local ph = (idle - start) % STAGE.hopEvery
-					if ph < 0.34 then
-						y -= STAGE.hop * s * math.sin(math.pi * ph / 0.34)
+					if ph < 0.4 then
+						y -= STAGE.hop * s * math.sin(math.pi * ph / 0.4)
+						r += STAGE.hopWiggle * math.sin(2 * math.pi * ph / 0.4) * (1 - ph / 0.4)
 					end
 					if ph < 0.6 then
 						bes = ph
+					end
+					if ph > 0.12 and ph < 0.7 then
+						amtS = 1 + 0.2 * ring(ph - 0.12, 3, 8)
 					end
 				end
 				local sh = (idle + 2.2 - (i - 1) * 0.25) % STAGE.sheenEvery
@@ -1143,15 +1244,18 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 				if v2 > 0 then
 					picO = 0
 				end
+				-- With the others gone it takes the middle of the row.
+				x = glide
 			end
 		elseif v >= 0 then
-			local w = easeIn2(seg(v, 0.02, 0.26))
+			-- Not picked: it drops, tips and is gone.
+			local w = easeIn2(seg(v, 0.02, 0.4))
 			y += PICK.othersDrop * s * w
 			r += (if i < chosen.k then -PICK.othersTip else PICK.othersTip) * w
 			sc *= 1 - (1 - PICK.othersTo) * w
-			o *= 1 - PICK.othersFade * w
+			o *= 1 - seg(v, PICK.othersFadeAt, PICK.othersFade)
 		end
-		c.float.Position = UDim2.fromOffset(if shaking then LevelUpPlan.shake((t - refusedAt) / PICK.shake) * math.max(s, 0.6) else 0, y)
+		c.float.Position = UDim2.fromOffset(if shaking then LevelUpPlan.shake((t - refusedAt) / PICK.shake) * math.max(s, 0.6) else x, y)
 		c.scale.Scale = sc
 		c.body.Rotation = r
 		light(c.fade, o * ow)
@@ -1176,6 +1280,12 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 						local hops, len = if turns == 2 then 3 else 2, if turns == 2 then 0.6 else 0.4
 						hop = (if turns == 2 then 16 else 12) * s * math.abs(math.sin(math.pi * hops * seg(bes, 0, len)))
 					end
+				end
+				if rock > 0 and bes <= 0 or bes > 0.6 and rock > 0 then
+					-- While the card waits its picture rocks a little, between its turns.
+					local sway, bob = LevelUpPlan.life(piece.piece, t + i * 0.6, L.picture.w)
+					turn += sway * rock
+					hop -= bob * rock
 				end
 				piece.holder.Rotation = turn
 				piece.holder.Position = UDim2.new(piece.piece.x, 0, piece.piece.y, -hop)
@@ -1284,7 +1394,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 					local e = easeIn2(f)
 					jump.ImageTransparency = 0
 					jump.Position = UDim2.fromOffset(bez(fx, (fx + cx0) / 2, cx0, e), bez(from.Y, math.min(from.Y, bigY) - 90 * s, bigY, e))
-					local px = 70 * fxS * (0.5 + 1.1 * f)
+					local px = 70 * fxS * SPARK * (0.5 + 1.1 * f)
 					jump.Size = UDim2.fromOffset(px, px)
 					jump.Rotation = 240 * f
 				else
@@ -1431,20 +1541,37 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		end
 		-- Its shadow, and the puff it raises.
 		if tt < T.shadow or reduced then
-			shadow.set(0.3, 1)
+			shade(0.3, 0)
 		else
 			local p = easeIn2(seg(tt, T.shadow, T.hit - T.shadow))
-			local k = 0.3 + 0.7 * p
-			shadow.root.Size = UDim2.fromOffset(size * 1.7, size * 0.42)
-			shadow.set(k, 1 - 0.75 * p * (1 - seg(tt, T.rise - 0.1, 0.2)))
+			shade(0.3 + 0.7 * p, p * (1 - seg(tt, T.rise - 0.1, 0.2)))
 		end
-		if hq >= 0 and hq < 0.44 and not reduced then
+		if puffArt == PUFF then
+			local m = Assets.Meta.fxPuff
+			local frame = math.floor(hq / m.frame)
+			if hq >= 0 and frame < m.frames and not reduced then
+				puff.ImageRectOffset = Vector2.new((frame % m.cols) * m.width / m.cols, (frame // m.cols) * m.height / m.rows)
+				puff.ImageTransparency = 0
+			else
+				puff.ImageTransparency = 1
+			end
+		elseif hq >= 0 and hq < 0.44 and not reduced then
 			local p = hq / 0.44
 			local px = size * (1.2 + 1.6 * easeOut(p))
 			puff.Size = UDim2.fromOffset(px, px)
 			puff.ImageTransparency = 0.15 + 0.85 * p
 		else
 			puff.ImageTransparency = 1
+		end
+		if streak then
+			if q >= 0 and hq < 0.12 and not reduced then
+				local p = seg(tt, T.fall, T.fallD)
+				streak.Position = UDim2.fromOffset(NX, mix(numberY - STAGE.fallFrom / 100 * size, numberY, easeIn(p)) + size * 0.35)
+				streak.Size = UDim2.fromOffset(size * 1.5, size * (1.6 + 2.6 * p))
+				streak.ImageTransparency = 1 - 0.85 * p * (if hq < 0 then 1 else 1 - hq / 0.12)
+			else
+				streak.ImageTransparency = 1
+			end
 		end
 		-- The title marks flick out; the hat drops on, squashes and bounces.
 		q = tt - T.marks
@@ -1453,6 +1580,11 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 				mark.image.ImageTransparency = 1
 			else
 				local ms = if reduced then 1 else MotionPlan.spring(q, 4, 0.4)
+				local idleFor = t - READY - 0.9
+				if idleFor > 0 and not chosen and not reduced then
+					-- They flick again every few seconds while the cards wait.
+					ms = 1 + 0.22 * ring(idleFor % STAGE.marksEvery, 4, 9)
+				end
 				local w = mark.image.Size.Y.Offset * Assets.Meta.levelBurst.aspect
 				mark.image.Position = UDim2.fromOffset(mark.x + mark.dir * (1 - ms) * 0.2 * size, markY)
 				mark.image.Size = UDim2.fromOffset(w * math.max(ms, 0.05), L.burst)
@@ -1531,8 +1663,18 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 				local k = tt - T.pepL
 				local ps = if reduced then 1 else mix(STAGE.dropTo, 1, MotionPlan.spring(k - 0.08, 3.4, 0.5))
 				local squash = if reduced then 0 else STAGE.dropSquash * ring(k, 4.2, 10)
+				local turnBy = 0
+				local idleFor = t - READY - 2
+				if idleFor > 0 and not chosen and not reduced then
+					-- A little hop and turn every few seconds while the cards wait.
+					local ph = idleFor % STAGE.toppingEvery
+					if ph < 0.5 then
+						ty -= 0.22 * toppingPx * math.sin(math.pi * ph / 0.5)
+						turnBy = 360 * easeInOut(ph / 0.5)
+					end
+				end
 				topping.Position = UDim2.fromOffset(tx, ty)
-				topping.Rotation = 0
+				topping.Rotation = turnBy
 				topping.Size = UDim2.fromOffset(toppingPx * ps * (1 + squash), toppingPx * ps * (1 - squash))
 				topping.ImageTransparency = 1 - (if reduced then seg(k, 0, 0.1) else 1) * ow
 			end
@@ -1583,6 +1725,11 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			light(askNoteFade, seg(q, 0.18, 0.2) * (1 - away))
 			if one then
 				local k = q - 0.1
+				local idleFor = t - READY - 1.2
+				if idleFor > 0 and not chosen then
+					-- It hops again every few seconds while the cards wait.
+					k = idleFor % STAGE.oneEvery
+				end
 				one.root.Position = UDim2.new(0.5, oneRest, 0.5, if k > 0 and not reduced then -0.32 * L.chooseText * math.exp(-7 * k) * math.abs(math.sin(math.pi * k / 0.18)) else 0)
 			end
 		end
@@ -1593,8 +1740,55 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			light(answerFade, 0)
 		end
 
+		-- The chosen card's way to the middle of the row, once the others have gone.
+		local glide = 0
+		if chosen and picked and not reduced then
+			local box = L.cards[chosen.k]
+			glide = (P.w / 2 - (box.x + box.w / 2)) * MotionPlan.spring(v - PICK.centreAt, 2.4, 0.72)
+		elseif chosen and picked then
+			local box = L.cards[chosen.k]
+			glide = (P.w / 2 - (box.x + box.w / 2)) * seg(v, PICK.centreAt, 0.2)
+		end
 		for i = 1, n do
-			renderCard(i, t, tt, v, v2, ow, dt)
+			renderCard(i, t, tt, v, v2, ow, dt, glide)
+		end
+
+		-- While the cards wait: sparkles come and go round the panel, the gold one of the
+		-- question hops, the title marks flick and the topping does a little turn. After a pick
+		-- the sparkles keep the chosen card company.
+		local waiting = t - READY
+		for i, image in twinkles do
+			local k, tx, ty = 0, 0, 0
+			if not reduced and waiting > 0.4 and not leaving then
+				local ph = (waiting + i * STAGE.twinkleEvery / #twinkles * 1.37) % STAGE.twinkleEvery
+				if ph < STAGE.twinkle then
+					k = math.sin(math.pi * ph / STAGE.twinkle)
+					local turnOf = math.floor((waiting + i * 0.61) / STAGE.twinkleEvery)
+					if chosen and picked and v > 0.5 then
+						-- Round the chosen card: outside its corners.
+						local box = L.cards[chosen.k]
+						local corner = (i + turnOf) % 4
+						tx = P.x + box.x + glide + (if corner % 2 == 0 then -0.04 else 1.04) * box.w
+						ty = P.y + box.y + (if corner < 2 then 0.02 else 0.9) * box.h
+					elseif not chosen then
+						-- Round the panel: beside the title and at the ends of the question's row.
+						local spot = (i + turnOf) % 6
+						local sx = ({ 0.075, 0.925, 0.1, 0.9, 0.15, 0.85 })[spot + 1]
+						local row = if spot < 2 then L.title.y + L.title.h * 0.3 elseif spot < 4 then L.choose.y + L.choose.h * 0.5 else L.title.y + L.title.h * 0.78
+						tx, ty = P.x + P.w * sx, P.y + row
+					else
+						k = 0
+					end
+				end
+			end
+			if k <= 0 then
+				image.ImageTransparency = 1
+			else
+				image.ImageTransparency = 0
+				image.Position = UDim2.fromOffset(tx, ty)
+				image.Size = UDim2.fromOffset(34 * fxS * SPARK * k, 34 * fxS * SPARK * k)
+				image.Rotation = 90 * k
+			end
 		end
 
 		-- Sparkles: from the number as it lands, from the topping as it lands, from the pick.
@@ -1646,7 +1840,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			else
 				image.ImageTransparency = 0
 				image.Position = UDim2.fromOffset(sx, sy)
-				image.Size = UDim2.fromOffset(46 * fxS * k, 46 * fxS * k)
+				image.Size = UDim2.fromOffset(46 * fxS * SPARK * k, 46 * fxS * SPARK * k)
 				image.Rotation = turn
 			end
 		end
@@ -1656,7 +1850,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			else
 				bit.image.ImageTransparency = 0
 				bit.image.Position = UDim2.fromOffset(ncx + bit.vx * s * hq * (1 - 0.4 * hq), ncy + (30 + bit.vy * hq + 1500 * hq * hq) * s)
-				local px = 30 * fxS * bit.size * (1 - seg(hq, 0.5, 0.4))
+				local px = 30 * fxS * SPARK * bit.size * (1 - seg(hq, 0.5, 0.4))
 				bit.image.Size = UDim2.fromOffset(px, px)
 				bit.image.Rotation = bit.spin * hq
 			end
@@ -1684,7 +1878,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		-- The reward goes home: the perk's picture to the level pill, the topping to the Make tab.
 		if leaving and chosen then
 			local box = L.cards[chosen.k]
-			local from = Vector2.new(P.x + box.x + L.picture.x + L.picture.w / 2, P.y + box.y + L.picture.y + L.picture.h / 2)
+			local from = Vector2.new(P.x + box.x + glide + L.picture.x + L.picture.w / 2, P.y + box.y + L.picture.y + L.picture.h / 2)
 			if flyPerk then
 				if pillAt then
 					local a1, f1 = seg(v2, 0, PICK.pull), easeInOut(seg(v2, PICK.pull, PICK.fly))
@@ -1915,7 +2109,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			else
 				-- Refused: the pick runs back, then the card shakes its head (step).
 				late = {}
-				undo = { k = i, v0 = math.clamp(now - chosen.tc - PICK.press, 0, 0.3), at = now }
+				undo = { k = i, v0 = math.clamp(now - chosen.tc - PICK.press, 0, 0.9), at = now }
 				Motion.trace("phase", "levelRefused")
 			end
 		end)
