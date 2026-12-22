@@ -31,7 +31,8 @@ end
 
 local has = type(MakeCheese.pour) == "function"
 check("the pour is shared logic (MakeCheese.pour)", has, true)
-check("proposal: flow time", Config.Cheese.flowTime, 0.15)
+check("the timed flow is gone (no flowTime, no tick)", Config.Cheese.flowTime == nil and (not has or (MakeCheese.pour() :: any).tick == nil), true)
+check("proposal: move slack", Config.Cheese.moveSlack, 0.03)
 
 local EDGE = MakeDough.BOARD_EDGE
 local DT = 1 / 60
@@ -68,12 +69,12 @@ local function pourAlong(path: { any }, still: number?): { any }
 	for i = 2, #path do
 		now += DT
 		add(pour.move(path[i], onBoard(path[i]), now))
-		add(pour.tick(now))
 	end
+	-- Held still: the pointer reports the same place every frame.
 	local stop = now + (still or 0)
 	while now < stop - 1e-9 do
 		now += DT
-		add(pour.tick(now))
+		add(pour.move(path[#path], onBoard(path[#path]), now))
 	end
 	return out
 end
@@ -162,24 +163,73 @@ check("after: a press off the board pours nothing, even dragged onto the pizza",
 note(string.format("carry from the bowl across the table: before %d pinches (%d off the dough); after 0", #before, beforeOff))
 
 ------------------------------------------------------------------------------------------
--- 2. Held still, it keeps pouring by time: one pinch at the press, then one every flowTime.
+-- 2. Distance-based (Lawson 2026-12-22): one pinch at the press, then only with travel.
 
-local still = pourAlong({ P(0.2, -0.1) }, 2.0)
-check("held still 2 s: one pinch at the press plus one every 0.15 s", #still, 1 + math.floor(2.0 / Config.Cheese.flowTime + 1e-9))
-local samePlace = true
-for _, p in still do
-	if p.x ~= 0.2 or p.y ~= -0.1 then
-		samePlace = false
-	end
+-- 2a. Stationary holds: one pinch however long, and a trembling hand is still.
+for _, seconds in { 0.5, 2.0, 10.0 } do
+	check(string.format("held still %.1f s: the one pinch of the press, nothing more", seconds), #pourAlong({ P(0.2, -0.1) }, seconds), 1)
 end
-check("held still: every pinch lands under the shaker", samePlace, true)
-
--- A stalled frame adds one pinch, never a catch-up burst.
-if has then
+do
 	local pour = MakeCheese.pour()
 	local n = #pour.press(P(0, 0), true, 0)
-	n += #pour.tick(1.0)
-	check("a one-second stall adds one pinch, not six", n, 2)
+	local now = 0
+	-- 10 s of jitter inside the slack: 600 frames, 0.02 from the press point in turning
+	-- directions (12 units of raw travel, 48 pinches' worth if jitter counted).
+	for i = 1, 600 do
+		now += DT
+		n += #pour.move(P(0.02 * math.cos(i * 2.4), 0.02 * math.sin(i * 2.4)), true, now)
+	end
+	check("held with a trembling hand for 10 s: still one pinch", n, 1)
+	check("stillFor counts from the last pinch", math.abs(pour.stillFor(now) - now) < 1e-9, true)
+	-- Then it moves: cheese falls again, and stillFor starts over.
+	n += #pour.move(P(0.6, 0), true, now + DT)
+	check("moving on after the hold pours again", n, 1 + 2)
+	check("stillFor starts over when cheese falls", pour.stillFor(now + DT), 0)
+end
+
+-- 2b. Slow and fast strokes over the same path give comparable amounts. The same S-shaped path
+-- (length about 4.4) walked at 0.004 a frame (about 18 s), 0.05 a frame and 0.5 a frame (a
+-- flick, 7 frames).
+local function sPath(step: number): { any }
+	local path = { P(-0.7, -0.5) }
+	walk(path, P(0.7, -0.5), step)
+	walk(path, P(-0.7, 0.1), step)
+	walk(path, P(0.7, 0.6), step)
+	return path
+end
+local slow, medium, fast = #pourAlong(sPath(0.004)), #pourAlong(sPath(0.05)), #pourAlong(sPath(0.5))
+note(string.format("same path, slow / medium / fast: %d / %d / %d pinches", slow, medium, fast))
+check("slow and medium strokes: within one pinch", math.abs(slow - medium) <= 1, true)
+check("slow and fast strokes: within one pinch", math.abs(slow - fast) <= 1, true)
+-- A slow stroke with pauses in it gives the same as one without.
+do
+	local paused = {}
+	for i, q in sPath(0.05) do
+		table.insert(paused, q)
+		if i % 10 == 0 then
+			for _ = 1, 30 do
+				table.insert(paused, q)
+			end
+		end
+	end
+	check("pauses along the way add nothing", #pourAlong(paused), medium)
+end
+-- By the old rule (a pinch every 0.15 s held still, slice 7a) time added cheese; now only the path does.
+local sLength = 1.4 + math.sqrt(1.4 ^ 2 + 0.6 ^ 2) + math.sqrt(1.4 ^ 2 + 0.5 ^ 2)
+check("the amount is the press plus the path's length / PINCH_STEP", math.abs(medium - (1 + math.floor(sLength / PrepFood.PINCH_STEP))) <= 1, true)
+
+-- 2c. Start and release: every fresh press is one small sprinkle; a released pour is over.
+do
+	local a = MakeCheese.pour()
+	check("press: exactly one pinch, under the shaker", #a.press(P(0.1, 0.1), true, 0), 1)
+	check("a second press on the same pour adds nothing", #a.press(P(0.1, 0.1), true, 0.1), 0)
+	-- Released (the station drops the pour and makes a new one for the next press).
+	local b = MakeCheese.pour()
+	check("the next press: one pinch again", #b.press(P(-0.3, 0.2), true, 1), 1)
+	check("a pour never pressed pours nothing on a move", #MakeCheese.pour().move(P(0, 0), true, 0), 0)
+	-- Three taps store as three strokes of one pinch.
+	local cheese = store({ pourAlong({ P(0, 0) }), pourAlong({ P(0.3, 0) }), pourAlong({ P(0, 0.3) }) })
+	check("three taps: three strokes, three pinches", #cheese.strokes * 100 + MakeCheese.count(cheese), 303)
 end
 
 ------------------------------------------------------------------------------------------
@@ -262,13 +312,15 @@ local half = { P(-0.1, -0.7) }
 for i = 1, 6 do
 	walk(half, P(if i % 2 == 1 then -0.75 else -0.15, -0.7 + 0.25 * i), 0.02)
 end
--- Heavy pile: a short sweep, then held still for 3 s in one spot.
+-- Heavy pile: scrubbed back and forth over one spot (held still it would be one pinch).
 local pile = { P(0.3, 0.1) }
-walk(pile, P(0.4, 0.15), 0.02)
+for i = 1, 22 do
+	walk(pile, if i % 2 == 1 then P(0.5, 0.2) else P(0.3, 0.1), 0.02)
+end
 local proofs = {
 	{ "even", pourAlong(spiral) },
 	{ "large miss (left half)", pourAlong(half) },
-	{ "heavy pile (3 s still)", pourAlong(pile, 3.0) },
+	{ "heavy pile (scrubbed)", pourAlong(pile) },
 }
 note("proof                      pinches  inside  map coverage  independent coverage  Cheese grade  notes")
 local grades = {}
@@ -285,7 +337,52 @@ for _, proof in proofs do
 end
 if has then
 	check("proofs: the miss covers less than the even pour", grades["large miss (left half)"].cov < grades["even"].cov, true)
-	check("proofs: the pile covers less than the even pour", grades["heavy pile (3 s still)"].cov < grades["even"].cov, true)
+	check("proofs: the pile covers less than the even pour", grades["heavy pile (scrubbed)"].cov < grades["even"].cov, true)
+end
+
+------------------------------------------------------------------------------------------
+-- 6. Supply and Undo. The shaker gives PrepFood.MAX_PINCHES for a pizza; the station stops
+-- queueing at the cap (emitCheese) and the server refuses anything past it. Undo takes back the
+-- whole last pour and gives its cheese back.
+
+do
+	local function zigzag(rows: number): { any }
+		local path = { P(-0.7, -0.6) }
+		for i = 1, rows do
+			walk(path, P(if i % 2 == 1 then 0.7 else -0.7, -0.6 + 1.2 * i / rows), 0.05)
+		end
+		return path
+	end
+	local long = pourAlong(zigzag(12)) -- about 17 of travel: more than the shaker holds
+	check("a long pour would exceed the supply", #long > PrepFood.MAX_PINCHES, true)
+	-- As the station queues it: no more once the room is gone.
+	local kept = {}
+	for _, p in long do
+		if #kept < PrepFood.MAX_PINCHES then
+			table.insert(kept, p)
+		end
+	end
+	local cheese, refused = store({ kept })
+	check("empty supply: the cap's worth stored, none refused", MakeCheese.count(cheese) * 10 + refused, PrepFood.MAX_PINCHES * 10)
+	local more = MakeCheese.validate(cheese, { newStroke = true, points = { P(0, 0) } })
+	check("empty supply: the server refuses one more pinch", more, nil)
+	check("empty supply: holding or moving on gives nothing the server keeps", select(3, MakeCheese.validate(cheese, { newStroke = false, points = { P(0.1, 0) } })), "too much cheese")
+
+	-- Undo (the server's undoCheese removes the last stroke).
+	local two = store({ pourAlong(sPath(0.05)), pourAlong(zigzag(2)) })
+	local firstCount, both = #two.strokes[1], MakeCheese.count(two)
+	table.remove(two.strokes)
+	check("Undo takes back the whole last pour", MakeCheese.count(two), firstCount)
+	check("Undo gives its cheese back to the shaker", PrepFood.MAX_PINCHES - MakeCheese.count(two) > PrepFood.MAX_PINCHES - both, true)
+	local again = MakeCheese.validate(two, { newStroke = true, points = { P(0, 0) } })
+	check("after Undo a new pour is accepted", again ~= nil, true)
+	-- Undo at the cap frees the shaker.
+	table.remove(cheese.strokes)
+	check("Undo on an empty shaker refills it", MakeCheese.count(cheese), 0)
+	-- A tap (one pinch) is undone alone.
+	local taps = store({ pourAlong(sPath(0.05)), pourAlong({ P(0, 0) }) })
+	table.remove(taps.strokes)
+	check("Undo after a tap removes just that pinch", MakeCheese.count(taps), firstCount)
 end
 
 for _, l in report do

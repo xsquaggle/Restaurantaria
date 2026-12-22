@@ -172,16 +172,24 @@ Config.Sauce = {
 	ceilingTo = 0.75,
 }
 
--- The Make tab's cheese step (PrepFood's pinch model, plan rev 6, 3.3): hold and drag to sprinkle,
--- one pinch every PrepFood.PINCH_STEP of travel. Proposals.
+-- The Make tab's cheese step (PrepFood's pinch model, plan rev 6, 3.3): hold and move to sprinkle,
+-- one pinch at the press and one every PrepFood.PINCH_STEP of travel. Proposals.
 Config.Cheese = {
 	-- A batch the client sends: at most batchSize pinches, at most one batch every batchGap s
 	-- while a sprinkle is held (the rest go out on release).
 	batchSize = 8,
 	batchGap = 0.1,
-	-- A held pour (MakeCheese.pour) drops a pinch every PrepFood.PINCH_STEP of travel and, held
-	-- still, one every flowTime s (slice 7a, a proposal: about 24 pinches in 3.6 s of holding).
-	flowTime = 0.15,
+	-- A held pour (MakeCheese.pour) drops one pinch at the press and then one every
+	-- PrepFood.PINCH_STEP of travel; held still it drops nothing (Lawson 2026-12-22; the timed
+	-- flow of slice 7a, one pinch every 0.15 s, is gone). moveSlack: the pointer must be this far
+	-- (dough-local, about 3 px on a phone and 7 px at 1080p) from where its travel last counted
+	-- before more counts, so a trembling hand holding still pours nothing. A proposal.
+	moveSlack = 0.03,
+	-- Supply words and cues (the client's CheeseCoach): "Running low" from lowAt pinches left of
+	-- PrepFood.MAX_PINCHES (a quarter); the "keep moving" line after stillAfter s of a held
+	-- pour with no cheese falling. Proposals.
+	lowAt = 12,
+	stillAfter = 0.45,
 	-- Notes: fewer than fewBelow or more than manyAbove pinches on the edible area; spread under
 	-- bunchedBelow.
 	fewBelow = 20,

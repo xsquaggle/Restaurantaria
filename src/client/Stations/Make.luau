@@ -21,9 +21,9 @@
 -- Sauce: a press on the dough is a pour unless it moves Config.Sauce.tapPixels first, then it is
 -- a spread (plan rev 6, D8); a drag from the pot pours where it is released. The live spread is
 -- the server's own spread function applied to the path so far. Cheese: tap the bowl to pick up
--- the shaker (that pours nothing), then press and hold over the board to pour; a finger may also
--- drag straight from the bowl, and pours once it is over the board (MakeCheese.pour:
--- by travel and, held still, by time); pinches are drawn at once and sent in batches of up to
+-- the shaker (that pours nothing), then press and hold over the board and move to pour; a finger
+-- may also drag straight from the bowl, and pours once it is over the board (MakeCheese.pour:
+-- one pinch at the press, then by travel alone; held still nothing falls); pinches are drawn at once and sent in batches of up to
 -- Config.Cheese.batchSize, one batch every Config.Cheese.batchGap s while held, the rest on
 -- release.
 -- Actions for one pizza go out one at a time, so a reply can never land on a later one.
@@ -50,6 +50,7 @@ local PrepFood = require(Shared.PrepFood)
 local Recipes = require(Shared.Recipes)
 local Parent = script.Parent.Parent
 local CheeseAdvice = require(Parent.CheeseAdvice)
+local CheeseCoach = require(Parent.CheeseCoach)
 local MakeLayers = require(Parent.MakeLayers)
 local Motion = require(Parent.Motion)
 local MotionPlan = require(Parent.MotionPlan)
@@ -350,8 +351,12 @@ function Make.new(ctx: any, container: Frame)
 	if strandsArt then
 		Art.apply(strands, "fx_cheese_falling_strands")
 	end
+	-- Tipped for as long as a pour is held with cheese left; the strands fall only while cheese
+	-- is really falling (the pour is by movement: held still, the bowl stays tipped and the
+	-- strands stop).
 	local pourShown = false
-	local function pouring(on: boolean)
+	local function pouring(on: boolean, falling: boolean?)
+		strands.Visible = on and falling ~= false and strandsArt
 		if on == pourShown then
 			return
 		end
@@ -359,7 +364,109 @@ function Make.new(ctx: any, container: Frame)
 		if tiltedArt then
 			Art.apply(shaker, if on then "tool_cheese_bowl_tilted" else "tool_cheese_bowl")
 		end
-		strands.Visible = on and strandsArt
+	end
+	-- The supply on the shaker itself (Lawson 2026-12-22: "It was very hard to tell I was
+	-- running out"): the same remaining-cheese track and fill as the tool column's gauge, small,
+	-- riding just above the shaker in the hand, where the player is looking while pouring. Not
+	-- a child of the shaker, so it stays level while the shaker shakes. Supplied art (Astra
+	-- r21); the bowl's own picture emptying is asked for as AR-76.
+	local handGauge: Frame
+	local handClip: Frame
+	local handFill: ImageLabel
+	local handScale: UIScale
+	local handW = math.floor(math.max(44, F * SHAKER_SIZE * 0.8))
+	do
+		local meta = Assets.Meta.cheeseGauge
+		local k = handW / meta.width
+		local h = handW * meta.height / meta.width
+		handGauge = Ui.new("Frame", {
+			Name = "ShakerSupply",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 1),
+			Size = UDim2.fromOffset(handW, h),
+			ZIndex = 22,
+			Visible = false,
+			Parent = hand,
+		})
+		handScale = Motion.scale(handGauge)
+		local track = Ui.new("ImageLabel", { Name = "Track", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 22, Parent = handGauge })
+		Art.apply(track, "ui_cheese_remaining_track")
+		handClip = Ui.new("Frame", {
+			Name = "Clip",
+			BackgroundTransparency = 1,
+			ClipsDescendants = true,
+			Position = UDim2.fromOffset(meta.clipX * k, meta.clipY * k),
+			Size = UDim2.fromOffset(meta.clipW * k, meta.clipH * k),
+			ZIndex = 23,
+			Parent = track,
+		})
+		handFill = Ui.new("ImageLabel", {
+			Name = "Fill",
+			BackgroundTransparency = 1,
+			Position = UDim2.fromOffset(-meta.clipX * k, -meta.clipY * k),
+			Size = UDim2.fromOffset(handW, h),
+			ZIndex = 23,
+			Parent = handClip,
+		})
+		Art.apply(handFill, "ui_cheese_remaining_fill")
+	end
+	-- The coach line (CheeseCoach): a short, large line on the board's top edge, on the
+	-- supplied hint chip, shown only while no cheese is falling (before the first pour, or a
+	-- held pour that stopped moving). Live text.
+	local coach: ImageLabel
+	local coachLabel: TextLabel
+	local coachScale: UIScale
+	do
+		local meta = Assets.Meta.hintChip
+		local textSize = CheeseCoach.textSize(compact)
+		local h = textSize + 14
+		coach = Ui.new("ImageLabel", {
+			Name = "CheeseCoach",
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Slice,
+			SliceCenter = meta.slice,
+			SliceScale = h / meta.height,
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.fromOffset(cx, cy - mat / 2 + (if compact then 2 else 8)),
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, h),
+			ZIndex = 19,
+			Visible = false,
+			Parent = dough,
+		}, {
+			Ui.new("UIPadding", { PaddingLeft = UDim.new(0, if compact then 14 else 22), PaddingRight = UDim.new(0, if compact then 14 else 22) }),
+		})
+		Art.apply(coach, "ui_hint_chip")
+		coachLabel = Ui.text({
+			Name = "Line",
+			Text = "",
+			FontFace = Theme.Font.display,
+			TextSize = textSize,
+			TextWrapped = false,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			AutomaticSize = Enum.AutomaticSize.X,
+			Size = UDim2.fromOffset(0, h),
+			ZIndex = 19,
+			Parent = coach,
+		})
+		coachScale = Motion.scale(coach)
+	end
+	local coachShown: string? = nil
+	local function showCoach(line: string?)
+		if line == coachShown then
+			return
+		end
+		coachShown = line
+		coach.Visible = line ~= nil
+		if line then
+			coachLabel.Text = line
+			if not Motion.reduced() then
+				Motion.pop(coachScale, 0.9, 1.08, 0.22)
+			end
+		else
+			Motion.stop(coachScale)
+			coachScale.Scale = 1
+		end
 	end
 	-- The player's sauce and cheese, between the dough and the hand.
 	local food = MakeLayers.new(dough, 5)
@@ -520,7 +627,8 @@ function Make.new(ctx: any, container: Frame)
 		Art.apply(gaugeFill, "ui_cheese_remaining_fill")
 	end
 	local gaugeShown = -1
-	local GAUGE_WORD = "Cheese left"
+	local gaugeState = "plenty"
+	local gaugeScale = Motion.scale(gauge)
 	local function showGauge(on: boolean, remaining: number)
 		gauge.Visible = on
 		if not on or remaining == gaugeShown then
@@ -529,12 +637,25 @@ function Make.new(ctx: any, container: Frame)
 		gaugeShown = remaining
 		local meta = Assets.Meta.cheeseGauge
 		local k = gaugeW / meta.width
-		local share = math.clamp(remaining / meta.capacity, 0, 1)
-		gaugeClip.Size = UDim2.fromOffset(meta.clipW * k * share, meta.clipH * k)
+		local supply = CheeseCoach.supply(remaining, meta.capacity)
+		gaugeClip.Size = UDim2.fromOffset(meta.clipW * k * supply.share, meta.clipH * k)
 		gaugeFill.Visible = remaining > 0
+		-- The shaker's own small gauge shows the same supply.
+		local hk = handW / meta.width
+		handClip.Size = UDim2.fromOffset(meta.clipW * hk * supply.share, meta.clipH * hk)
+		handFill.Visible = remaining > 0
 		-- No number (Lawson 2026-12-01: "48 left. 48 what, shreds of cheese?"): a plain label
-		-- over the bar, which alone shows how much is left. Wording is a proposal.
-		gaugeLabel.Text = if remaining > 0 then GAUGE_WORD else "Empty"
+		-- over the bar, which alone shows how much is left. From a quarter left the word says
+		-- so (Lawson 2026-12-22), and both gauges pop once as it changes. Wording is a proposal.
+		gaugeLabel.Text = supply.word
+		if supply.state ~= gaugeState then
+			local worse = supply.state ~= "plenty" and gaugeState ~= "empty"
+			gaugeState = supply.state
+			if worse and not Motion.reduced() then
+				Motion.pop(gaugeScale, 1, 1.18, 0.26)
+				Motion.pop(handScale, 1, 1.25, 0.26)
+			end
+		end
 	end
 
 	-- Step list: every step of this ticket in order. The current step sits on the nav's coral
@@ -1462,15 +1583,19 @@ function Make.new(ctx: any, container: Frame)
 	local shakerOn = false
 	local function showShaker(position: Vector3?)
 		shaker.Visible = position ~= nil
+		handGauge.Visible = position ~= nil
 		if position then
 			local o = dough.AbsolutePosition
 			shaker.Position = UDim2.fromOffset(position.X - o.X, position.Y - o.Y - 4)
+			handGauge.Position = UDim2.fromOffset(position.X - o.X, position.Y - o.Y - 4 - F * SHAKER_SIZE * 0.92)
 		end
 	end
 	local function putShakerBack()
 		pouring(false)
 		shakerOn = false
 		shaker.Visible = false
+		handGauge.Visible = false
+		showCoach(nil)
 		shaker.Rotation = 0
 		Motion.stop(shakerScale)
 		shakerScale.Scale = 1
@@ -2326,18 +2451,32 @@ function Make.new(ctx: any, container: Frame)
 				-- A cancelled touch stops the pour at once.
 				endLive(true)
 			else
-				-- Held still, the shaker keeps pouring (one pinch per Config.Cheese.flowTime).
-				local added = emitCheese(st, st.pour.tick(os.clock()))
-				flushCheese(st, false)
-				-- The shake stops with the flow: off the board, or no pinches left (the server's cap).
-				local flowing = not st.pour.stopped and cheeseRoom(st) > 0
-				pouring(flowing)
-				shaker.Rotation = if not flowing or Motion.reduced() then 0 else SHAKE_DEGREES * math.sin(os.clock() * SHAKE_RATE)
-				if added > 0 then
-					redraw()
-				end
+				-- Held still, nothing falls (MakeCheese.pour is by movement): the bowl stays
+				-- tipped, the strands and the shake stop until it moves again. They stop for
+				-- good off the board, or with no pinches left (the server's cap).
+				local room = cheeseRoom(st)
+				local held = not st.pour.stopped
+				local falling = CheeseCoach.flowing(held, st.pour.stillFor(os.clock()), room)
+				pouring(held and room > 0, falling)
+				shaker.Rotation = if not falling or Motion.reduced() then 0 else SHAKE_DEGREES * math.sin(os.clock() * SHAKE_RATE)
 			end
 		end
+		-- The coach line on the board follows the instant.
+		local line: string? = nil
+		if current and shakerOn and shown(current).step == "cheese" and not quietForExcellent() then
+			local m = shown(current)
+			st = live
+			local pour = if st and st.kind == "cheese" then st.pour else nil
+			local count = MakeCheese.count(m.cheese) + (if pour then #st.pending else 0)
+			line = CheeseCoach.line({
+				shakerOn = true,
+				held = pour ~= nil and not pour.stopped,
+				stillFor = if pour then pour.stillFor(os.clock()) else 0,
+				count = count,
+				room = PrepFood.MAX_PINCHES - count,
+			})
+		end
+		showCoach(line)
 	end
 
 	function station.setActive(active: boolean)
@@ -2409,7 +2548,8 @@ function Make.new(ctx: any, container: Frame)
 			return if advice then { text = advice } else nil
 		elseif m.step == "cheese" then
 			if MakeCheese.count(m.cheese) == 0 then
-				return { text = if shakerOn then "Press and hold over the pizza to shake on cheese" else "Tap the cheese to pick up the shaker" }
+				-- With the shaker in the hand the board's coach line has the words (CheeseCoach).
+				return if shakerOn then nil else { text = "Tap the cheese to pick up the shaker" }
 			end
 			-- Every shift: specific coverage guidance while more cheese can still go on.
 			local line = cheeseLine(m)
@@ -2487,7 +2627,9 @@ function Make.new(ctx: any, container: Frame)
 					if not shakerOn then
 						return { target = bowl, text = "Tap the cheese to pick up the shaker", from = if compact then "right" else "below", square = true }
 					end
-					return { target = pad, text = "Press and hold over the pizza to shake on cheese", from = side }
+					-- Before the first cheese the board's coach line has the words, so the glove
+					-- points without a line ("" as for the flour gauge); after it, the footer's.
+					return { target = pad, text = if MakeCheese.count(m.cheese) == 0 then "" else CheeseCoach.FOOTER_START, from = side }
 				end
 				-- Where the coverage falls short, as the strip says on later shifts.
 				local line = cheeseLine(m)

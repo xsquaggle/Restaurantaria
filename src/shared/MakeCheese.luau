@@ -1,6 +1,7 @@
 --!strict
 -- The Make tab's cheese step (Lawson, 2026-10-26): hold and drag over the sauce to sprinkle
--- shredded cheese, one pinch every PrepFood.PINCH_STEP of travel (PrepFood.sampler). The pinch
+-- shredded cheese, one pinch at the press and one every PrepFood.PINCH_STEP of travel
+-- (PrepFood.sampler; nothing falls while the pointer is held still, 2026-12-22). The pinch
 -- model, its footprint and its score are PrepFood's (cooking plan rev 6, 3.3); this module adds
 -- the server's batch check and the step's grade. Positions are dough-local, so the cheese
 -- follows the dough the player rolled.
@@ -97,62 +98,71 @@ end
 
 -- One held pour of the shaker (Lawson 2026-10-28: the cheese poured over the table as soon as
 -- the drag left the bowl; Astra r19 R19-03). Choosing the shaker pours nothing; the client calls
--- press() only for a fresh press made with the shaker already chosen. The flow then follows the
--- pointer's travel (PrepFood.sampler, one pinch every PINCH_STEP) and, held still, time (one
--- pinch every Config.Cheese.flowTime, so a deliberate still hold builds a pile), and only while
--- the pointer is over the board: a press off it pours nothing, and leaving it ends the pour, so
--- coming back needs a fresh press. tick() adds at most one pinch however long a frame stalled
--- (no catch-up burst). Every call returns the pinches it placed (dough-local); consecutive
--- pinches are at most PINCH_STEP apart, as the server checks.
+-- press() only for a fresh press made with the shaker already chosen.
+--
+-- Distance-based since 2026-12-22 (Lawson: "Make cheese dispensing primarily distance-based,
+-- with a small initial sprinkle and no continuous dispensing while stationary. Slow and fast
+-- gestures following the same path should produce comparable amounts."): the press drops one
+-- pinch, and after it cheese falls only with the pointer's travel, one pinch every PINCH_STEP
+-- (PrepFood.sampler, which interpolates along the path, so the amount does not depend on how
+-- many pointer samples a stroke had or how long it took). Held still, nothing more falls,
+-- however long. A hand that only trembles is still: travel counts once the pointer is
+-- Config.Cheese.moveSlack from where it last counted, so jitter never adds up to a pinch.
+-- Only while the pointer is over the board: a press off it pours nothing, and leaving it ends
+-- the pour, so coming back needs a fresh press. Every call returns the pinches it placed
+-- (dough-local); consecutive pinches are at most PINCH_STEP apart, as the server checks.
+-- stillFor(now) is how long since cheese last fell (the station's "keep moving" line and the
+-- shaker's falling strands read it); it never dispenses.
 export type Pour = {
 	stopped: boolean,
 	press: (q: Vec, onBoard: boolean, now: number) -> { Vec },
 	move: (q: Vec, onBoard: boolean, now: number) -> { Vec },
-	tick: (now: number) -> { Vec },
+	stillFor: (now: number) -> number,
 }
 
 function MakeCheese.pour(): Pour
 	local sampler = PrepFood.sampler()
-	local last: Vec? = nil
+	local anchor: Vec? = nil -- the last pointer position whose travel was counted
 	local lastPinch = 0
 	local pour = {} :: Pour
 	pour.stopped = false
 	function pour.press(q: Vec, onBoard: boolean, now: number): { Vec }
-		if pour.stopped or last then
+		if pour.stopped or anchor then
 			return {}
 		end
 		if not onBoard then
 			pour.stopped = true
 			return {}
 		end
-		last, lastPinch = { x = q.x, y = q.y }, now
+		anchor, lastPinch = { x = q.x, y = q.y }, now
 		return sampler.feed(q)
 	end
 	function pour.move(q: Vec, onBoard: boolean, now: number): { Vec }
-		if pour.stopped or not last then
+		local from = anchor
+		if pour.stopped or not from then
 			return {}
 		end
 		if not onBoard then
 			pour.stopped = true
 			return {}
 		end
+		local dx, dy = q.x - from.x, q.y - from.y
+		local slack = Config.Cheese.moveSlack
+		if dx * dx + dy * dy < slack * slack then
+			return {}
+		end
 		local placed = sampler.feed(q)
-		last = { x = q.x, y = q.y }
+		anchor = { x = q.x, y = q.y }
 		if #placed > 0 then
 			lastPinch = now
 		end
 		return placed
 	end
-	function pour.tick(now: number): { Vec }
-		local at = last
-		local gap = Config.Cheese.flowTime
-		if pour.stopped or not at or now - lastPinch < gap then
-			return {}
+	function pour.stillFor(now: number): number
+		if pour.stopped or not anchor then
+			return 0
 		end
-		-- Keep the cadence across frames (a pinch every flowTime, not every whole frame past
-		-- it), but after a stall start afresh instead of catching up.
-		lastPinch = if now - lastPinch < 2 * gap then lastPinch + gap else now
-		return { { x = at.x, y = at.y } }
+		return math.max(0, now - lastPinch)
 	end
 	return pour
 end
