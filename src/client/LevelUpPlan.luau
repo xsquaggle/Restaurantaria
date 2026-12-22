@@ -153,6 +153,18 @@ function LevelUpPlan.layout(area: Vector2, compact: boolean, offers: number, unl
 		local name: Box = { x = padX, y = pill.y - math.max(round(4 * s), 2) - nameH, w = cardW - 2 * padX, h = nameH }
 		local top = math.max(round(10 * s), 5)
 		local side = math.min(name.y - math.max(round(2 * s), 1) - top, cardW - 2 * math.max(round(28 * s), 10))
+		-- The picture's art (the round shape inside its square) also stays clear of the chosen
+		-- card's check at its largest, in the card's upper right corner.
+		local checkD = math.max(26, round(60 * s))
+		local checkAt = round(checkD * LevelUpPlan.CHECK_INSET)
+		local checkR = checkD / 2 * LevelUpPlan.PICK.checkPeak
+		local function clearOfCheck(sd: number): number
+			local py = top + math.max(round((name.y - top - sd) / 2), 0) + sd / 2
+			return math.sqrt((cardW / 2 - checkAt) ^ 2 + (checkAt - py) ^ 2) - checkR - sd / 2
+		end
+		while side > LevelUpPlan.PICTURE_FLOOR and clearOfCheck(side) < 0.6 do
+			side -= 1
+		end
 		local picture: Box = { x = round((cardW - side) / 2), y = top + math.max(round((name.y - top - side) / 2), 0), w = side, h = side }
 		local layout: Layout = {
 			s = s,

@@ -1710,9 +1710,10 @@ local function refreshLevelUp(snap: any)
 				ctx.levelShown = level
 				refreshHud(ctx.snapshot)
 				Shine.sheen(nil, ui.chefFrame, { life = 0.5, z = 6, peak = 0.35, corner = UDim.new(1, 0) })
-				-- The summary's bar starts the new level and fills to where the XP stands.
-				if ctx.summaryShow and ctx.summarySnap then
-					SummaryCard.refill(ctx.summaryShow, SummaryLines.model(ctx.summarySnap, Progression.curve, SummaryLines.upNext, levelStage(ctx.summarySnap)))
+				-- The summary's bar starts the new level and fills to where the XP stands. From the
+				-- newest snapshot: the summary's own is not renewed by a perk choice.
+				if ctx.summaryShow and ctx.snapshot.finished == true then
+					SummaryCard.refill(ctx.summaryShow, SummaryLines.model(ctx.snapshot, Progression.curve, SummaryLines.upNext, levelStage(ctx.snapshot)))
 				end
 			end,
 			landed = function()

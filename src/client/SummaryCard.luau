@@ -1822,6 +1822,11 @@ function SummaryCard.refill(show: Show, model: any)
 	local view = show.view
 	local bar = model.bar
 	local clip = view.fillClip
+	-- What the next level brings is the level after the one just given.
+	local upNext = view.caption and view.caption:FindFirstChild("UpNext")
+	if upNext and upNext:IsA("TextLabel") then
+		upNext.Text = model.upNext or ""
+	end
 	if not bar or not clip or show.closed or Motion.reduced() then
 		writeBar(view, model)
 		return
