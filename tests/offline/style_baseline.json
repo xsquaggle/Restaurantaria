@@ -24,11 +24,6 @@
   "font": 0,
   "tween": 0
  },
- "LevelUpCard.luau": {
-  "colour": 21,
-  "font": 0,
-  "tween": 0
- },
  "Main.client.luau": {
   "colour": 3,
   "font": 1,
