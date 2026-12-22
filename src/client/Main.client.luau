@@ -39,6 +39,7 @@ local ChefPill = require(script.Parent.ChefPill)
 local PaperCard = require(script.Parent.PaperCard)
 local HudPlan = require(script.Parent.HudPlan)
 local TabFx = require(script.Parent.TabFx)
+local GradeCard = require(script.Parent.GradeCard)
 local Shine = require(script.Parent.Shine)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
@@ -218,6 +219,9 @@ local ctx: any = {
 	openShop = nil :: (() -> ())?,
 	-- The level-up card on screen (LevelUpCard), if any.
 	levelCard = nil :: any,
+	-- The grade card playing over the Order room after a serve (GradeCard), or waiting for the
+	-- guest's reaction to pass; nil when none. The shift summary and "View receipt" wait for it.
+	gradeCard = nil :: any,
 	-- The last level a level-up handed to the top bar's level pill (its reward reached it).
 	levelShown = nil :: number?,
 	-- The coin shop on screen (Shop), if any.
@@ -1529,7 +1533,7 @@ end
 local function refreshViewReceipt(snap: any)
 	local b = ui.viewReceipt
 	local customer = if ctx.lastServed then ctx.customer(snap, ctx.lastServed) else nil
-	local open = ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil
+	local open = ctx.gradeCard ~= nil or (ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil)
 	-- Not while a serve is in flight either: its receipt is about to play.
 	local show = customer ~= nil and customer.result ~= nil and not open and not snap.finished and ctx.serving == 0
 	if show ~= b.frame.Visible then
@@ -1545,7 +1549,7 @@ local function refreshSummary(snap: any)
 	local summary = ui.summary
 	-- The last order's result stays in front until it is closed, then the summary shows
 	-- (Astra Reply 23); closing it refreshes, which lands here again.
-	local waiting = snap.finished == true and (ctx.serving > 0 or (ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil))
+	local waiting = snap.finished == true and (ctx.serving > 0 or ctx.gradeCard ~= nil or (ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil))
 	summary.Visible = snap.finished == true and not waiting
 	ui.hudScrim.Visible = (snap.finished == true and not waiting) or ctx.paper ~= nil
 	if waiting then
@@ -2150,6 +2154,40 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 			if not Motion.reduced() then
 				Motion.settle(toast, 6, ServeSequence.T.reducedFade + 0.04)
 			end
+		elseif ctx.station == "Order" and GradeCard.available() then
+			-- Lawson, 22 Dec 2026: the grade gets the level-up's burst, impact and lettering.
+			-- It plays in the middle of the room once the guest has reacted; the receipt is
+			-- filed at once and waits behind "View receipt". A new serve replaces it.
+			toast.Visible = false
+			leave()
+			if ctx.gradeCard then
+				ctx.gradeCard:destroy()
+			end
+			local pending = { destroy = function() end }
+			ctx.gradeCard = pending
+			Motion.after(Motion.keyOf(ui.root, "grade"), lead, function()
+				if ctx.gradeCard ~= pending then
+					return
+				end
+				local rootAt, rootSize = ui.root.AbsolutePosition, ui.root.AbsoluteSize
+				local railX = ui.toastHolder.AbsolutePosition.X - rootAt.X
+				local shown: any
+				shown = GradeCard.show(ui.root, rootSize, compact, model, {
+					centre = Vector2.new(math.max(railX, rootSize.X * 0.5) / 2, (ui.navTop or rootSize.Y) * 0.42),
+					wallet = ui.coins,
+					receipt = ui.toastHolder,
+					landed = function(_n: number, _of: number)
+						Motion.pop(Motion.scale(ui.coins), 1, 1.25, 0.16)
+					end,
+					gone = function()
+						if ctx.gradeCard == shown then
+							ctx.gradeCard = nil
+							ctx.refresh()
+						end
+					end,
+				})
+				ctx.gradeCard = shown
+			end)
 		else
 			receipt:play(tl)
 		end
