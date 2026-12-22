@@ -18,6 +18,7 @@ local Goals = require(Shared.Goals)
 local MakeCheese = require(Shared.MakeCheese)
 local Progression = require(Shared.Progression)
 local Scoring = require(Shared.Scoring)
+local AvatarFace = require(script.Parent.AvatarFace)
 local CheeseAdvice = require(script.Parent.CheeseAdvice)
 local LevelUpCard = require(script.Parent.LevelUpCard)
 local Remote = require(script.Parent.Remote)
@@ -1559,6 +1560,11 @@ local function refreshSummary(snap: any)
 	-- (Astra Reply 23); closing it refreshes, which lands here again.
 	local waiting = snap.finished == true and (ctx.serving > 0 or ctx.gradeCard ~= nil or (ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil))
 	summary.Visible = snap.finished == true and not waiting
+	-- The rail's own "Shift complete" note would show round the card's edge (cut off by it on a
+	-- phone); the card says it.
+	if summary.Visible then
+		ui.railNote.frame.Visible = false
+	end
 	ui.hudScrim.Visible = (snap.finished == true and not waiting) or ctx.paper ~= nil
 	if waiting then
 		return
@@ -1685,7 +1691,11 @@ local function refreshSummary(snap: any)
 				ctx.openShop()
 			end
 		end
-		else nil)
+		else nil, function(slot: GuiObject, px: number, guest: any): boolean
+		-- A guest's face on the card: the avatar the room showed for them (or their look's own).
+		local order = ui.stations.Order
+		return AvatarFace.fill(slot, px, guest.look, if order.avatarOf then order.avatarOf(guest) else nil)
+	end)
 	ctx.summaryShape = shape
 	ctx.summaryShow = SummaryCard.show(view, model, cue)
 end

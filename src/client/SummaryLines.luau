@@ -54,11 +54,16 @@ export type XpBar = {
 	rankUp: boolean, -- the award crosses a threshold (definitive only once counted)
 }
 
+export type Guest = { id: number?, look: string?, name: string?, grade: number, coins: number }
+
 export type Model = {
 	day: number?,
 	-- The day's card by name ("Pizza Friday"); nil on a plain day.
 	cardName: string?,
 	served: number,
+	-- The guests served, in the order they came, each with the grade they gave and what they
+	-- paid (the order's coins and whatever was paid beside them). Only those with a result.
+	guests: { Guest },
 	coins: number,
 	bonus: number,
 	xpEarned: number,
@@ -200,9 +205,20 @@ end
 function SummaryLines.model(snap: any, xpPerRank: any, nextUnlock: ((number) -> string?)?, stage: Stage?): Model
 	local profile = snap.profile or {}
 	local served = 0
+	local guests: { Guest } = {}
 	for _, c in snap.customers or {} do
 		if c.status == "served" then
 			served += 1
+			local r = c.result
+			if type(r) == "table" and type(r.overall) == "number" then
+				table.insert(guests, {
+					id = c.id,
+					look = c.look,
+					name = c.name,
+					grade = math.floor(r.overall + 0.5),
+					coins = math.max((r.tip or 0) + (r.jarCoins or 0) + (r.perkCoins or 0) + (r.dayCoins or 0), 0),
+				})
+			end
 		end
 	end
 	local settled = SummaryLines.settled(snap)
@@ -224,6 +240,7 @@ function SummaryLines.model(snap: any, xpPerRank: any, nextUnlock: ((number) -> 
 		day = day,
 		cardName = if snap.card and DayCards.ById[snap.card] then DayCards.ById[snap.card].name else nil,
 		served = served,
+		guests = guests,
 		coins = snap.tips or 0,
 		bonus = snap.tutorialBonus or 0,
 		xpEarned = earned,

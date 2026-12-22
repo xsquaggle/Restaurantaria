@@ -346,6 +346,71 @@ do
 	check("reduced later showing: nothing plays", #tl, 0)
 end
 
+-- The day's guests arrive before the coins, which then fly from them into the total
+-- (Lawson, 22 Dec 2026).
+do
+	local plain = MotionPlan.rewardTimeline(30, 0, 30, true, true, false)
+	local tl = MotionPlan.rewardTimeline(30, 0, 30, true, true, false, 3)
+	check("guests: their own phase after the heading", names(tl), "panel,heading,guests,impact,coins,coinsDone,xpArrive,xpCount,xpFill,xpDone")
+	local guests = MotionPlan.find(tl, "guests") :: MotionPlan.Phase
+	local heading = MotionPlan.find(tl, "heading") :: MotionPlan.Phase
+	local impact = MotionPlan.find(tl, "impact") :: MotionPlan.Phase
+	check("guests: after the heading", near(guests.start, heading.start + heading.duration), true)
+	check("guests: the coins wait for them", near(impact.start, guests.start + guests.duration), true)
+	check("guests: nothing else changes length", near(MotionPlan.total(tl), MotionPlan.total(plain) + guests.duration), true)
+	check("guests: three take about half a second", guests.duration > 0.4 and guests.duration < 0.75, true)
+	check("guests: a crowd is bounded", MotionPlan.guestsDuration(40) <= 1.1, true)
+	check("guests: a crowd is shown as the most the card holds", near(MotionPlan.guestsDuration(40), MotionPlan.guestsDuration(T.guestsShown)), true)
+	check("guests: none, no phase", names(MotionPlan.rewardTimeline(30, 0, 30, true, true, false, 0)), names(plain))
+	check("guests: reduced motion still only fades", names(MotionPlan.rewardTimeline(30, 0, 30, true, true, true, 3)), "fade")
+	check("guests: a later showing replays nothing", #MotionPlan.rewardTimeline(30, 0, 30, false, true, false, 3), 0)
+
+	local function thrown(flights: { MotionPlan.Flight }, guest: number): number
+		local n = 0
+		for _, f in flights do
+			if f.guest == guest then
+				n += 1
+			end
+		end
+		return n
+	end
+	local flights = MotionPlan.coinFlights({ 11, 11, 11 }, 33, 1.2)
+	check("flights: at most the cap", #flights, T.flightMax)
+	check("flights: equal payers throw equally", thrown(flights, 1) == 4 and thrown(flights, 2) == 4 and thrown(flights, 3) == 4, true)
+	local ordered, inside = true, true
+	for i, f in flights do
+		if i > 1 and (f.leave < flights[i - 1].leave or f.guest < flights[i - 1].guest) then
+			ordered = false
+		end
+		if f.leave < -1e-9 or f.land > 1.2 - T.flightTail + 1e-9 or not near(f.land - f.leave, T.flightTime) then
+			inside = false
+		end
+	end
+	check("flights: one guest after another, in order", ordered, true)
+	check("flights: all land inside the count", inside, true)
+	check("flights: the last lands just before the count ends", near(flights[#flights].land, 1.2 - T.flightTail), true)
+	flights = MotionPlan.coinFlights({ 2, 0, 1 }, 3, 0.9)
+	check("flights: a small award, one coin each", #flights, 3)
+	check("flights: a guest who paid nothing throws nothing", thrown(flights, 2), 0)
+	check("flights: shares follow what was paid", thrown(flights, 1) == 2 and thrown(flights, 3) == 1, true)
+	check("flights: never bunched closer than they can be told apart", flights[2].leave - flights[1].leave >= 0.15, true)
+	check("flights: nothing paid, nothing flies", #MotionPlan.coinFlights({ 0, 0 }, 0, 1.2), 0)
+	check("flights: a count too short for a flight has none", #MotionPlan.coinFlights({ 5 }, 5, 0.3), 0)
+	flights = MotionPlan.coinFlights({ 20, 5, 8 }, 33, 1.5)
+	check("flights: uneven shares add up to the cap", #flights, T.flightMax)
+	check("flights: the biggest payer throws the most", thrown(flights, 1) > thrown(flights, 3) and thrown(flights, 3) > thrown(flights, 2), true)
+
+	flights = MotionPlan.coinFlights({ 11, 11, 11 }, 33, 1.2)
+	check("landed: none at the start", MotionPlan.landed(flights, 0), 0)
+	check("landed: one as the first arrives", MotionPlan.landed(flights, flights[1].land), 1)
+	check("landed: all at the end", MotionPlan.landed(flights, 1.2), #flights)
+	check("total: nothing before a landing", MotionPlan.landedTotal(33, 0, 12), 0)
+	check("total: a share for each landing", MotionPlan.landedTotal(33, 6, 12), 16)
+	check("total: the whole award with the last coin", MotionPlan.landedTotal(33, 12, 12), 33)
+	check("total: never more than the award", MotionPlan.landedTotal(33, 11, 12) < 33, true)
+	check("total: no flights, the whole award", MotionPlan.landedTotal(33, 0, 0), 33)
+end
+
 -- Confetti and the save line (Lawson 2026-10-28).
 do
 	check("confetti: the phone throws fewer", T.confettiCompact < T.confetti, true)

@@ -69,6 +69,27 @@ end
 local m = SummaryLines.model(snap("pending", false, 40, 30), 100)
 check("model pending: day from receipt", m.day, 3)
 check("model pending: served", m.served, 2)
+check("model pending: no results, no guests", #m.guests, 0)
+do
+	-- The day's guests: only served ones with a result, in the order they came, with their
+	-- grade and everything they paid.
+	local s2 = snap("saved", true, 70, 30)
+	s2.customers = {
+		{ id = 4, status = "served", look = "friend:12", name = "Ada", result = { overall = 93, tip = 11, jarCoins = 1, perkCoins = 2, dayCoins = 3 } },
+		{ id = 5, status = "waiting", look = "pool:2", name = "Bo" },
+		{ id = 6, status = "served", look = "pool:3", name = "Cy", result = { overall = 49.6, tip = 0 } },
+		{ id = 7, status = "served", look = "pool:4", name = "Di" },
+	}
+	local g = SummaryLines.model(s2, 100).guests
+	check("guests: served ones with a result", #g, 2)
+	check("guests: served count is unchanged", SummaryLines.model(s2, 100).served, 3)
+	check("guests: in the order they came", g[1].id == 4 and g[2].id == 6, true)
+	check("guests: the look and the name", g[1].look == "friend:12" and g[1].name == "Ada", true)
+	check("guests: the grade", g[1].grade, 93)
+	check("guests: a part grade rounds", g[2].grade, 50)
+	check("guests: everything paid", g[1].coins, 17)
+	check("guests: nothing paid is nothing", g[2].coins, 0)
+end
 check("model pending: coins", m.coins, 7)
 check("model pending: xp earned", m.xpEarned, 30)
 check("model pending: bar not counted", m.bar and m.bar.counted, false)
