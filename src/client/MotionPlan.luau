@@ -557,4 +557,87 @@ function MotionPlan.savedFade(since: number): number
 	return easeInOut((since - MotionPlan.savedFadeStart()) / T.saveFade)
 end
 
+-- ------------------------------------------------------------------------------------------
+-- THE HOUSE FEEL (STYLE.md). Set 2026-12-21 from the level-up preview Lawson approved. Every
+-- screen takes its springs, staggers and touch numbers from here; a screen's own timing table
+-- says only WHEN its beats happen.
+
+-- A damped spring from 0 to 1 at t seconds: f cycles a second, z damping (1 = no overshoot).
+function MotionPlan.spring(t: number, f: number, z: number): number
+	if t <= 0 then
+		return 0
+	end
+	local w = 2 * math.pi * f
+	local wd = w * math.sqrt(1 - z * z)
+	return 1 - math.exp(-z * w * t) * (math.cos(wd * t) + (z * w / wd) * math.sin(wd * t))
+end
+
+export type Spring = { f: number, z: number }
+-- The four arrivals. Nothing arrives on a plain ease.
+MotionPlan.SPRING = {
+	pop = { f = 3.6, z = 0.40 }, -- letters, pictures, short words: 25% overshoot
+	settle = { f = 3.0, z = 0.50 }, -- cards and panels landing: 16%
+	unfold = { f = 2.9, z = 0.60 }, -- a panel opening or growing: 10%
+	wobble = { f = 3.3, z = 0.36 }, -- a tilt coming upright: 30%
+} :: { [string]: Spring }
+
+function MotionPlan.sprung(t: number, preset: Spring): number
+	return MotionPlan.spring(t, preset.f, preset.z)
+end
+
+-- How far past 1 a preset goes at its first peak (0.25 = 25%).
+function MotionPlan.overshoot(preset: Spring): number
+	return math.exp(-math.pi * preset.z / math.sqrt(1 - preset.z * preset.z))
+end
+
+-- Seconds after which a preset stays within 2% of 1: when an arrival counts as over.
+function MotionPlan.springRest(preset: Spring): number
+	return -math.log(0.02 * math.sqrt(1 - preset.z * preset.z)) / (preset.z * 2 * math.pi * preset.f)
+end
+
+-- Exits speed up as they go (arrivals spring, exits are quick).
+function MotionPlan.easeIn(p: number): number
+	p = clamp01(p)
+	return p * p * p
+end
+
+-- A ring that dies away: 1 at t = 0, f cycles a second, k how fast it dies. A squash on
+-- landing and a shake are both this.
+function MotionPlan.ring(t: number, f: number, k: number): number
+	if t <= 0 then
+		return 0
+	end
+	return math.exp(-k * t) * math.cos(2 * math.pi * f * t)
+end
+
+MotionPlan.FEEL = {
+	-- Groups never arrive at once: seconds between letters, and between cards or rows.
+	letterGap = 0.045,
+	cardGap = 0.09,
+	-- An exit takes this share of the arrival it undoes; a whole screen leaves in screenLeave.
+	exitShare = 2 / 3,
+	screenLeave = 0.22,
+	-- Touch: a press shows within pressIn, a pointer within hoverIn.
+	pressIn = 0.07,
+	hoverIn = 0.14,
+	buttonPress = 0.97, -- a button's squeeze (Astra r15)
+	cardPress = 0.94, -- a card's squeeze, with Theme.Light.pressTint
+	hoverLift = 7, -- px at desktop size
+	hoverGrow = 1.04,
+	-- Weight: only the biggest landing on a screen freezes and shakes.
+	freezeMin = 0.03,
+	freezeMax = 0.055,
+	shakeMin = 3, -- px
+	shakeMax = 12,
+	shakeDies = 0.3,
+	-- Staging limits.
+	emptyMax = 0.15, -- a panel may be bigger than what is on it for this long
+	skipReady = 0.15, -- after a skipping tap the screen can be used within this
+	firstTap = 2.5, -- seconds to the first tap on an ordinary screen
+	firstTapRare = 4, -- and on a rare reward
+	idleMin = 2, -- while waiting for the player something small moves every 2 to 3 s
+	idleMax = 3,
+	frontEffectMax = 0.8, -- anything in front of the content is gone within this
+}
+
 return MotionPlan

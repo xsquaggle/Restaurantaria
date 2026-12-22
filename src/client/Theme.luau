@@ -52,4 +52,43 @@ Theme.Motion = {
 	toastSeconds = 4.5,
 }
 
+-- ------------------------------------------------------------------------------------------
+-- THE HOUSE LOOK (STYLE.md). Set 2026-12-21 from the level-up Lawson approved (picture of
+-- 2026-12-20, moving preview of 2026-12-21). Every screen takes its lettering, light and
+-- press colours from here; a screen file holds no colour of its own.
+
+-- Chunky lettering in live text: a face tinted top to bottom with an outline, standing on a
+-- darker side below it. `stroke` and `depth` are shares of the text's size, so the weight
+-- holds on every screen. The colours are read from the approved picture.
+export type LetterStyle = { top: Color3, bottom: Color3, outline: Color3, side: Color3, stroke: number, depth: number }
+local function letters(top: string, bottom: string, outline: string, side: string, stroke: number, depth: number): LetterStyle
+	return { top = Color3.fromHex(top), bottom = Color3.fromHex(bottom), outline = Color3.fromHex(outline), side = Color3.fromHex(side), stroke = stroke, depth = depth }
+end
+Theme.Lettering = {
+	-- A screen's title and other hero words: cream on brown.
+	word = letters("#FFFDF4", "#F4BE84", "#482011", "#8A4320", 0.055, 0.1),
+	-- The one thing on a screen that was won or counts: gold.
+	number = letters("#FFEA5A", "#F5981B", "#482011", "#9A4A12", 0.055, 0.1),
+	-- A name on a card or a button face.
+	name = letters("#FFFEFA", "#FFEBC4", "#482011", "#8A4320", 0.075, 0.1),
+	-- A stamp of success ("UNLOCKED!", "Excellent"): green.
+	stamp = letters("#CBFD84", "#7CF25C", "#104824", "#0B3518", 0.07, 0.09),
+}
+
+-- Light and touch. Light is warm and sits behind the hero; a press warms, it never greys.
+Theme.Light = {
+	ray = Color3.fromRGB(255, 232, 168),
+	edge = Color3.fromRGB(255, 212, 120),
+	flash = Color3.fromHex("#FFF7E0"),
+	pressTint = Color3.fromHex("#E9A24A"),
+	pressTintStrength = 0.24,
+	-- Words on the mint pill and the green strip.
+	onMint = Color3.fromHex("#154E4B"),
+	onGreen = Color3.fromHex("#234930"),
+	note = Color3.fromHex("#3F6B45"),
+}
+
+-- Text floors in px (binding since 2026-10-19): primary, secondary, a heading on a phone.
+Theme.Type = { primary = 16, secondary = 14, compactHeading = 18 }
+
 return Theme

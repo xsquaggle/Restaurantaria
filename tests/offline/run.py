@@ -21,6 +21,7 @@ DEFAULT_CHECKS = [
     "tests/load_retry_check.luau",
     "tests/summary_lines_check.luau",
     "tests/motion_check.luau",
+    "tests/style_check.luau",
     "tests/motion_order_check.luau",
     "tests/layout_result_check.luau",
     "tests/prep_check.luau",

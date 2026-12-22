@@ -36,6 +36,9 @@ LevelUpPlan.PICTURE = {
 	cardAspect = 360 / 272,
 }
 
+-- A perk's picture is never smaller than this, px.
+LevelUpPlan.PICTURE_FLOOR = 40
+
 export type Box = { x: number, y: number, w: number, h: number }
 -- Everything in px of the summary layer's own units. panel: from the layer's top left. title,
 -- banner, choose and cards: from the panel's top left. picture, name and pill: from a card's.
@@ -90,11 +93,11 @@ function LevelUpPlan.layout(area: Vector2, compact: boolean, offers: number, unl
 	local w = math.min(maxW, math.floor(h * (if compact then 2.14 else 2)))
 	h = math.min(h, math.floor(w / 1.45))
 
-	local function build(hh: number): (Layout, number)
+	local function build(hh: number, squeeze: number): (Layout, number)
 		local s = math.min(w / P.panelW, hh / P.panelH)
 		-- A phone's rows above the cards are a little tighter than the picture's, so the cards
 		-- keep room for a picture, a name and a benefit at their floors.
-		local tight = if compact then 0.85 else 1
+		local tight = (if compact then 0.85 else 1) * squeeze
 		local frame = round(P.frame * s)
 		local titleRow = round(P.titleRow * s * tight)
 		local titleSize = math.max(round(P.titleSize * s * tight), 30)
@@ -173,12 +176,20 @@ function LevelUpPlan.layout(area: Vector2, compact: boolean, offers: number, unl
 		return layout, cardW
 	end
 
-	local layout, cardW = build(h)
+	local layout, cardW = build(h, 1)
+	-- A very short phone with a benefit on two lines: the rows above the cards give up a little
+	-- more, so the perk's picture never falls under PICTURE_FLOOR.
+	for _, squeeze in { 0.85, 0.7, 0.6 } do
+		if not compact or layout.picture.w >= LevelUpPlan.PICTURE_FLOOR then
+			break
+		end
+		layout, cardW = build(h, squeeze)
+	end
 	-- On a squarer screen (an iPad) the cards would stand much taller than they are wide: the
 	-- panel gives the difference back, so they keep close to the picture's shape.
 	local tall = layout.cards[1].h - math.floor(cardW * 0.95)
 	if tall > 0 and not compact then
-		layout = build(h - tall)
+		layout = build(h - tall, 1)
 	end
 	return layout
 end
@@ -345,25 +356,29 @@ LevelUpPlan.T = {
 	breatheTo = 1.035,
 	raysSpin = 7, -- degrees a second
 	-- A pointer over a card (desktop) lifts it.
-	hoverScale = 1.035,
-	hoverLift = 5,
+	hoverScale = 1.04,
+	hoverLift = 7,
 	hover = 0.14,
 	-- A press sinks the card into its lip; the release lets it back.
-	pressScale = 0.955,
+	pressScale = 0.94,
 	pressSink = 3,
 	pressIn = 0.07,
 	pressOut = 0.12,
 	-- The choice: the chosen card pops and keeps a little of it, its picture celebrates, a ring
 	-- and sparkles leave it, a check lands on its corner; the others step back and dim.
-	chosenPeak = 1.11,
-	chosenRest = 1.05,
+	-- The chosen card grows downward from its top edge (LevelUpPlan.checkClear: it and its
+	-- check stay clear of the line above); the others drop, tip away and fade.
+	chosenPeak = 1.095,
+	chosenRest = 1.08,
 	chosenPop = 0.4,
 	chosenLift = 6,
 	othersTo = 0.93,
-	othersDim = 0.55, -- transparency the others' fade ends on
+	othersDim = 0.62, -- transparency the others' fade ends on
+	othersDrop = 30,
+	othersTip = 7,
 	others = 0.26,
 	checkFrom = 0.2,
-	checkPeak = 1.3,
+	checkPeak = 1.2,
 	checkTilt = -24,
 	check = 0.36,
 	checkAt = 0.12,
@@ -384,6 +399,65 @@ LevelUpPlan.T = {
 	-- Reduced motion: short fades only.
 	reducedFade = 0.12,
 }
+
+-- The chosen card's check: its diameter and how far its centre lies inside the card's upper
+-- right corner (the same on both axes), px of the layer.
+LevelUpPlan.CHECK_INSET = 0.72
+function LevelUpPlan.check(L: Layout): (number, number)
+	local d = math.max(26, round(60 * L.s))
+	return d, round(d * LevelUpPlan.CHECK_INSET)
+end
+
+-- The least room, px, between the check and the words of the line above the cards at any
+-- moment of a choice: the card at the top of its pop (it grows from its top edge, so only its
+-- lift raises it), the check at the top of its own. `k` is the card's motion scale. Words are
+-- taken to reach half their size under the row's middle; the refused-save line counts too.
+LevelUpPlan.CHECK_CLEAR = 6
+function LevelUpPlan.checkClear(L: Layout, k: number): number
+	local T = LevelUpPlan.T
+	local d, inset = LevelUpPlan.check(L)
+	local words = math.max(L.chooseText, L.chooseNote, 16)
+	local wordsBottom = L.choose.y + L.choose.h / 2 + words / 2
+	local top = L.cards[1].y - T.chosenLift * k + inset * T.chosenPeak - d / 2 * T.chosenPeak * T.checkPeak
+	return top - wordsBottom
+end
+
+-- Whether the check at the top of its pop reaches a sparkle of the card's picture (g: a glint
+-- of LevelUpPlan.Pictures). The card fades such a sparkle as the check lands.
+function LevelUpPlan.checkCovers(L: Layout, i: number, g: { x: number, y: number, size: number }): boolean
+	local T = LevelUpPlan.T
+	local d, inset = LevelUpPlan.check(L)
+	local r = d / 2 * T.checkPeak
+	local cx, cy = L.cards[i].w - inset, inset
+	local gx, gy = L.picture.x + g.x * L.picture.w, L.picture.y + g.y * L.picture.h
+	local gr = math.max(8, round(L.picture.w * g.size)) / 2
+	return (cx - gx) ^ 2 + (cy - gy) ^ 2 < (r + gr) ^ 2
+end
+
+-- Room, px, between the check at the top of its pop and the picture's art, taken as the
+-- round shape inside its square. Under 0 they would touch.
+function LevelUpPlan.checkFromPicture(L: Layout, i: number): number
+	local T = LevelUpPlan.T
+	local d, inset = LevelUpPlan.check(L)
+	local cx, cy = L.cards[i].w - inset, inset
+	local px, py = L.picture.x + L.picture.w / 2, L.picture.y + L.picture.h / 2
+	return math.sqrt((cx - px) ^ 2 + (cy - py) ^ 2) - d / 2 * T.checkPeak - L.picture.w / 2
+end
+
+-- The order the offered perks are shown in at `level`: the same perks, turned round by the
+-- level, so the first card is not the same perk every time. Returns positions into the offer.
+function LevelUpPlan.order(offers: number, level: number): { number }
+	local out = {}
+	for i = 1, offers do
+		out[i] = (i - 1 + level) % offers + 1
+	end
+	return out
+end
+
+-- The line above the cards once a perk is picked: the question gives way to the answer.
+function LevelUpPlan.picked(name: string): string
+	return name .. "!"
+end
 
 -- When card `i` of the deal starts.
 function LevelUpPlan.dealStart(i: number): number

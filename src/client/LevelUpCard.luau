@@ -339,7 +339,11 @@ export type View = {
 
 type Card = {
 	id: string,
+	name: string,
 	index: number,
+	height: number, -- the card's own height, px
+	pin: number, -- 1: it grows from its top edge (the chosen card)
+	away: number, -- the side it tips to when another card is chosen: -1 left, 1 right
 	slot: Frame,
 	float: Frame,
 	body: Frame,
@@ -349,7 +353,7 @@ type Card = {
 	picture: Frame?,
 	pictureScale: UIScale?,
 	pieces: { { holder: Frame, image: ImageLabel, piece: LevelUpPlan.Piece } },
-	glints: { { image: ImageLabel, px: number, k: number } },
+	glints: { { image: ImageLabel, px: number, k: number, underCheck: boolean } },
 	pill: GuiObject?,
 	check: Frame?,
 	glow: Shine.EdgeGlow,
@@ -413,6 +417,13 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		if perk then
 			table.insert(offer, perk)
 		end
+	end
+	do
+		local shown = {}
+		for i, at in LevelUpPlan.order(#offer, level) do
+			shown[i] = offer[at]
+		end
+		offer = shown
 	end
 	local unlock = Progression.Unlocks[level]
 	local L = LevelUpPlan.layout(area, compact, #offer, unlock ~= nil, function(size: number): number
@@ -681,6 +692,9 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	if chooseAmount then
 		gilded(chooseWords, chooseBefore, chooseAmount, chooseAfter, INK.gold, INK.goldEdge, math.max(1, math.round(L.chooseText * 0.07)))
 	end
+	-- The answer that takes the question's place once a perk is picked.
+	local pickedWords = Ui.text({ Name = "Picked", LayoutOrder = 1, Text = "", FontFace = Theme.Font.display, TextSize = L.chooseText, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0), Visible = false, Parent = chooseRow })
+	local pickedScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = pickedWords })
 	Ui.text({ Name = "Dot", LayoutOrder = 2, Text = "•", FontFace = Theme.Font.display, TextSize = L.chooseNote, TextColor3 = C.mutedInk, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0), Parent = chooseRow })
 	Ui.text({ Name = "When", LayoutOrder = 3, Text = LevelUpPlan.CHOOSE_NOTE, FontFace = Theme.Font.display, TextSize = L.chooseNote, TextColor3 = C.mutedInk, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0), Parent = chooseRow })
 	local failNote = Ui.text({
@@ -729,13 +743,16 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	-- One place writes a card's position, size, turn and light, from what it is doing.
 	local function place(c: Card, clock: number?)
 		local bob = if idling and c.floats and clock then LevelUpPlan.bob(clock, c.index) * k else 0
-		local y = c.rise + bob - T.hoverLift * k * c.lift + T.pressSink * k * c.sink - T.chosenLift * k * c.chosen
+		local y = c.rise + bob - T.hoverLift * k * c.lift + T.pressSink * k * c.sink - T.chosenLift * k * c.chosen + T.othersDrop * k * c.dim
+		-- The chosen card grows from its top edge: its body scales about its middle, so it is
+		-- moved down by half of what it gained.
+		y += (c.pop - 1) * c.height / 2 * c.pin
 		c.float.Position = UDim2.fromOffset(c.shake, y)
 		c.scale.Scale = c.pop * (1 + (T.hoverScale - 1) * c.lift) * (1 - (1 - T.pressScale) * c.sink) * (1 - (1 - T.othersTo) * c.dim)
-		c.body.Rotation = c.tilt
+		c.body.Rotation = c.tilt + T.othersTip * c.away * c.dim
 		c.glow.setLevel(math.max(c.lift * 0.75, c.chosen))
 		if c.surface:IsA("ImageLabel") then
-			c.surface.ImageColor3 = WHITE:Lerp(INK.pressed, c.sink)
+			c.surface.ImageColor3 = WHITE:Lerp(Theme.Light.pressTint, Theme.Light.pressTintStrength * c.sink)
 		end
 	end
 
@@ -798,13 +815,19 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 				local pieceHolder = Ui.new("Frame", { Name = "Piece" .. j, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(piece.x, piece.y), Size = UDim2.fromScale(piece.size, piece.size), Rotation = piece.turn, ZIndex = j, Parent = pf })
 				local image = Ui.new("ImageLabel", { Name = "Image", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), Parent = pieceHolder })
 				Art.apply(image, piece.art)
+				-- A coin flips by narrowing: a square picture is stretched in its square holder,
+				-- or the narrowing would shrink it evenly instead.
+				local artSize = Art.size(piece.art)
+				if piece.art == "icon_coin" and artSize and artSize.X == artSize.Y then
+					image.ScaleType = Enum.ScaleType.Stretch
+				end
 				table.insert(pieces, { holder = pieceHolder, image = image, piece = piece })
 			end
 			for j, g in def.glints do
 				local px = math.max(8, math.round(L.picture.w * g.size))
 				local image = Ui.new("ImageLabel", { Name = "Glint" .. j, BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(g.x, g.y), Size = UDim2.fromOffset(px, px), ZIndex = 10 + j, Parent = pf })
 				Art.apply(image, GLINT)
-				table.insert(glints, { image = image, px = px, k = i * 2 + j })
+				table.insert(glints, { image = image, px = px, k = i * 2 + j, underCheck = LevelUpPlan.checkCovers(L, i, g) })
 			end
 		end
 
@@ -854,10 +877,10 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		-- check is ivory, so it stands on a green disc (an interface mark).
 		local check: Frame? = nil
 		if Art.has(CHECK) then
-			-- Inside the card's corner: at the chosen card's largest pop it must stay clear of the
-			-- line above the cards ("Starts next day") by 6 px on the small phone.
-			local px = math.max(26, math.round(60 * s))
-			local disc = Ui.new("Frame", { Name = "Check", BackgroundColor3 = C.success, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -math.round(px * 0.8), 0, math.round(px * 0.8)), Size = UDim2.fromOffset(px, px), Visible = false, ZIndex = 8, Parent = body }, {
+			-- Inside the corner, where neither it nor the growing card reaches the line above
+			-- (LevelUpPlan.checkClear).
+			local px, inset = LevelUpPlan.check(L)
+			local disc = Ui.new("Frame", { Name = "Check", BackgroundColor3 = C.success, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -inset, 0, inset), Size = UDim2.fromOffset(px, px), Visible = false, ZIndex = 8, Parent = body }, {
 				Ui.round(),
 				Ui.new("UIStroke", { Color = WHITE, Thickness = math.max(2, math.round(px * 0.08)) }),
 			})
@@ -872,7 +895,11 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 
 		local c: Card = {
 			id = perk.id,
+			name = perk.name,
 			index = i,
+			height = box.h,
+			pin = 0,
+			away = 0,
 			slot = slot,
 			float = float,
 			body = body,
@@ -1383,6 +1410,13 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		end
 		local c = chosenCard
 		chosenCard = nil
+		chooseWords.Visible = true
+		pickedWords.Visible = false
+		if c then
+			for _, g in c.glints do
+				g.image.Visible = true
+			end
+		end
 		chooseRow.Visible = false
 		failNote.Visible = true
 		for _, other in cards do
@@ -1416,6 +1450,19 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		c.slot.ZIndex = 10
 		chooseRow.Visible = true
 		failNote.Visible = false
+		-- The question becomes the answer.
+		pickedWords.Text = LevelUpPlan.picked(c.name)
+		chooseWords.Visible = false
+		pickedWords.Visible = true
+		if not reduced then
+			Motion.run(own({}), T.wordPop, function(p)
+				pickedScale.Scale = MotionPlan.pop(p, 0.7, 1.12)
+			end)
+		end
+		for _, each in cards do
+			each.pin = if each == c then 1 else 0
+			each.away = if each.index < c.index then -1 elseif each.index > c.index then 1 else 0
+		end
 		Motion.trace("phase", "levelChoose")
 		Motion.hook("perkChosen")
 		for _, other in cards do
@@ -1436,6 +1483,11 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			place(c)
 			if c.check then
 				c.check.Visible = true
+			end
+			for _, g in c.glints do
+				if g.underCheck then
+					g.image.Visible = false
+				end
 			end
 		else
 			Motion.run(own({}), T.chosenPop, function(p)
@@ -1470,6 +1522,11 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 				local checkScale = check:FindFirstChildOfClass("UIScale") or Ui.new("UIScale", { Parent = check })
 				Motion.after(own({}), T.checkAt, function()
 					check.Visible = true
+					for _, g in c.glints do
+						if g.underCheck then
+							g.image.Visible = false
+						end
+					end
 					Motion.run(own({}), T.check, function(p)
 						checkScale.Scale = MotionPlan.pop(p, T.checkFrom, T.checkPeak)
 						check.Rotation = MotionPlan.tilt(p, T.checkTilt)
