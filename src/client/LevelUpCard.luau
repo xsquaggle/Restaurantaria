@@ -1,41 +1,44 @@
 --!strict
--- The level-up card: over the shift summary once the save has the shift's XP and a perk choice
--- is owed. It names the level, shows that level's free unlock and asks the player to choose one
--- of the perks on offer; the server applies the choice from the next shift.
+-- The level-up: over the shift summary once the save has the shift's XP and a perk choice is
+-- owed. It names the level, gives that level's unlock and asks the player to choose one of
+-- the perks on offer; the server applies the choice from the next shift.
 --
--- Look: Lawson's approved direction of 2026-12-20 (Level-2-approved-direction.png): a red
--- framed cream panel, a chef hat and chunky "LEVEL n!" lettering, a green unlock banner, and
--- three perk cards, each a picture, a name and its benefit in a mint pill. Where everything
--- lies and how it moves is LevelUpPlan (pure, checked offline); this module builds and plays it.
--- The perks, their names and what they do are the game's own (Progression): the picture's perk
--- names were illustrative.
+-- Look: Lawson's approved picture of 2026-12-20 (red framed cream panel, chef hat, chunky
+-- "LEVEL n!", green unlock strip, three perk cards). Staging: his approved sequence of
+-- 2026-12-21 (the audit and its moving sketch, preview.js): three acts with one hero each.
+--   The number: the summary drops away, the room blurs and warms, L E V E L pop one by one with
+--     the old number, which worries until the new one falls on it and knocks it off (a freeze,
+--     a shake, the view punches in); the title marks flick out and the hat drops on.
+--   The gift: the title settles onto a panel just big enough for it and the unlock strip; the
+--     new topping drops onto the strip and rains behind the panel; "UNLOCKED!" stamps down.
+--   The choice: the panel grows, the question pops and the cards are dealt, each picture with
+--     its own move. Then they take turns hopping until one is picked.
+-- The pick squeezes the card, freezes, springs it from its top edge and lands a check; the
+-- others tip away; the question becomes the answer. Once the save has the choice the reward
+-- goes home (the perk to the level pill, the topping to the Make tab), the level-up leaves as
+-- one piece and the summary comes back.
 --
--- Supplied art, already in the game: icon_coin (Bigger tips), ar68_day_rush and ar68_day_team
--- (Astra's AR-68 stopwatch and guests: More patience and Lunch rush; the approved picture uses
--- the same two), ar66_fx_glint (the gold sparkles), topping_<art>_1 (the new topping),
--- ar67_unlock_* (the pizza levels 4 to 6 open), icon_save_check_mark (the chosen card's check),
--- ui_scrim, fx_select_ring (through Shine).
--- Lawson's final pieces of 21 Dec 2026 (AR-69 to AR-73): lvl_panel, lvl_card, lvl_banner,
--- lvl_pill, lvl_hat, lvl_burst. Where one is missing (a fresh place before upload) the card
--- uses the art it had before (ui_panel_summary, ui_button_secondary_idle, a plain strip) and
--- shows no hat and no title marks.
--- Every word is live text. The chunky lettering is live text too: a tinted face with a dark
--- outline standing on a darker side, so it reads the same for every level and name.
--- Light (rays, the edge glow, twinkle bursts, confetti) is Shine's, with its declared
--- stand-ins.
+-- How it is built: LevelUpPlan holds the layout, the words and the staging table; this module
+-- builds the pieces once and `render(t)` places every one of them for a moment of the card's
+-- clock, so a freeze is a still clock, a skip is a jump, and a test can hold any moment
+-- (Motion's Studio clock). Lettering, thick pieces and fades are the house's (Widgets), colours
+-- and light Theme's, springs MotionPlan's (STYLE.md).
 --
--- Motion (LevelUpPlan.T): the panel lands, the hat drops in, "LEVEL" pops and the number slams
--- down; the banner opens and "UNLOCKED!" stamps; the cards are dealt up one by one. While it
--- waits the cards float, their pictures sway and their sparkles twinkle. A press sinks a card
--- into its lip; a choice pops it, lands a check on it and steps the others back; once the save
--- has it, the card leaves. A tap anywhere skips the arrival. Reduced motion: short fades only.
--- A card rebuilt for the same level (the layout changed) comes back at rest, without replaying
--- its arrival or its sounds.
+-- Art: lvl_panel, lvl_card, lvl_banner, lvl_pill, lvl_hat, lvl_burst (Lawson, 21 Dec 2026);
+-- icon_coin, ar68_day_rush, ar68_day_team (the perk pictures), ar66_fx_glint (sparkles),
+-- ar66_fx_dust (the puff under the number), topping_<art>_1 (the unlock and its rain),
+-- ar67_unlock_*, icon_save_check_mark. Every word is live text.
+-- Drawn stand-ins (Shine's, declared): the rays, the soft glows, the edge glows and the
+-- number's shadow. Astra's fx_ray_beam, fx_sparkle, fx_panel_edge_glow_summary and
+-- fx_contact_shadow replace them once they are uploaded.
+-- Not built: the large blurred pieces close to the camera (no pre-blurred art), the light
+-- streak behind the falling number (needs fx_ray_beam), vibration.
 --
--- Sound slots (Motion.hooks, filled by Sounds): rank (the number lands), unlock (the stamp
--- lands), deal (each card lands), perkChosen (the choice).
+-- Sound: every beat is a cue (Motion.hooks.cue: a voice, a pitch, a gain), all notes of one
+-- scale, climbing toward the landing and the pick (Sounds). Reduced motion keeps the order and
+-- the sound and drops the travel, the shake and the freezes. A tap skips the arrival.
 
-local GuiService = game:GetService("GuiService")
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
@@ -52,40 +55,27 @@ local ScreenArea = require(script.Parent.ScreenArea)
 local Shine = require(script.Parent.Shine)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
+local Widgets = require(script.Parent.Widgets)
 
 local C = Theme.Colour
-local T = LevelUpPlan.T
-local WHITE = Color3.new(1, 1, 1)
+local LOOK = Theme.Lettering
+local LIGHT = Theme.Light
+local STAGE = LevelUpPlan.STAGE
+local PICK = LevelUpPlan.PICK
+local SPRING = MotionPlan.SPRING
+local FEEL = MotionPlan.FEEL
+local WHITE = C.white
+
+local GLINT = "ar66_fx_glint"
+local DUST = "ar66_fx_dust"
+local CHECK = "icon_save_check_mark"
+
+-- The notes of the scale every cue is played in, as playback speeds of one pitched sound.
+local NOTE = { G4 = 3 / 4, C5 = 1, D5 = 9 / 8, E5 = 5 / 4, G5 = 3 / 2, A5 = 5 / 3, C6 = 2, D6 = 9 / 4, E6 = 5 / 2, G6 = 3 }
+-- How each perk's picture moves when it is dealt, when its card hops and when it is picked.
+local MOVES: { [string]: string } = { biggerTips = "flip", morePatience = "rattle", lunchRush = "hop" }
 
 local LevelUpCard = {}
-
--- Colours read from the approved picture.
-local INK = {
-	outline = Color3.fromHex("#482011"),
-	side = Color3.fromHex("#8A4320"),
-	wordTop = Color3.fromHex("#FFFDF4"),
-	wordBottom = Color3.fromHex("#F4BE84"),
-	numberTop = Color3.fromHex("#FFEA5A"),
-	numberBottom = Color3.fromHex("#F5981B"),
-	numberSide = Color3.fromHex("#9A4A12"),
-	nameTop = Color3.fromHex("#FFFEFA"),
-	nameBottom = Color3.fromHex("#FFEBC4"),
-	topping = Color3.fromHex("#234930"),
-	stampTop = Color3.fromHex("#CBFD84"),
-	stampBottom = Color3.fromHex("#7CF25C"),
-	stampOutline = Color3.fromHex("#104824"),
-	stampSide = Color3.fromHex("#0B3518"),
-	benefit = Color3.fromHex("#154E4B"),
-	gold = "#FFCB3A",
-	goldEdge = "#522810",
-	note = Color3.fromHex("#3F6B45"),
-	pressed = Color3.fromRGB(240, 228, 212),
-	coinEdge = Color3.fromRGB(196, 120, 20),
-}
-local RAY_LIGHT = Color3.fromRGB(255, 232, 168)
-local EDGE_LIGHT = Color3.fromRGB(255, 212, 120)
-local GLINT = "ar66_fx_glint"
-local CHECK = "icon_save_check_mark"
 
 -- The words for a level's unlock: the topping's name and the pizzas it opens.
 function LevelUpCard.unlockLines(level: number): (string?, string?)
@@ -106,8 +96,7 @@ function LevelUpCard.unlockLines(level: number): (string?, string?)
 	return topping, pizzas
 end
 
--- AR-67's pizza for the recipe a level opens (levels 4 to 6), by Recipes id, so it follows the
--- recipe if the unlock order changes.
+-- AR-67's pizza for the recipe a level opens (levels 4 to 6), by Recipes id.
 local UNLOCK_PIZZA: { [string]: string } = {
 	mushpep = "ar67_unlock_mushroom_pepperoni",
 	garden = "ar67_unlock_garden",
@@ -135,13 +124,19 @@ function LevelUpCard.preload()
 		return
 	end
 	preloaded = true
-	local names = { "lvl_panel", "lvl_card", "lvl_banner", "lvl_pill", "lvl_hat", "lvl_burst", GLINT, CHECK, "ui_scrim" }
+	local names = { "lvl_panel", "lvl_card", "lvl_banner", "lvl_pill", "lvl_hat", "lvl_burst", GLINT, DUST, CHECK }
 	for _, art in UNLOCK_PIZZA do
 		table.insert(names, art)
 	end
 	for _, picture in LevelUpPlan.Pictures do
 		for _, piece in picture.pieces do
 			table.insert(names, piece.art)
+		end
+	end
+	for _, u in Progression.Unlocks do
+		local ingredient = Recipes.Ingredients[u.topping]
+		if ingredient then
+			table.insert(names, "topping_" .. ingredient.art .. "_1")
 		end
 	end
 	local have = {}
@@ -164,163 +159,40 @@ local function alwaysFresh(): boolean
 end
 
 ------------------------------------------------------------------------------------------
--- Small pieces
+-- Curves (the sketch's own; springs and rings are the house's)
 
--- Everything under `root` that can fade, with the transparency it rests at. `apply`: a part
--- that fades itself (a label whose words carry an outline of their own, see `gilded`).
-type Parts = { { inst: Instance, prop: string, rest: number, apply: ((number) -> ())? } }
-
--- Labels with an amount drawn in gold: their words are rich text, and a rich-text outline does
--- not follow the label's own transparency, so each such label has a function that writes its
--- words again for a level of light (1 at rest, 0 gone).
-local gildedLabels: { [Instance]: (number) -> () } = setmetatable({}, { __mode = "k" }) :: any
-
-local function collect(root: Instance, skip: { Instance }?): Parts
-	local parts: Parts = {}
-	local skipped: { [Instance]: boolean } = {}
-	for _, inst in skip or {} do
-		skipped[inst] = true
-	end
-	local function walk(inst: Instance)
-		if skipped[inst] then
-			return
-		end
-		if inst:IsA("GuiObject") and inst.BackgroundTransparency < 1 then
-			table.insert(parts, { inst = inst, prop = "BackgroundTransparency", rest = inst.BackgroundTransparency })
-		end
-		if inst:IsA("ImageLabel") then
-			table.insert(parts, { inst = inst, prop = "ImageTransparency", rest = inst.ImageTransparency })
-		elseif inst:IsA("TextLabel") then
-			table.insert(parts, { inst = inst, prop = "TextTransparency", rest = inst.TextTransparency })
-			if gildedLabels[inst] then
-				table.insert(parts, { inst = inst, prop = "", rest = 0, apply = gildedLabels[inst] })
-			end
-		elseif inst:IsA("UIStroke") then
-			table.insert(parts, { inst = inst, prop = "Transparency", rest = inst.Transparency })
-		end
-		for _, child in inst:GetChildren() do
-			walk(child)
-		end
-	end
-	walk(root)
-	return parts
+local function clamp01(x: number): number
+	return if x < 0 then 0 elseif x > 1 then 1 else x
+end
+local function seg(t: number, a: number, d: number): number
+	return clamp01((t - a) / d)
+end
+local function mix(a: number, b: number, p: number): number
+	return a + (b - a) * p
+end
+local function easeIn2(p: number): number
+	return p * p
+end
+local easeOut, easeIn, easeInOut, ring = MotionPlan.easeOut, MotionPlan.easeIn, MotionPlan.easeInOut, MotionPlan.ring
+-- A wobble that dies away, starting at 0.
+local function wob(t: number, f: number, k: number): number
+	return if t <= 0 then 0 else math.exp(-k * t) * math.sin(2 * math.pi * f * t)
+end
+local function bez(a: number, c: number, b: number, p: number): number
+	return (1 - p) * (1 - p) * a + 2 * (1 - p) * p * c + p * p * b
 end
 
--- e: 1 at rest, 0 gone.
-local function setLevel(parts: Parts, e: number)
-	for _, part in parts do
-		if part.apply then
-			part.apply(e)
-		else
-			(part.inst :: any)[part.prop] = 1 + (part.rest - 1) * e
-		end
+-- A piece that fades as a whole, written only when its level changes.
+type Fader = { parts: Widgets.Parts, at: number }
+local function fader(root: Instance, skip: { Instance }?): Fader
+	return { parts = Widgets.parts(root, skip), at = -1 }
+end
+local function light(f: Fader, level: number)
+	level = clamp01(level)
+	if math.abs(level - f.at) > 0.004 then
+		f.at = level
+		Widgets.setLevel(f.parts, level)
 	end
-end
-
--- Writes `label`'s words with `amount` in gold, outlined (`edge` px), and the rest plain, and
--- keeps the outline fading with the label.
-local function gilded(label: TextLabel, before: string, amount: string, after: string, gold: string, goldEdge: string, edge: number)
-	local shown = -1
-	local function write(e: number)
-		local t = math.floor((1 - math.clamp(e, 0, 1)) * 20 + 0.5) / 20
-		if t == shown then
-			return
-		end
-		shown = t
-		label.Text = if amount == ""
-			then before .. after
-			else string.format('%s<font color="%s"><stroke color="%s" thickness="%d" joins="round" transparency="%.2f">%s</stroke></font>%s', before, gold, goldEdge, edge, t, amount, after)
-	end
-	label.RichText = true
-	gildedLabels[label] = write
-	write(1)
-end
-
--- A text outline as a share of the text's size, so it keeps its weight on every screen and under
--- the card layer's scale.
-local function outline(colour: Color3, share: number, size: number): UIStroke
-	local stroke = Instance.new("UIStroke")
-	stroke.Color = colour
-	stroke.LineJoinMode = Enum.LineJoinMode.Round
-	local scaled = pcall(function()
-		(stroke :: any).StrokeSizingMode = (Enum :: any).StrokeSizingMode.ScaledSize
-	end)
-	stroke.Thickness = if scaled then share else math.max(1, share * size)
-	return stroke
-end
-
--- A line's width at a size, in the layer's own units, from the engine when it has measured it.
--- The engine measures in screen px: the scratch label's Unit attribute is how many of those one
--- unit of the layer is (the summary layer is drawn larger on tall screens).
-local function widthOf(scratch: TextLabel, text: string, font: Font, size: number): number
-	scratch.FontFace = font
-	scratch.TextSize = size
-	scratch.Text = text
-	local w = scratch.TextBounds.X / (scratch:GetAttribute("Unit") or 1)
-	if w <= 0 then
-		w = LevelUpPlan.textWidth(text, size) * 1.15
-	end
-	return math.ceil(w)
-end
-
--- Chunky lettering in live text: the face (tinted top to bottom, outlined) stands on a darker
--- side `depth` below it, itself outlined, as the approved picture's letters do.
-type Lettering = { root: Frame, w: number, h: number }
-type LetterStyle = { top: Color3, bottom: Color3, outline: Color3, side: Color3, stroke: number, depth: number }
-
-local function lettering(scratch: TextLabel, text: string, size: number, style: LetterStyle, name: string): Lettering
-	local font = Theme.Font.display
-	local pad = math.ceil(size * style.stroke) + 2
-	local depth = math.max(1, math.round(size * style.depth))
-	local w = widthOf(scratch, text, font, size) + 2 * pad
-	local h = math.ceil(size * 1.3) + depth
-	local root = Ui.new("Frame", { Name = name, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(w, h) })
-	local function layer(layerName: string, colour: Color3, dy: number, z: number): TextLabel
-		return Ui.text({
-			Name = layerName,
-			Text = text,
-			FontFace = font,
-			TextSize = size,
-			TextColor3 = colour,
-			TextWrapped = false,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextYAlignment = Enum.TextYAlignment.Center,
-			Position = UDim2.fromOffset(0, dy),
-			Size = UDim2.new(1, 0, 1, -depth),
-			ZIndex = z,
-			Parent = root,
-		})
-	end
-	local under = layer("Under", style.outline, depth, 1)
-	outline(style.outline, style.stroke, size).Parent = under
-	local side = layer("Side", style.side, depth, 2)
-	local face = layer("Face", WHITE, 0, 3)
-	outline(style.outline, style.stroke, size).Parent = face
-	Ui.new("UIGradient", {
-		Rotation = 90,
-		Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, style.top),
-			ColorSequenceKeypoint.new(0.5, style.top),
-			ColorSequenceKeypoint.new(1, style.bottom),
-		}),
-		Parent = face,
-	})
-	-- Layout checks read the face only: the layers under it are the same word.
-	under:SetAttribute("AuditSkip", true)
-	side:SetAttribute("AuditSkip", true)
-	return { root = root, w = w, h = h }
-end
-
--- A nine-sliced stand-in piece, scaled with the card.
-local function sliced(name: string, art: string, meta: any, s: number, props: { [string]: any }): ImageLabel
-	props.Name = name
-	props.BackgroundTransparency = 1
-	props.ScaleType = Enum.ScaleType.Slice
-	props.SliceCenter = meta.slice
-	props.SliceScale = s / meta.scale
-	local image = Ui.new("ImageLabel", props)
-	Art.apply(image, art)
-	return image
 end
 
 ------------------------------------------------------------------------------------------
@@ -331,55 +203,73 @@ export type View = {
 	-- Removes the card at once.
 	destroy: (View) -> (),
 	failed: (View, string?) -> (),
-	-- True from the choice until the card has gone: it is leaving by itself.
+	-- True from the pick until the card has gone: it is leaving by itself.
 	busy: (View) -> boolean,
-	-- The save has the choice (the snapshot no longer asks for it): the card may leave.
+	-- The save has the choice (the snapshot no longer asks for it): the reward may go home.
 	confirm: (View) -> (),
 }
+
+-- What the level-up needs of the screen around it. pill: the level pill of the top bar, where
+-- the perk flies; tab: the Make tab, where the topping flies; flip(level): the reward has
+-- reached the pill, which may show that level now; landed(): the topping has reached the tab;
+-- band: the scrim over the top bar where the bar is a layer of its own (it is warmed with the
+-- room).
+export type Stage = {
+	pill: GuiObject?,
+	tab: GuiObject?,
+	band: GuiObject?,
+	flip: ((number) -> ())?,
+	landed: (() -> ())?,
+}
+
+type Cue = { at: number, voice: string, pitch: number, gain: number }
 
 type Card = {
 	id: string,
 	name: string,
-	index: number,
-	height: number, -- the card's own height, px
-	pin: number, -- 1: it grows from its top edge (the chosen card)
-	away: number, -- the side it tips to when another card is chosen: -1 left, 1 right
+	move: string,
 	slot: Frame,
 	float: Frame,
 	body: Frame,
 	scale: UIScale,
 	surface: GuiObject,
 	face: Frame,
+	fade: Fader,
+	glow: Shine.EdgeGlow,
 	picture: Frame?,
 	pictureScale: UIScale?,
+	pictureFade: Fader?,
 	pieces: { { holder: Frame, image: ImageLabel, piece: LevelUpPlan.Piece } },
 	glints: { { image: ImageLabel, px: number, k: number, underCheck: boolean } },
+	nameScale: UIScale,
 	pill: GuiObject?,
+	pillW: number,
+	amountScale: UIScale?,
 	check: Frame?,
-	glow: Shine.EdgeGlow,
-	parts: Parts,
+	checkScale: UIScale?,
+	checkFade: Fader?,
 	hit: TextButton,
-	-- What the card's place and size are made of; `place` turns them into properties.
-	rise: number,
-	pop: number,
-	tilt: number,
-	lift: number,
-	sink: number,
-	chosen: number,
-	dim: number,
-	shake: number,
-	floats: boolean,
+	hover: number,
+	hoverTo: number,
+	lean: number,
+	down: number, -- how far a press has squeezed it, 0 to 1
+	downTo: number,
+	sheenAt: number,
 }
 
 -- parent: the summary layer; area: its size in its own units; choice:
 -- snapshot.progress.perkChoice ({ level, offer }); onChoose(perkId, done) sends the choice and
--- calls done(ok) with the result; onGone: the card has left by itself after a saved choice.
-function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, choice: any, onChoose: (string, (boolean) -> ()) -> (), onGone: (() -> ())?): View
+-- calls done(ok) with the result; onGone: the level-up has left by itself after a saved choice;
+-- stage: the screen around it (see Stage).
+function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, choice: any, onChoose: (string, (boolean) -> ()) -> (), onGone: (() -> ())?, stage: Stage?): View
 	LevelUpCard.preload()
 	local level: number = choice.level
 	local reduced = Motion.reduced()
 	local replay = arrived[level] == true and not alwaysFresh()
 	arrived[level] = true
+	local unlock = Progression.Unlocks[level]
+	local T = LevelUpPlan.timeline(unlock ~= nil)
+	local READY = LevelUpPlan.readyAt(T)
 
 	-- Takes all input over the summary: the shift goes on only once a perk is chosen.
 	local holder = Ui.new("TextButton", {
@@ -391,26 +281,10 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		ZIndex = 40,
 		Parent = parent,
 	})
-	local scratch = Ui.text({ Name = "Measure", Visible = false, TextWrapped = false, Size = UDim2.fromOffset(4000, 200), Parent = holder })
-	scratch:SetAttribute("AuditSkip", true)
-	local unit = 1
-	local above: Instance? = parent
-	while above and not above:IsA("LayerCollector") do
-		local layerScale = above:FindFirstChildOfClass("UIScale")
-		if layerScale then
-			unit *= layerScale.Scale
-		end
-		above = above.Parent
-	end
-	scratch:SetAttribute("Unit", unit)
+	local scratch = Widgets.scratch(holder)
+	local unit: number = scratch:GetAttribute("Unit") or 1
 
-	-- The same depth as the summary's scrim: drawn solid it blacked out the whole shop up to the
-	-- top bar (device pass 2026-12-18).
-	local scrim = Ui.new("ImageLabel", { Name = "Scrim", BackgroundTransparency = 1, ImageTransparency = Motion.T.scrim, ScaleType = Enum.ScaleType.Stretch, ZIndex = 1, Parent = holder })
-	ScreenArea.coverSides(scrim)
-	Art.apply(scrim, "ui_scrim")
-
-	-- The perks on offer and the words of their benefits.
+	-- The perks on offer, turned round by the level so the first card is not always the same.
 	local offer: { Progression.Perk } = {}
 	for _, id in choice.offer do
 		local perk = Progression.PerkById[id]
@@ -425,162 +299,184 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		end
 		offer = shown
 	end
-	local unlock = Progression.Unlocks[level]
-	local L = LevelUpPlan.layout(area, compact, #offer, unlock ~= nil, function(size: number): number
+	local n = #offer
+
+	local L = LevelUpPlan.layout(area, compact, n, unlock ~= nil, function(size: number): number
+		-- The widest benefit: its amount in gold lettering, then its words.
 		local widest = 0
 		for _, perk in offer do
-			-- A little over the plain line: its amount is outlined.
-			widest = math.max(widest, widthOf(scratch, Progression.benefit(perk.effect), Theme.Font.bodyBold, size) + 6)
+			local lead, rest = LevelUpPlan.benefitParts(Progression.benefit(perk.effect))
+			local w = Widgets.textWidth(scratch, rest, Theme.Font.bodyBold, size)
+			if lead ~= "" then
+				w += Widgets.textWidth(scratch, lead, Theme.Font.display, math.round(size * 1.5)) + math.ceil(size * 0.45)
+			end
+			widest = math.max(widest, w)
 		end
 		return widest
 	end)
 	local s = L.s
-	-- Px amounts in the motion table are the approved picture's; they shrink with the card, to
-	-- no less than half.
-	local k = math.max(s, 0.5)
 	local P = L.panel
+	local cx0, cy0 = P.x + P.w / 2, P.y + P.h / 2
+	local kx, ky = area.X / 1334, area.Y / 750
+	local GROW = math.max(0, (P.h - L.small) / 2)
+	local bigY = cy0 + (STAGE.heroY - 376) * s
+	local fxS = math.max(s, 0.55) -- small effect pieces do not shrink as far as the layout
 
 	------------------------------------------------------------------------------------
-	-- Light behind the panel.
-	local centre = UDim2.fromOffset(P.x + P.w / 2, P.y + P.h / 2)
-	local rays = Shine.rays(holder, { at = centre, radius = P.w * 0.64, count = 16, colour = RAY_LIGHT, opacity = 0.42, width = 0.11, z = 2 })
-	rays.setLevel(0)
-	local edge = Shine.edgeGlow(holder, { colour = EDGE_LIGHT, opacity = 0.6, layers = if compact then 10 else 14, step = if compact then 2.5 else 3.5, z = 2 })
-	edge.root.Position = centre
+	-- The room behind: warmed (and, where it is the 3D room, blurred), never darkened.
+	local dim = Ui.new("Frame", { Name = "Warm", BackgroundColor3 = LIGHT.warmRoom, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1, Parent = holder })
+	ScreenArea.coverSides(dim)
+	local stale = Lighting:FindFirstChild("LevelUpBlur")
+	if stale then
+		stale:Destroy()
+	end
+	local blur = Instance.new("BlurEffect")
+	blur.Name = "LevelUpBlur"
+	blur.Size = 0
+	blur.Parent = Lighting
+	local camera = workspace.CurrentCamera
+	local fov0 = if camera then camera.FieldOfView else 70
+	local fovSet = fov0
+	-- The summary under this layer: its card drops away at the burst and comes back at the end.
+	-- Looked up each time, since the summary may be rebuilt while the level-up is open.
+	local sumRest: { [Instance]: UDim2 } = {}
+	local scrimRest: { [Instance]: number } = {}
+	local function summary(shown: boolean, drop: number, turn: number, scale: number)
+		local card = parent:FindFirstChild("Card")
+		if card and card:IsA("GuiObject") then
+			local rest = sumRest[card]
+			if not rest then
+				rest = card.Position
+				sumRest[card] = rest
+			end
+			card.Visible = shown
+			card.Position = rest + UDim2.fromOffset(0, if shown then drop else 0)
+			card.Rotation = if shown then turn else 0
+			Motion.scale(card).Scale = if shown then scale else 1
+		end
+		for _, name in { "Rays", "EdgeGlow" } do
+			local piece = parent:FindFirstChild(name)
+			if piece and piece:IsA("GuiObject") then
+				piece.Visible = shown
+			end
+		end
+	end
+	local function scrim(warm: number)
+		local image = parent:FindFirstChild("Scrim")
+		if image and image:IsA("ImageLabel") then
+			local rest = scrimRest[image]
+			if not rest then
+				rest = image.ImageTransparency
+				scrimRest[image] = rest
+			end
+			image.ImageTransparency = mix(rest, 1, warm)
+		end
+		local band = if stage then stage.band else nil
+		if band and band.Parent and band:IsA("ImageButton") then
+			local rest = scrimRest[band]
+			if not rest then
+				rest = band.ImageTransparency
+				scrimRest[band] = rest
+			end
+			band.ImageTransparency = mix(rest, 1, warm)
+			band.BackgroundColor3 = LIGHT.warmRoom
+			band.BackgroundTransparency = 1 - LIGHT.warmRoomStrength * warm
+		end
+	end
+
+	------------------------------------------------------------------------------------
+	-- The level-up itself: one group, so it can punch, dip and leave as one piece.
+	local world = Ui.new("Frame", { Name = "World", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(area.X / 2, area.Y / 2), Size = UDim2.fromOffset(area.X, area.Y), ZIndex = 2, Parent = holder })
+	local worldScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = world })
+	local worldRest = world.Position
+
+	-- Light behind the hero: two fans of rays turning against each other, a soft glow, dust.
+	local raysA = Shine.rays(world, { at = UDim2.fromOffset(cx0, bigY), radius = math.round(640 * s), count = 16, colour = LIGHT.ray, opacity = 0.42, width = 0.11, z = 1 })
+	local raysB = Shine.rays(world, { at = UDim2.fromOffset(cx0, bigY), radius = math.round(900 * s), count = 10, colour = LIGHT.ray, opacity = 0.26, width = 0.07, z = 1 })
+	raysA.setLevel(0)
+	raysB.setLevel(0)
+	local glow = Shine.glowShape(world, math.round(1000 * s), LIGHT.ray, 1)
+	glow.set(1, 1)
+	local function sparkle(px: number, z: number, into: Instance): ImageLabel
+		local image = Ui.new("ImageLabel", { Name = "Spark", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(px, px), ZIndex = z, Parent = into })
+		Art.apply(image, GLINT)
+		return image
+	end
+	local rnd = Random.new(3 + level)
+	local motes: { { image: ImageLabel, x: number, y: number, phase: number, speed: number } } = {}
+	for _ = 1, if compact then 8 else 12 do
+		local px = math.round((10 + rnd:NextNumber() * 18) * fxS)
+		table.insert(motes, { image = sparkle(px, 1, world), x = (60 + rnd:NextNumber() * 1214) * kx, y = (90 + rnd:NextNumber() * 620) * ky, phase = rnd:NextNumber() * 6.28, speed = 10 + rnd:NextNumber() * 16 })
+	end
+
+	-- The level's own topping rains behind the panel: seen above and beside it, never over a word.
+	local toppingArt: string? = nil
+	if unlock then
+		local ingredient = Recipes.Ingredients[unlock.topping]
+		if ingredient and Art.has("topping_" .. ingredient.art .. "_1") then
+			toppingArt = "topping_" .. ingredient.art .. "_1"
+		end
+	end
+	local rainLayer = Ui.new("Frame", { Name = "Rain", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = world })
+	local rain: { { image: ImageLabel, drop: LevelUpPlan.Drop, px: number } } = {}
+	if toppingArt and not reduced then
+		for _, drop in LevelUpPlan.rain(if compact then 20 else STAGE.rain, 1334, 7 + level) do
+			local px = math.round(drop.size * fxS)
+			local image = Ui.new("ImageLabel", { Name = "Drop", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(px, px), Visible = false, Parent = rainLayer })
+			Art.apply(image, toppingArt)
+			table.insert(rain, { image = image, drop = drop, px = px })
+		end
+	end
+
+	-- The panel: solid from its first frame, never bigger than what is on it.
+	local panelMeta = if Art.has("lvl_panel") then Assets.Meta.levelPanel else nil
+	local panelCorner = if panelMeta then panelMeta.corner * s else 45 * math.min(P.w / Assets.Meta.panelSummary.width, P.h / Assets.Meta.panelSummary.height)
+	local edge = Shine.edgeGlow(world, { colour = LIGHT.edge, opacity = 0.6, layers = if compact then 10 else 14, step = if compact then 2.5 else 3.5, z = 2 })
+	edge.root.Position = UDim2.fromOffset(cx0, cy0)
 	edge.root.Size = UDim2.fromOffset(P.w, P.h)
+	edge.setCorner(panelCorner)
 	edge.setLevel(0)
-
-	------------------------------------------------------------------------------------
-	-- The panel.
-	local card = Ui.new("Frame", {
-		Name = "Card",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = centre,
-		Size = UDim2.fromOffset(P.w, P.h),
-		ZIndex = 3,
-		Parent = holder,
-	})
 	local panel: ImageLabel
-	local panelCorner: number
-	if Art.has("lvl_panel") then
-		panel = sliced("Panel", "lvl_panel", Assets.Meta.levelPanel, s, { Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = card })
-		panelCorner = Assets.Meta.levelPanel.corner * s
+	if panelMeta then
+		panel = Widgets.piece("Panel", "lvl_panel", panelMeta, s, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx0, cy0), Size = UDim2.fromOffset(P.w, P.h), Visible = false, ZIndex = 3, Parent = world })
 	else
 		local meta = Assets.Meta.panelSummary
-		panel = Ui.new("ImageLabel", {
-			Name = "Panel",
-			BackgroundTransparency = 1,
-			Size = UDim2.fromScale(1, 1),
-			ScaleType = Enum.ScaleType.Slice,
-			SliceCenter = meta.slice,
-			SliceScale = math.min(P.w / meta.width, P.h / meta.height),
-			ZIndex = 1,
-			Parent = card,
-		})
+		panel = Ui.new("ImageLabel", { Name = "Panel", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx0, cy0), Size = UDim2.fromOffset(P.w, P.h), ScaleType = Enum.ScaleType.Slice, SliceCenter = meta.slice, SliceScale = math.min(P.w / meta.width, P.h / meta.height), Visible = false, ZIndex = 3, Parent = world })
 		Art.apply(panel, "ui_panel_summary")
-		panelCorner = 45 * panel.SliceScale
 	end
-	edge.setCorner(panelCorner)
-	local content = Ui.new("Frame", { Name = "Content", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = card })
+	-- Everything on the panel, in the panel's own place (its full size).
+	local content = Ui.new("Frame", { Name = "Card", BackgroundTransparency = 1, Position = UDim2.fromOffset(P.x, P.y), Size = UDim2.fromOffset(P.w, P.h), ZIndex = 4, Parent = world })
+	local inner = Ui.new("Frame", { Name = "Content", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = content })
 
 	------------------------------------------------------------------------------------
-	-- The title: [marks] hat LEVEL n! [marks], centred as one group on the panel's top band.
-	local word, number = LevelUpPlan.titleWords(level)
-	local wordStyle: LetterStyle = { top = INK.wordTop, bottom = INK.wordBottom, outline = INK.outline, side = INK.side, stroke = 0.055, depth = 0.1 }
-	local numberStyle: LetterStyle = { top = INK.numberTop, bottom = INK.numberBottom, outline = INK.outline, side = INK.numberSide, stroke = 0.055, depth = 0.1 }
-	local titleFrame = Ui.new("Frame", { Name = "Title", BackgroundTransparency = 1, Position = UDim2.fromOffset(L.title.x, L.title.y), Size = UDim2.fromOffset(L.title.w, L.title.h), ZIndex = 5, Parent = content })
-	local wordL = lettering(scratch, word, L.titleSize, wordStyle, "Word")
-	local numberL = lettering(scratch, number, L.numberSize, numberStyle, "Number")
-	local hasHat, hasBurst = Art.has("lvl_hat"), Art.has("lvl_burst")
-	local hatW = if hasHat then math.round(L.hat * Assets.Meta.levelHat.aspect) else 0
-	local burstW = if hasBurst then math.round(L.burst * Assets.Meta.levelBurst.aspect) else 0
-	local gapHat = if hasHat then math.round(L.titleSize * 0.06) else 0
-	local gapNumber = math.round(L.titleSize * 0.1)
-	-- The marks' canvas has clear space at its sides: the gap is measured to the drawing.
-	local gapBurst = if hasBurst then math.round(L.titleSize * 0.3 - burstW * Assets.Meta.levelBurst.side) else 0
-	local groupW = hatW + gapHat + wordL.w + gapNumber + numberL.w
-	local titleY = math.round(L.title.h * LevelUpPlan.PICTURE.titleCentre / LevelUpPlan.PICTURE.titleRow)
-	local x = math.round((L.title.w - groupW) / 2)
-	local hat: ImageLabel? = nil
-	if hasHat then
-		local image = Ui.new("ImageLabel", {
-			Name = "Hat",
-			BackgroundTransparency = 1,
-			ScaleType = Enum.ScaleType.Fit,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(x + hatW / 2, titleY - math.round(L.titleSize * 0.04)),
-			Size = UDim2.fromOffset(hatW, L.hat),
-			ZIndex = 3,
-			Parent = titleFrame,
-		})
-		Art.apply(image, "lvl_hat")
-		hat = image
-	end
-	x += hatW + gapHat
-	wordL.root.Position = UDim2.fromOffset(x + wordL.w / 2, titleY)
-	wordL.root.Rotation = -2
-	wordL.root.ZIndex = 2
-	wordL.root.Parent = titleFrame
-	x += wordL.w + gapNumber
-	-- The number breathes in its own frame, so its slam and its breath never share a scale.
-	local numberBreath = Ui.new("Frame", {
-		Name = "NumberBreath",
-		BackgroundTransparency = 1,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromOffset(x + numberL.w / 2, titleY - math.round(L.titleSize * 0.03)),
-		Size = UDim2.fromOffset(numberL.w, numberL.h),
-		ZIndex = 4,
-		Parent = titleFrame,
-	})
-	local breath = Ui.new("UIScale", { Name = "Breath", Scale = 1, Parent = numberBreath })
-	numberL.root.Position = UDim2.fromScale(0.5, 0.5)
-	numberL.root.Rotation = 5
-	numberL.root.Parent = numberBreath
-	local marks: { ImageLabel } = {}
-	if hasBurst then
-		local left = math.round((L.title.w - groupW) / 2) - gapBurst - burstW / 2
-		local right = math.round((L.title.w + groupW) / 2) + gapBurst + burstW / 2
-		for i, at in { left, right } do
-			local mark = Ui.new("ImageLabel", {
-				Name = if i == 1 then "MarkLeft" else "MarkRight",
-				BackgroundTransparency = 1,
-				ScaleType = Enum.ScaleType.Stretch,
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Position = UDim2.fromOffset(at, titleY + math.round(L.titleSize * 0.06)),
-				Size = UDim2.fromOffset(burstW, L.burst),
-				ZIndex = 1,
-				Parent = titleFrame,
-			})
-			Art.apply(mark, "lvl_burst")
-			if i == 2 then
-				-- The same piece, mirrored.
-				local canvas = Assets.Meta.levelBurst.size
-				local size = Art.size("lvl_burst") or Vector2.new(canvas, canvas)
-				mark.ImageRectOffset = Vector2.new(size.X, 0)
-				mark.ImageRectSize = Vector2.new(-size.X, size.Y)
-			end
-			table.insert(marks, mark)
-		end
-	end
-
-	------------------------------------------------------------------------------------
-	-- The unlock banner: the new topping, its name and "UNLOCKED!", centred as one group.
+	-- The unlock strip: the new topping, its name and "UNLOCKED!", centred as one group.
 	local banner: Frame? = nil
-	local bannerIcon: ImageLabel? = nil
-	local stamp: Lettering? = nil
+	local bannerRest = Vector2.zero
+	local plate: GuiObject? = nil
+	local plateFade: Fader? = nil
+	local topping: ImageLabel? = nil
+	local toppingAt = Vector2.zero -- the topping's place at rest, in the world's own units
+	local toppingPx = 0
+	local unlockName: TextLabel? = nil
+	local unlockNameScale: UIScale? = nil
+	local stamp: Widgets.Lettering? = nil
+	local stampScale: UIScale? = nil
+	local stampFade: Fader? = nil
+	local bannerExtras: Fader? = nil
 	if unlock and L.banner then
 		local B = L.banner
-		local frame = Ui.new("Frame", { Name = "Unlock", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(B.x + B.w / 2, B.y + B.h / 2), Size = UDim2.fromOffset(B.w, B.h), ZIndex = 4, Parent = content })
+		local frame = Ui.new("Frame", { Name = "Unlock", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(B.x + B.w / 2, B.y + B.h / 2), Size = UDim2.fromOffset(B.w, B.h), ZIndex = 4, Parent = inner })
 		banner = frame
+		bannerRest = Vector2.new(B.x + B.w / 2, B.y + B.h / 2)
 		local lip = 0
 		if Art.has("lvl_banner") then
-			sliced("Plate", "lvl_banner", Assets.Meta.levelBanner, s, { Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = frame })
+			plate = Widgets.piece("Plate", "lvl_banner", Assets.Meta.levelBanner, s, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = frame })
 			lip = Assets.Meta.levelBanner.lip * s
 		else
-			-- No banner art yet: the plain strip the card had before.
-			Ui.new("Frame", { Name = "Plate", BackgroundColor3 = C.paper, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = frame }, { Ui.corner(12), Ui.stroke(C.actionEdge, 2) })
+			-- No strip art (a fresh place before upload): the plain strip the card had before.
+			plate = Ui.new("Frame", { Name = "Plate", BackgroundColor3 = C.paper, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = frame }, { Ui.corner(12), Ui.stroke(C.actionEdge, 2) })
 		end
+		plateFade = fader(plate :: GuiObject)
 		local ingredient = Recipes.Ingredients[unlock.topping]
 		local toppingName = if ingredient then ingredient.name else unlock.topping
 		local pizzas = {}
@@ -590,7 +486,6 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 				table.insert(pizzas, r.name)
 			end
 		end
-		-- The pizza the level opens stands at the banner's right end, once uploaded.
 		local pizzaArt = LevelUpCard.unlockPicture(level)
 		if pizzaArt and not Art.has(pizzaArt) then
 			pizzaArt = nil
@@ -600,120 +495,134 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		local faceH = B.h - lip
 		local mainY = if note and twoLines then math.round(faceH * 0.38) else math.round(faceH / 2)
 		local textSize = if note and twoLines then math.round(L.bannerText * 0.88) else L.bannerText
-		local stampL = lettering(scratch, LevelUpPlan.UNLOCKED, textSize, { top = INK.stampTop, bottom = INK.stampBottom, outline = INK.stampOutline, side = INK.stampSide, stroke = 0.07, depth = 0.09 }, "Stamp")
+		local stampL = Widgets.lettering(scratch, LevelUpPlan.UNLOCKED, textSize, LOOK.stamp, "Stamp")
 		stamp = stampL
-		local nameW = widthOf(scratch, toppingName, Theme.Font.display, textSize)
+		local nameW = Widgets.textWidth(scratch, toppingName, Theme.Font.display, textSize)
 		local iconPx = math.min(L.bannerIcon, math.round(faceH * 0.72))
 		local gap = math.round(textSize * 0.32)
-		local noteW = if note and not twoLines then widthOf(scratch, note, Theme.Font.bodyBold, L.bannerNote) else 0
+		local noteW = if note and not twoLines then Widgets.textWidth(scratch, note, Theme.Font.bodyBold, L.bannerNote) else 0
 		local total = iconPx + gap + nameW + gap + stampL.w + (if noteW > 0 then gap + noteW else 0)
 		local bx = math.round((B.w - total) / 2)
-		local icon = Ui.new("ImageLabel", {
-			Name = "Topping",
-			BackgroundTransparency = 1,
-			ScaleType = Enum.ScaleType.Fit,
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(bx + iconPx / 2, mainY),
-			Size = UDim2.fromOffset(iconPx, iconPx),
-			ZIndex = 3,
-			Parent = frame,
-		})
+		-- The topping is the gift's hero: it drops in front of everything on the panel.
+		local icon = Ui.new("ImageLabel", { Name = "Topping", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(iconPx, iconPx), ZIndex = 6, Parent = world })
 		if ingredient then
 			Art.apply(icon, "topping_" .. ingredient.art .. "_1")
 		end
-		bannerIcon = icon
+		topping = icon
+		toppingAt = Vector2.new(P.x + B.x + bx + iconPx / 2, P.y + B.y + mainY)
+		toppingPx = iconPx
 		bx += iconPx + gap
-		Ui.text({
-			Name = "Name",
-			Text = toppingName,
-			FontFace = Theme.Font.display,
-			TextSize = textSize,
-			TextColor3 = INK.topping,
-			TextWrapped = false,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.fromOffset(bx, mainY),
-			Size = UDim2.fromOffset(nameW + 4, math.ceil(textSize * 1.3)),
-			ZIndex = 3,
-			Parent = frame,
-		})
+		local nameLabel = Ui.text({ Name = "Name", Text = toppingName, FontFace = Theme.Font.display, TextSize = textSize, TextColor3 = LIGHT.onGreen, TextTransparency = 1, TextWrapped = false, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(bx + nameW / 2, mainY), Size = UDim2.fromOffset(nameW + 4, math.ceil(textSize * 1.3)), ZIndex = 3, Parent = frame })
+		unlockName = nameLabel
+		unlockNameScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = nameLabel })
 		bx += nameW + gap
 		stampL.root.Position = UDim2.fromOffset(bx + stampL.w / 2, mainY - math.round(textSize * 0.02))
-		stampL.root.Rotation = -2
+		stampL.root.Rotation = -3
 		stampL.root.ZIndex = 4
 		stampL.root.Parent = frame
+		stampScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = stampL.root })
+		stampFade = fader(stampL.root)
 		bx += stampL.w + gap
+		local extras = Ui.new("Frame", { Name = "Extras", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = frame })
 		if note then
-			Ui.text({
-				Name = "Pizzas",
-				Text = note,
-				FontFace = Theme.Font.bodyBold,
-				TextSize = L.bannerNote,
-				TextColor3 = INK.note,
-				TextWrapped = false,
-				TextXAlignment = if twoLines then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left,
-				AnchorPoint = Vector2.new(0, 0.5),
-				Position = if twoLines then UDim2.fromOffset(0, math.round(faceH * 0.78)) else UDim2.fromOffset(bx, mainY),
-				Size = if twoLines then UDim2.fromOffset(B.w, math.ceil(L.bannerNote * 1.3)) else UDim2.fromOffset(noteW, math.ceil(L.bannerNote * 1.3)),
-				ZIndex = 3,
-				Parent = frame,
-			})
+			Ui.text({ Name = "Pizzas", Text = note, FontFace = Theme.Font.bodyBold, TextSize = L.bannerNote, TextColor3 = LIGHT.note, TextWrapped = false, TextXAlignment = if twoLines then Enum.TextXAlignment.Center else Enum.TextXAlignment.Left, AnchorPoint = Vector2.new(0, 0.5), Position = if twoLines then UDim2.fromOffset(0, math.round(faceH * 0.78)) else UDim2.fromOffset(bx, mainY), Size = if twoLines then UDim2.fromOffset(B.w, math.ceil(L.bannerNote * 1.3)) else UDim2.fromOffset(noteW, math.ceil(L.bannerNote * 1.3)), Parent = extras })
 		end
 		if pizzaArt then
 			local px = math.round(faceH * 0.9)
-			local pizza = Ui.new("ImageLabel", {
-				Name = "Pizza",
-				BackgroundTransparency = 1,
-				ScaleType = Enum.ScaleType.Fit,
-				AnchorPoint = Vector2.new(1, 0.5),
-				Position = UDim2.fromOffset(B.w - math.round(14 * s) - 4, math.round(faceH / 2)),
-				Size = UDim2.fromOffset(px, px),
-				ZIndex = 3,
-				Parent = frame,
-			})
+			local pizza = Ui.new("ImageLabel", { Name = "Pizza", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromOffset(B.w - math.round(14 * s) - 4, math.round(faceH / 2)), Size = UDim2.fromOffset(px, px), Parent = extras })
 			Art.apply(pizza, pizzaArt)
 		end
+		bannerExtras = fader(extras)
 	end
 
 	------------------------------------------------------------------------------------
-	-- "Choose 1 perk!" and its quiet note; a refused save puts its line here instead.
-	local chooseFrame = Ui.new("Frame", { Name = "Choose", BackgroundTransparency = 1, Position = UDim2.fromOffset(L.choose.x, L.choose.y), Size = UDim2.fromOffset(L.choose.w, L.choose.h), ZIndex = 4, Parent = content })
-	local chooseRow = Ui.new("Frame", { Name = "Row", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = chooseFrame }, {
-		Ui.new("UIListLayout", {
-			FillDirection = Enum.FillDirection.Horizontal,
-			HorizontalAlignment = Enum.HorizontalAlignment.Center,
-			VerticalAlignment = Enum.VerticalAlignment.Center,
-			SortOrder = Enum.SortOrder.LayoutOrder,
-			Padding = UDim.new(0, math.round(L.chooseText * 0.4)),
-		}),
-	})
-	local chooseBefore, chooseAmount, chooseAfter = string.match(LevelUpPlan.CHOOSE, "^(.-)(%d+)(.*)$")
-	local chooseWords = Ui.text({ Name = "Words", LayoutOrder = 1, Text = LevelUpPlan.CHOOSE, FontFace = Theme.Font.display, TextSize = L.chooseText, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0), Parent = chooseRow })
-	if chooseAmount then
-		gilded(chooseWords, chooseBefore, chooseAmount, chooseAfter, INK.gold, INK.goldEdge, math.max(1, math.round(L.chooseText * 0.07)))
+	-- "Choose 1 perk!" with its one in gold, its quiet note, and the answer that replaces it.
+	local chooseFrame = Ui.new("Frame", { Name = "Choose", BackgroundTransparency = 1, Position = UDim2.fromOffset(L.choose.x, L.choose.y), Size = UDim2.fromOffset(L.choose.w, L.choose.h), ZIndex = 4, Parent = inner })
+	local function line(name: string): (Frame, UIScale)
+		local row = Ui.new("Frame", { Name = name, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(0, L.choose.h), Parent = chooseFrame })
+		return row, Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = row })
 	end
-	-- The answer that takes the question's place once a perk is picked.
-	local pickedWords = Ui.text({ Name = "Picked", LayoutOrder = 1, Text = "", FontFace = Theme.Font.display, TextSize = L.chooseText, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0), Visible = false, Parent = chooseRow })
-	local pickedScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = pickedWords })
-	Ui.text({ Name = "Dot", LayoutOrder = 2, Text = "•", FontFace = Theme.Font.display, TextSize = L.chooseNote, TextColor3 = C.mutedInk, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0), Parent = chooseRow })
-	Ui.text({ Name = "When", LayoutOrder = 3, Text = LevelUpPlan.CHOOSE_NOTE, FontFace = Theme.Font.display, TextSize = L.chooseNote, TextColor3 = C.mutedInk, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.XY, Size = UDim2.fromOffset(0, 0), Parent = chooseRow })
-	local failNote = Ui.text({
-		Name = "Note",
-		Text = LevelUpPlan.SAVE_FAILED,
-		FontFace = Theme.Font.bodyBold,
-		TextSize = math.max(L.chooseNote, 16),
-		TextColor3 = C.tomato,
-		TextWrapped = false,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Size = UDim2.fromScale(1, 1),
-		Visible = false,
-		Parent = chooseFrame,
-	})
+	-- Lays pieces left to right on a row, centred on its middle.
+	local function lay(row: Frame, pieces: { { gui: GuiObject, w: number, gap: number } })
+		local total = 0
+		for _, piece in pieces do
+			total += piece.w + piece.gap
+		end
+		local x = -total / 2
+		for _, piece in pieces do
+			x += piece.gap
+			piece.gui.AnchorPoint = Vector2.new(0.5, 0.5)
+			piece.gui.Position = UDim2.new(0.5, x + piece.w / 2, 0.5, 0)
+			piece.gui.Parent = row
+			x += piece.w
+		end
+	end
+	local function words(name: string, text: string, size: number, colour: Color3): (TextLabel, number)
+		local w = Widgets.textWidth(scratch, text, Theme.Font.display, size)
+		return Ui.text({ Name = name, Text = text, FontFace = Theme.Font.display, TextSize = size, TextColor3 = colour, TextWrapped = false, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(w + 4, math.ceil(size * 1.3)) }), w
+	end
+	local noteText = "•  " .. LevelUpPlan.CHOOSE_NOTE
+	local noteGap = math.round(L.chooseText * 0.4)
+	local askRow, askScale = line("Row")
+	local before, amount, after = string.match(LevelUpPlan.CHOOSE, "^(.-)%s*(%d+)%s*(.*)$")
+	local space = math.round(L.chooseText * 0.28)
+	local askPieces = {}
+	local one: Widgets.Lettering? = nil
+	local oneRest = 0
+	if amount then
+		local a, aw = words("Words", before, L.chooseText, C.ink)
+		table.insert(askPieces, { gui = a, w = aw, gap = 0 })
+		local gold = Widgets.lettering(scratch, amount, math.round(L.chooseText * 1.15), LOOK.number, "One")
+		one = gold
+		table.insert(askPieces, { gui = gold.root, w = gold.glyph, gap = space })
+		local b, bw = words("WordsAfter", after, L.chooseText, C.ink)
+		table.insert(askPieces, { gui = b, w = bw, gap = space })
+	else
+		local a, aw = words("Words", LevelUpPlan.CHOOSE, L.chooseText, C.ink)
+		table.insert(askPieces, { gui = a, w = aw, gap = 0 })
+	end
+	local askNote, askNoteW = words("When", noteText, L.chooseNote, C.mutedInk)
+	table.insert(askPieces, { gui = askNote, w = askNoteW, gap = noteGap })
+	lay(askRow, askPieces)
+	if one then
+		oneRest = one.root.Position.X.Offset
+	end
+	local askFade = fader(askRow, { askNote })
+	local askNoteFade = fader(askNote)
+	-- The answer: "<perk>!" and the same quiet note.
+	local answerRow, answerScale = line("Picked")
+	local answer = Ui.text({ Name = "Words", Text = "", FontFace = Theme.Font.display, TextSize = L.chooseText, TextColor3 = C.ink, TextWrapped = false, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromOffset(4, math.ceil(L.chooseText * 1.3)) })
+	local answerNote = words("When", noteText, L.chooseNote, C.mutedInk)
+	lay(answerRow, { { gui = answer, w = 0, gap = 0 }, { gui = answerNote, w = askNoteW, gap = noteGap } })
+	local answerFade = fader(answerRow)
+	light(answerFade, 0)
+	local failNote = Ui.text({ Name = "Note", Text = LevelUpPlan.SAVE_FAILED, FontFace = Theme.Font.bodyBold, TextSize = math.max(L.chooseNote, Theme.Type.primary), TextColor3 = C.tomato, TextWrapped = false, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Visible = false, Parent = chooseFrame })
+
+	------------------------------------------------------------------------------------
+	-- The card's clock and what the player has done.
+	local startAt = if replay then READY else T.burst - 0.07
+	local t0 = Motion.now() - startAt
+	local now = startAt
+	local armAt = if replay then READY else READY - 0.2
+	local lastFired = -math.huge
+	local chosen: { k: number, tc: number }? = nil
+	local undo: { k: number, v0: number, at: number }? = nil
+	local saved = false
+	local homeAt: number? = nil
+	local refusedAt = -math.huge
+	local refusedCard = 0
+	local flipped, landed = false, false
+	local gone = false
+	local choose: (number) -> ()
+	local skip: () -> ()
+
+	local function mayPress(): boolean
+		return not gone and chosen == nil and now >= armAt
+	end
 
 	------------------------------------------------------------------------------------
 	-- The perk cards.
-	local perks = Ui.new("Frame", { Name = "Perks", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 6, Parent = content })
-	local nameStyle: LetterStyle = { top = INK.nameTop, bottom = INK.nameBottom, outline = INK.outline, side = INK.side, stroke = 0.075, depth = 0.1 }
+	local perks = Ui.new("Frame", { Name = "Perks", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 6, Parent = inner })
 	local cards: { Card } = {}
 	local hasCard, hasPill = Art.has("lvl_card"), Art.has("lvl_pill")
 	local everyPicture = Art.has(GLINT)
@@ -727,72 +636,27 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			end
 		end
 	end
-
-	local state = "entering" -- entering, idle, saving, saved, leaving, gone
-	local armAt = math.huge
-	local lastFired = -math.huge
-	local chosenCard: Card? = nil
-	local chosenAt = 0
-	local idling = false
-	local keys: { any } = {}
-	local function own(key: any): any
-		table.insert(keys, key)
-		return key
-	end
-
-	-- One place writes a card's position, size, turn and light, from what it is doing.
-	local function place(c: Card, clock: number?)
-		local bob = if idling and c.floats and clock then LevelUpPlan.bob(clock, c.index) * k else 0
-		local y = c.rise + bob - T.hoverLift * k * c.lift + T.pressSink * k * c.sink - T.chosenLift * k * c.chosen + T.othersDrop * k * c.dim
-		-- The chosen card grows from its top edge: its body scales about its middle, so it is
-		-- moved down by half of what it gained.
-		y += (c.pop - 1) * c.height / 2 * c.pin
-		c.float.Position = UDim2.fromOffset(c.shake, y)
-		c.scale.Scale = c.pop * (1 + (T.hoverScale - 1) * c.lift) * (1 - (1 - T.pressScale) * c.sink) * (1 - (1 - T.othersTo) * c.dim)
-		c.body.Rotation = c.tilt + T.othersTip * c.away * c.dim
-		c.glow.setLevel(math.max(c.lift * 0.75, c.chosen))
-		if c.surface:IsA("ImageLabel") then
-			c.surface.ImageColor3 = WHITE:Lerp(Theme.Light.pressTint, Theme.Light.pressTintStrength * c.sink)
-		end
-	end
-
-	local function mayPress(): boolean
-		return state == "idle" and Motion.now() >= armAt
-	end
-
-	local choose: (Card) -> ()
-	local skip: () -> ()
+	local cardCorner = Assets.Meta.levelCard.corner * s
 
 	for i, perk in offer do
 		local box = L.cards[i]
 		local slot = Ui.new("Frame", { Name = perk.id, BackgroundTransparency = 1, Position = UDim2.fromOffset(box.x, box.y), Size = UDim2.fromOffset(box.w, box.h), ZIndex = i, Parent = perks })
 		local float = Ui.new("Frame", { Name = "Float", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = slot })
-		-- A gold light round the card for a pointer over it and for the chosen one.
-		local glow = Shine.edgeGlow(float, { colour = Shine.GOLD, opacity = 0.7, layers = if compact then 6 else 9, step = if compact then 2 else 3, z = 1 })
-		glow.root.Position = UDim2.new(0.5, 0, 0.5, -L.lip / 2)
-		glow.root.Size = UDim2.new(1, 0, 1, -L.lip)
-		glow.setCorner(Assets.Meta.levelCard.corner * s)
-		glow.setLevel(0)
 		local body = Ui.new("Frame", { Name = "Body", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = float })
 		local scale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = body })
+		-- A gold light round the card for a pointer over it and for the chosen one.
+		local halo = Shine.edgeGlow(body, { colour = LIGHT.gold, opacity = 0.7, layers = if compact then 6 else 9, step = if compact then 2 else 3, z = 0 })
+		halo.root.Position = UDim2.new(0.5, 0, 0.5, -L.lip / 2)
+		halo.root.Size = UDim2.new(1, 0, 1, -L.lip)
+		halo.setCorner(cardCorner)
+		halo.setLevel(0)
 		local surface: GuiObject
 		if hasCard then
-			surface = sliced("Surface", "lvl_card", Assets.Meta.levelCard, s, { Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = body })
+			surface = Widgets.piece("Surface", "lvl_card", Assets.Meta.levelCard, s, { Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = body })
 		else
 			local sm = Assets.Meta.buttonSecondary
-			local image = Ui.new("ImageLabel", {
-				Name = "Surface",
-				BackgroundTransparency = 1,
-				BackgroundColor3 = C.paper,
-				Size = UDim2.fromScale(1, 1),
-				ScaleType = Enum.ScaleType.Slice,
-				SliceCenter = sm.slice,
-				SliceScale = if compact then 0.35 else 0.5,
-				ZIndex = 1,
-				Parent = body,
-			})
+			local image = Ui.new("ImageLabel", { Name = "Surface", BackgroundTransparency = 1, BackgroundColor3 = C.paper, Size = UDim2.fromScale(1, 1), ScaleType = Enum.ScaleType.Slice, SliceCenter = sm.slice, SliceScale = if compact then 0.35 else 0.5, ZIndex = 1, Parent = body })
 			if not Art.apply(image, "ui_button_secondary_idle") then
-				-- Art not there (a fresh place before upload): a plain cream tile with a teal edge.
 				image.BackgroundTransparency = 0
 				Ui.corner(14).Parent = image
 				Ui.stroke(C.actionEdge, 2).Parent = image
@@ -813,72 +677,73 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			pictureScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = pf })
 			for j, piece in def.pieces do
 				local pieceHolder = Ui.new("Frame", { Name = "Piece" .. j, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(piece.x, piece.y), Size = UDim2.fromScale(piece.size, piece.size), Rotation = piece.turn, ZIndex = j, Parent = pf })
-				local image = Ui.new("ImageLabel", { Name = "Image", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), Parent = pieceHolder })
+				-- A coin flips by narrowing, so its picture is stretched inside its square holder.
+				local image = Ui.new("ImageLabel", { Name = "Image", BackgroundTransparency = 1, ScaleType = if piece.art == "icon_coin" then Enum.ScaleType.Stretch else Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), Parent = pieceHolder })
 				Art.apply(image, piece.art)
-				-- A coin flips by narrowing: a square picture is stretched in its square holder,
-				-- or the narrowing would shrink it evenly instead.
-				local artSize = Art.size(piece.art)
-				if piece.art == "icon_coin" and artSize and artSize.X == artSize.Y then
-					image.ScaleType = Enum.ScaleType.Stretch
-				end
 				table.insert(pieces, { holder = pieceHolder, image = image, piece = piece })
 			end
 			for j, g in def.glints do
 				local px = math.max(8, math.round(L.picture.w * g.size))
 				local image = Ui.new("ImageLabel", { Name = "Glint" .. j, BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(g.x, g.y), Size = UDim2.fromOffset(px, px), ZIndex = 10 + j, Parent = pf })
 				Art.apply(image, GLINT)
-				table.insert(glints, { image = image, px = px, k = i * 2 + j, underCheck = LevelUpPlan.checkCovers(L, i, g) })
+				table.insert(glints, { image = image, px = px, k = i + j * 0.5, underCheck = LevelUpPlan.checkCovers(L, i, g) })
 			end
 		end
 
 		-- The name: as large as the plan asks, smaller only if the card is too narrow for it.
 		local nameSize = L.nameSize
-		local nameW = widthOf(scratch, perk.name, Theme.Font.display, nameSize)
-		local floor = if compact then 18 else 20
+		local nameW = Widgets.textWidth(scratch, perk.name, Theme.Font.display, nameSize)
 		if nameW > L.name.w - 8 then
-			nameSize = math.max(floor, math.floor(nameSize * (L.name.w - 8) / nameW))
+			nameSize = math.max(if compact then Theme.Type.compactHeading else 20, math.floor(nameSize * (L.name.w - 8) / nameW))
 		end
-		local nameL = lettering(scratch, perk.name, nameSize, nameStyle, "Name")
+		local nameL = Widgets.lettering(scratch, perk.name, nameSize, LOOK.name, "Name")
 		nameL.root.Position = UDim2.fromOffset(L.name.x + L.name.w / 2, L.name.y + L.name.h / 2)
 		nameL.root.ZIndex = 4
 		nameL.root.Parent = body
+		local nameScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = nameL.root })
 
+		-- The benefit on its mint pill: the amount in gold lettering, one and a half times its
+		-- words; the words on two lines where the plan gave the pill room for them.
 		local pill: GuiObject? = nil
 		if hasPill then
-			pill = sliced("Pill", "lvl_pill", Assets.Meta.levelPill, s, { Position = UDim2.fromOffset(L.pill.x, L.pill.y), Size = UDim2.fromOffset(L.pill.w, L.pill.h), ZIndex = 3, Parent = body })
+			pill = Widgets.piece("Pill", "lvl_pill", Assets.Meta.levelPill, s, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(L.pill.x + L.pill.w / 2, L.pill.y + L.pill.h / 2), Size = UDim2.fromOffset(L.pill.w, L.pill.h), ZIndex = 3, Parent = body })
 		end
 		local lead, rest = LevelUpPlan.benefitParts(Progression.benefit(perk.effect))
-		-- One line, a little smaller if it must be (never under the floor); two lines when the plan
-		-- gave the pill room for them.
+		rest = (string.gsub(rest, "^%s+", ""))
+		local benefit = Ui.new("Frame", { Name = "Benefit", BackgroundTransparency = 1, Position = UDim2.fromOffset(L.pill.x, L.pill.y), Size = UDim2.fromOffset(L.pill.w, L.pill.h - math.round(2 * s)), ZIndex = 4, Parent = body })
 		local padX = math.max(math.round(10 * s), 6)
 		local room = L.pill.w - 2 * padX
-		local benefitSize = L.benefitSize
-		local benefitW = widthOf(scratch, lead .. rest, Theme.Font.bodyBold, benefitSize) + 6
-		if L.benefitLines == 1 and benefitW > room then
-			benefitSize = math.max(if compact then 14 else 16, math.floor(benefitSize * room / benefitW))
+		local amountScale: UIScale? = nil
+		local amountW, gapW = 0, 0
+		local amountL: Widgets.Lettering? = nil
+		if lead ~= "" then
+			amountL = Widgets.lettering(scratch, lead, L.amountSize, LOOK.number, "Amount")
+			amountW, gapW = amountL.glyph, math.ceil(L.benefitSize * 0.45)
 		end
-		local benefit = Ui.text({
-			Name = "Benefit",
-			Text = lead .. rest,
-			FontFace = Theme.Font.bodyBold,
-			TextSize = benefitSize,
-			TextColor3 = INK.benefit,
-			TextWrapped = L.benefitLines > 1,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextYAlignment = Enum.TextYAlignment.Center,
-			Position = UDim2.fromOffset(L.pill.x + padX - 4, L.pill.y + 2),
-			Size = UDim2.fromOffset(room + 8, L.pill.h - 4 - math.round(2 * s)),
-			ZIndex = 4,
-			Parent = body,
-		})
-		gilded(benefit, "", lead, rest, INK.gold, INK.goldEdge, math.max(1, math.round(benefitSize * 0.08)))
+		local wordsSize = L.benefitSize
+		local wordsW = Widgets.textWidth(scratch, rest, Theme.Font.bodyBold, wordsSize)
+		if L.benefitLines == 1 and amountW + gapW + wordsW > room then
+			-- The words give way before anything else does (never under the text floor).
+			wordsSize = math.max(if compact then Theme.Type.secondary else Theme.Type.primary, math.floor(wordsSize * (room - amountW - gapW) / wordsW))
+			wordsW = math.min(Widgets.textWidth(scratch, rest, Theme.Font.bodyBold, wordsSize), room - amountW - gapW)
+		elseif L.benefitLines > 1 then
+			wordsW = math.min(wordsW, room - amountW - gapW)
+		end
+		local startX = (L.pill.w - (amountW + gapW + wordsW)) / 2
+		if amountL then
+			amountL.root.Position = UDim2.new(0, startX + amountW / 2, 0.5, 0)
+			amountL.root.Parent = benefit
+			amountScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = amountL.root })
+		end
+		Ui.text({ Name = "Words", Text = rest, FontFace = Theme.Font.bodyBold, TextSize = wordsSize, TextColor3 = LIGHT.onMint, TextWrapped = L.benefitLines > 1, TextXAlignment = if L.benefitLines > 1 then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, startX + amountW + gapW - 2, 0.5, 0), Size = UDim2.new(0, wordsW + 4, 1, -4), Parent = benefit })
 
-		-- The chosen card's check, on its upper right corner; hidden until a choice. The supplied
-		-- check is ivory, so it stands on a green disc (an interface mark).
+		-- The chosen card's check: the supplied ivory mark on a green disc (an interface mark),
+		-- inside the corner where neither it nor the growing card reaches the line above
+		-- (LevelUpPlan.checkClear).
 		local check: Frame? = nil
+		local checkScale: UIScale? = nil
+		local checkFade: Fader? = nil
 		if Art.has(CHECK) then
-			-- Inside the corner, where neither it nor the growing card reaches the line above
-			-- (LevelUpPlan.checkClear).
 			local px, inset = LevelUpPlan.check(L)
 			local disc = Ui.new("Frame", { Name = "Check", BackgroundColor3 = C.success, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -inset, 0, inset), Size = UDim2.fromOffset(px, px), Visible = false, ZIndex = 8, Parent = body }, {
 				Ui.round(),
@@ -887,661 +752,1105 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			local image = Ui.new("ImageLabel", { Name = "Mark", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.66, 0.66), Parent = disc })
 			Art.apply(image, CHECK)
 			check = disc
+			checkScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = disc })
+			checkFade = fader(disc)
 		end
 
 		-- The hit area never moves: it is the card's place on the panel.
 		local button = Ui.new("Frame", { Name = (perk.name:gsub("%W", "")) .. "Button", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = slot })
 		local hit = Ui.new("TextButton", { Name = "Hit", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = button })
 
+		local skipFade: { Instance } = { halo.root }
+		if check then
+			table.insert(skipFade, check)
+		end
+		if pictureFrame then
+			table.insert(skipFade, pictureFrame)
+		end
 		local c: Card = {
 			id = perk.id,
 			name = perk.name,
-			index = i,
-			height = box.h,
-			pin = 0,
-			away = 0,
+			move = MOVES[perk.id] or "hop",
 			slot = slot,
 			float = float,
 			body = body,
 			scale = scale,
 			surface = surface,
 			face = face,
+			fade = fader(body, skipFade),
+			glow = halo,
 			picture = pictureFrame,
 			pictureScale = pictureScale,
+			pictureFade = if pictureFrame then fader(pictureFrame) else nil,
 			pieces = pieces,
 			glints = glints,
+			nameScale = nameScale,
 			pill = pill,
+			pillW = L.pill.w,
+			amountScale = amountScale,
 			check = check,
-			glow = glow,
-			parts = collect(body, if check then { check } else nil),
+			checkScale = checkScale,
+			checkFade = checkFade,
 			hit = hit,
-			rise = 0,
-			pop = 1,
-			tilt = 0,
-			lift = 0,
-			sink = 0,
-			chosen = 0,
-			dim = 0,
-			shake = 0,
-			floats = true,
+			hover = 0,
+			hoverTo = 0,
+			lean = 0,
+			down = 0,
+			downTo = 0,
+			sheenAt = -math.huge,
 		}
 		cards[i] = c
+		light(c.fade, 0)
+		if c.pictureFade then
+			light(c.pictureFade, 0)
+		end
 
-		local liftKey, sinkKey = own({}), own({})
-		local function liftTo(to: number)
-			local from = c.lift
-			Motion.run(liftKey, if reduced then 0 else T.hover, function(p)
-				c.lift = from + (to - from) * MotionPlan.easeOut(p)
-				place(c, Motion.now())
-			end)
-		end
-		local function sinkTo(to: number)
-			local from = c.sink
-			Motion.run(sinkKey, if reduced then 0 elseif to > from then T.pressIn else T.pressOut, function(p)
-				c.sink = from + (to - from) * MotionPlan.easeOut(p)
-				place(c, Motion.now())
-			end)
-		end
 		hit.MouseEnter:Connect(function()
 			if mayPress() then
-				liftTo(1)
+				c.hoverTo = 1
+			end
+		end)
+		hit.MouseMoved:Connect(function(x: number)
+			local w = hit.AbsoluteSize.X
+			if w > 0 then
+				c.lean = math.clamp(((x - hit.AbsolutePosition.X) / w - 0.5) * 2, -1, 1)
 			end
 		end)
 		hit.MouseLeave:Connect(function()
-			liftTo(0)
-			sinkTo(0)
+			c.hoverTo = 0
+			if not chosen then
+				c.downTo = 0
+			end
 		end)
 		hit.MouseButton1Down:Connect(function()
 			if mayPress() then
-				Motion.hook("press")
-				sinkTo(1)
+				Motion.hook("cue", "tick", 1, 0.7)
+				c.downTo = 1
 			end
 		end)
 		hit.MouseButton1Up:Connect(function()
-			sinkTo(0)
+			if not chosen then
+				c.downTo = 0
+			end
 		end)
 		hit.Activated:Connect(function()
-			sinkTo(0)
-			if state == "entering" then
+			if now < armAt then
 				skip()
 			elseif mayPress() and os.clock() - lastFired >= Theme.Motion.repeatGuard then
 				lastFired = os.clock()
-				choose(c)
+				choose(i)
 			end
 		end)
 	end
 
 	------------------------------------------------------------------------------------
-	-- Everything at rest: where the arrival ends, and where a rebuilt card starts.
-	local cardScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = card })
-	local cardRest = card.Position
-	local panelParts = collect(panel)
-	local scrimParts = collect(scrim)
-	local hatScale = if hat then Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = hat }) else nil
-	local hatRest = if hat then hat.Position else nil
-	local hatParts = if hat then collect(hat) else {}
-	local wordScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = wordL.root })
-	local wordParts = collect(wordL.root)
-	local numberScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = numberL.root })
-	local numberParts = collect(numberL.root)
-	local markParts: { Parts } = {}
-	local markRest: { UDim2 } = {}
-	for i, mark in marks do
-		markParts[i] = collect(mark)
-		markRest[i] = mark.Position
+	-- The title: [marks] hat L E V E L n! [marks], one group that is the hero until it settles
+	-- on the panel. Its pieces lie round the group's own middle.
+	local hero = Ui.new("Frame", { Name = "Title", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(0, 0), ZIndex = 5, Parent = world })
+	local heroScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = hero })
+	local word, numberText = LevelUpPlan.titleWords(level)
+	local size = L.titleSize
+	local hasHat, hasBurst = Art.has("lvl_hat"), Art.has("lvl_burst")
+	local hatW = if hasHat then math.round(L.hat * Assets.Meta.levelHat.aspect) else 0
+	-- The gaps the title had as two pieces of lettering (each with its outline's room).
+	local padWord = math.ceil(size * LOOK.word.stroke) + 2
+	local padNumber = math.ceil(L.numberSize * LOOK.number.stroke) + 2
+	local gapHat = (if hasHat then math.round(size * 0.06) else 0) + padWord
+	local gapNumber = padWord + math.round(size * 0.1) + padNumber
+	local letters: { { l: Widgets.Lettering, scale: UIScale, fade: Fader, x: number } } = {}
+	local wordW = 0
+	for ch in string.gmatch(word, ".") do
+		local l = Widgets.lettering(scratch, ch, size, LOOK.word, "Letter")
+		table.insert(letters, { l = l, scale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = l.root }), fade = fader(l.root), x = 0 })
+		wordW += l.glyph
 	end
-	local bannerScale = if banner then Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = banner }) else nil
-	local iconScale = if bannerIcon then Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = bannerIcon }) else nil
-	local stampScale = if stamp then Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = stamp.root }) else nil
-	local stampParts = if stamp then collect(stamp.root) else {}
-	local iconParts = if bannerIcon then collect(bannerIcon) else {}
-	local bannerSkip: { Instance } = {}
-	if stamp then
-		table.insert(bannerSkip, stamp.root)
+	local newL = Widgets.lettering(scratch, numberText, L.numberSize, LOOK.number, "Number")
+	local oldL = Widgets.lettering(scratch, tostring(level - 1), math.round(L.numberSize * 0.85), LOOK.pale, "Before")
+	local groupW = hatW + gapHat + wordW + gapNumber + newL.glyph + padNumber
+	local x = -groupW / 2
+	local hatX = x + hatW / 2
+	x += hatW + gapHat
+	local wordLeft = x
+	for _, letter in letters do
+		letter.x = x + letter.l.glyph / 2
+		x += letter.l.glyph
+		letter.l.root.ZIndex = 3
+		letter.l.root.Parent = hero
+		light(letter.fade, 0)
 	end
-	if bannerIcon then
-		table.insert(bannerSkip, bannerIcon)
+	x += gapNumber
+	local NX = x + newL.glyph / 2
+	-- Until the hat arrives the words alone are centred.
+	local wordsMid = (wordLeft + NX + newL.glyph / 2) / 2
+	local numberY = -math.round(size * 0.03)
+	newL.root.ZIndex = 5
+	newL.root.Parent = hero
+	local newScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = newL.root })
+	local newFade = fader(newL.root)
+	light(newFade, 0)
+	oldL.root.ZIndex = 4
+	oldL.root.Parent = hero
+	-- The number that is knocked away is not part of the finished title: layout checks skip it.
+	for _, d in oldL.root:GetDescendants() do
+		if d:IsA("TextLabel") then
+			d:SetAttribute("AuditSkip", true)
+		end
 	end
-	local bannerParts = if banner then collect(banner, bannerSkip) else {}
-	local chooseParts = collect(chooseFrame, { failNote })
-	local chooseRest = chooseFrame.Position
-
-	local function restAll()
-		cardScale.Scale = 1
-		card.Position = cardRest
-		card.Rotation = 0
-		setLevel(panelParts, 1)
-		setLevel(scrimParts, 1)
-		if hat and hatScale and hatRest then
-			hatScale.Scale = 1
-			hat.Position = hatRest
-			hat.Rotation = 0
-			setLevel(hatParts, 1)
-		end
-		wordScale.Scale = 1
-		setLevel(wordParts, 1)
-		numberScale.Scale = 1
-		setLevel(numberParts, 1)
-		for i, mark in marks do
-			mark.Position = markRest[i]
-			setLevel(markParts[i], 1)
-		end
-		if bannerScale then
-			bannerScale.Scale = 1
-			setLevel(bannerParts, 1)
-		end
-		if bannerIcon and iconScale then
-			iconScale.Scale = 1
-			bannerIcon.Rotation = 0
-			setLevel(iconParts, 1)
-		end
-		if stampScale then
-			stampScale.Scale = 1
-			setLevel(stampParts, 1)
-		end
-		chooseFrame.Position = chooseRest
-		setLevel(chooseParts, 1)
-		for _, c in cards do
-			c.rise, c.pop, c.tilt = 0, 1, 0
-			setLevel(c.parts, 1)
-			if c.pictureScale then
-				c.pictureScale.Scale = 1
+	local oldScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = oldL.root })
+	local oldFade = fader(oldL.root)
+	light(oldFade, 0)
+	local hat: ImageLabel? = nil
+	local hatY = -math.round(size * 0.04)
+	if hasHat then
+		local image = Ui.new("ImageLabel", { Name = "Hat", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(hatX, hatY), Size = UDim2.fromOffset(hatW, L.hat), ZIndex = 6, Parent = hero })
+		Art.apply(image, "lvl_hat")
+		hat = image
+	end
+	local marks: { { image: ImageLabel, x: number, dir: number } } = {}
+	local markY = math.round(size * 0.06)
+	if hasBurst then
+		local burstW = math.round(L.burst * Assets.Meta.levelBurst.aspect)
+		local gapBurst = math.round(size * 0.3 - burstW * Assets.Meta.levelBurst.side)
+		for i, at in { -groupW / 2 - gapBurst - burstW / 2, groupW / 2 + gapBurst + burstW / 2 } do
+			local mark = Ui.new("ImageLabel", { Name = if i == 1 then "MarkLeft" else "MarkRight", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(at, markY), Size = UDim2.fromOffset(burstW, L.burst), ZIndex = 1, Parent = hero })
+			Art.apply(mark, "lvl_burst")
+			if i == 2 then
+				-- The same piece, mirrored.
+				local canvas = Assets.Meta.levelBurst.size
+				local full = Art.size("lvl_burst") or Vector2.new(canvas, canvas)
+				mark.ImageRectOffset = Vector2.new(full.X, 0)
+				mark.ImageRectSize = Vector2.new(-full.X, full.Y)
 			end
-			place(c, Motion.now())
+			table.insert(marks, { image = mark, x = at, dir = if i == 1 then 1 else -1 })
 		end
-		rays.setLevel(T.raysLevel)
-		edge.setLevel(T.edgeLevel)
+	end
+	-- Under the number: a shadow that grows as the new one comes down, and the puff it raises.
+	local shadow = Shine.glowShape(hero, math.round(size * 1.5), LIGHT.shadow, 2)
+	shadow.root.Position = UDim2.fromOffset(NX, size * 0.56)
+	shadow.set(0.3, 1)
+	local puff = Ui.new("ImageLabel", { Name = "Puff", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(NX - size * 0.1, size * 0.3), Size = UDim2.fromOffset(size * 2.4, size * 2.4), ZIndex = 2, Parent = hero })
+	Art.apply(puff, DUST)
+	local heroRestY = P.y + math.round(L.title.h * LevelUpPlan.PICTURE.titleCentre / LevelUpPlan.PICTURE.titleRow)
+
+	------------------------------------------------------------------------------------
+	-- In front of everything, for moments only: sparkles, coins, the flash, the pieces that fly.
+	local front = Ui.new("Frame", { Name = "Front", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = holder })
+	local sparks: { ImageLabel } = {}
+	for i = 1, 14 do
+		sparks[i] = sparkle(math.round(46 * fxS), 2, front)
+	end
+	local bits: { { image: ImageLabel, vx: number, vy: number, size: number, spin: number } } = {}
+	rnd = Random.new(11)
+	for _ = 1, 12 do
+		table.insert(bits, { image = sparkle(math.round(30 * fxS), 2, front), vx = (rnd:NextNumber() - 0.5) * 1500, vy = -260 - rnd:NextNumber() * 760, size = 0.35 + rnd:NextNumber() * 0.75, spin = (rnd:NextNumber() - 0.5) * 900 })
+	end
+	local coins: { { image: ImageLabel, vx: number, vy: number, spin: number, phase: number } } = {}
+	rnd = Random.new(21)
+	for _ = 1, 8 do
+		local px = math.round(54 * fxS)
+		local image = Ui.new("ImageLabel", { Name = "Coin", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(px, px), ZIndex = 2, Parent = front })
+		Art.apply(image, "icon_coin")
+		table.insert(coins, { image = image, vx = (rnd:NextNumber() - 0.5) * 640, vy = -520 - rnd:NextNumber() * 420, spin = 9 + rnd:NextNumber() * 9, phase = rnd:NextNumber() * 6 })
+	end
+	local pickFlare = Shine.glowShape(front, math.round(300 * s), LIGHT.gold, 1)
+	pickFlare.set(1, 1)
+	local flyPerk: Frame? = nil
+	local flyTopping = Ui.new("ImageLabel", { Name = "FlyTopping", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(math.max(toppingPx, 20), math.max(toppingPx, 20)), ZIndex = 3, Parent = front })
+	if toppingArt then
+		Art.apply(flyTopping, toppingArt)
+	end
+	local flash = Ui.new("Frame", { Name = "Flash", BackgroundColor3 = LIGHT.flash, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 4, Parent = holder })
+	ScreenArea.coverSides(flash)
+
+	-- Where a piece of another layer is, in this layer's units.
+	local function placeOf(target: GuiObject?): Vector2?
+		if not target or not target.Parent then
+			return nil
+		end
+		local at = target.AbsolutePosition + target.AbsoluteSize / 2 - holder.AbsolutePosition
+		return Vector2.new(at.X / unit, at.Y / unit)
 	end
 
 	------------------------------------------------------------------------------------
-	-- While the card waits: the cards float, the pictures sway, the sparkles twinkle, a glint
-	-- crosses one card after another, the number breathes and the rays turn.
-	local idleKey = own({})
-	local nextGlint = math.huge
-	local glintTurn = 0
-	local function tick()
-		local clock = Motion.now()
-		rays.setTurn(T.raysSpin * clock)
-		breath.Scale = 1 + (T.breatheTo - 1) * (0.5 - 0.5 * math.cos(clock / T.breathe * 2 * math.pi))
-		for _, c in cards do
-			if c.floats then
-				place(c, clock)
-				for _, piece in c.pieces do
-					local sway, hop = LevelUpPlan.life(piece.piece, clock + c.index * 0.4, L.picture.w)
-					piece.holder.Rotation = piece.piece.turn + sway
-					piece.holder.Position = UDim2.new(piece.piece.x, 0, piece.piece.y, hop)
-				end
-				for _, g in c.glints do
-					local size, transparency = LevelUpPlan.twinkle(clock, g.k)
-					g.image.Size = UDim2.fromOffset(g.px * size, g.px * size)
-					g.image.ImageTransparency = transparency
-					g.image.Rotation = math.sin(clock * 0.9 + g.k) * 8
-				end
+	-- Sound: each beat's cue, on the card's clock.
+	local cues: { Cue } = {}
+	local function cue(at: number, voice: string, pitch: number, gain: number, delay: number?)
+		if at < math.huge then
+			table.insert(cues, { at = LevelUpPlan.unwarp(T, at) + (delay or 0), voice = voice, pitch = pitch, gain = gain })
+		end
+	end
+	cue(T.burst, "whoosh", 0.9, 1)
+	cue(T.burst, "thump", 1, 0.5)
+	for i, note in { NOTE.C5, NOTE.D5, NOTE.E5, NOTE.G5, NOTE.A5 } do
+		cue(T.letters + (i - 1) * FEEL.letterGap, "note", note, 0.8)
+	end
+	cue(T.old, "note", NOTE.G4, 0.7)
+	for i = 0, 2 do
+		cue(T.wobble, "tick", if i == 1 then 1.7 else 1.5, 0.5, i * 0.07)
+	end
+	cue(T.fall, "whoosh", 1.5, 0.5)
+	cue(T.hit, "thump", 0.85, 1)
+	for _, note in { NOTE.C5, NOTE.E5, NOTE.G5, NOTE.C6 } do
+		cue(T.hit, "note", note, 0.65, 0.05)
+	end
+	cue(T.hit, "bell", NOTE.C6, 0.5, 0.08)
+	cue(T.marks, "note", NOTE.E6, 0.35)
+	cue(T.marks, "note", NOTE.G6, 0.35, 0.05)
+	cue(T.hatL, "note", NOTE.G5, 0.5)
+	cue(T.hatL, "note", NOTE.E5, 0.45, 0.09)
+	cue(T.rise, "whoosh", 1, 0.5)
+	cue(T.pep, "whoosh", 1.4, 0.35)
+	cue(T.pepL, "thump", 1, 0.7)
+	for i, delay in { 0.1, 0.19, 0.27, 0.36, 0.46 } do
+		cue(T.pepL, "tick", 0.8 - i * 0.04, 0.35, delay)
+	end
+	cue(T.name, "note", NOTE.E5, 0.55)
+	cue(T.stampHit, "thump", 1.1, 0.75)
+	cue(T.stampHit, "note", NOTE.G5, 0.8, 0.03)
+	cue(T.stampHit, "note", NOTE.C6, 0.8, 0.1)
+	cue(T.open, "whoosh", 1.1, 0.55)
+	cue(T.choose, "note", NOTE.E5, 0.55)
+	cue(T.choose, "note", NOTE.G5, 0.55, 0.09)
+	for i = 1, n do
+		cue(LevelUpPlan.dealStart(T, i), "tick", 1.2, 0.4)
+		cue(LevelUpPlan.dealStart(T, i), "note", ({ NOTE.C5, NOTE.E5, NOTE.G5 })[i] or NOTE.G5, 0.6, 0.05)
+	end
+	local late: { Cue } = {}
+	local function fire(list: { Cue }, a: number, b: number)
+		for _, c in list do
+			if c.at > a and c.at <= b then
+				Motion.hook("cue", c.voice, c.pitch, c.gain)
 			end
 		end
-		if state == "idle" and clock >= nextGlint and #cards > 0 then
-			nextGlint = clock + T.glintEvery
-			glintTurn = glintTurn % #cards + 1
-			local c = cards[glintTurn]
-			if c.floats and c.lift < 0.5 then
-				Shine.sheen(nil, c.face, { life = T.glint, z = 7, peak = 0.45, inset = Vector2.new(3, 3), corner = UDim.new(0, math.round(Assets.Meta.levelCard.corner * s) - 3) })
-			end
-		end
 	end
-	local function idle()
-		if reduced or idling then
-			return
-		end
-		idling = true
-		nextGlint = Motion.now() + T.glintEvery * 0.6
-		local function turn()
-			Motion.run(idleKey, 3600, function()
-				tick()
-			end, turn)
-		end
-		turn()
-	end
-
-	local function arm(after: number)
-		state = "idle"
-		armAt = Motion.now() + after
-		idle()
-	end
-
-	------------------------------------------------------------------------------------
-	-- The arrival.
-	local fx = Motion.presentation() -- light that outlives the arrival: gone with the card
-	local pr = Motion.presentation()
-	pr:own({}, restAll)
-	pr.onFinished = function()
-		if state == "entering" then
-			arm(T.arm)
-		end
-	end
-	skip = function()
-		if pr.alive then
-			pr:finish()
-		end
-	end
-	holder.Activated:Connect(function()
-		if state == "entering" then
-			skip()
-		end
-	end)
-	-- One motion of the arrival: stopped by a skip, which then puts everything at rest.
-	local function anim(duration: number, step: (number) -> ())
-		local key = {}
-		pr:own(key, function() end)
-		Motion.run(key, duration, step)
-	end
-
-	local function confetti()
-		local screen = holder:FindFirstAncestorWhichIsA("ScreenGui")
-		local top = if screen and not screen.IgnoreGuiInset then GuiService:GetGuiInset().Y else 0
-		local kk = P.w / 760
-		local size = Motion.T.confettiSize * math.max(kk, 0.7)
-		local lineY = P.y + P.h * 0.08
-		Shine.confetti(fx, holder, {
-			at = UDim2.fromOffset(P.x + P.w / 2, lineY),
-			width = P.w * 0.8,
-			count = if compact then T.confettiCompact else T.confetti,
-			speed = Motion.T.confettiSpeed * math.max(kk, 0.7),
-			drag = Motion.T.confettiDrag,
-			fall = Motion.T.confettiFall * math.max(kk, 0.7),
-			size = size,
-			life = Motion.T.confettiLife,
-			back = 2,
-			front = 4,
-			frontShare = Motion.T.confettiFront,
-			seed = 41 + level,
-			room = holder.AbsolutePosition.Y + lineY + top - size,
-		})
-	end
-
-	local function arrive()
-		-- Everything starts out of sight.
-		setLevel(panelParts, 0)
-		setLevel(scrimParts, 0)
-		setLevel(hatParts, 0)
-		setLevel(wordParts, 0)
-		setLevel(numberParts, 0)
-		for i in marks do
-			setLevel(markParts[i], 0)
-		end
-		setLevel(bannerParts, 0)
-		setLevel(iconParts, 0)
-		setLevel(stampParts, 0)
-		setLevel(chooseParts, 0)
-		for _, c in cards do
-			setLevel(c.parts, 0)
-		end
-		rays.setLevel(0)
-		edge.setLevel(0)
-
-		anim(T.scrimIn, function(p)
-			setLevel(scrimParts, MotionPlan.easeOut(p))
-		end)
-		pr:at(T.panelAt, function()
-			Motion.trace("phase", "levelPanel")
-			anim(T.panelEnter, function(p)
-				cardScale.Scale = MotionPlan.pop(p, T.panelFrom, T.panelPeak)
-				card.Position = cardRest + UDim2.fromOffset(0, T.panelRise * k * (1 - MotionPlan.easeOut(p)))
-			end)
-			anim(T.panelFade, function(p)
-				setLevel(panelParts, MotionPlan.easeOut(p))
-			end)
-			anim(T.raysIn, function(p)
-				rays.setLevel(T.raysLevel * MotionPlan.easeOut(p))
-				edge.setLevel(T.edgeLevel * MotionPlan.easeOut(p))
-			end)
-			Shine.sheen(pr, card, { life = 0.9, z = 9, delay = 0.2, peak = 0.55, inset = Vector2.new(6, 6), corner = UDim.new(0, math.round(panelCorner) - 6) })
-		end)
-		pr:at(T.confettiAt, confetti)
-		if hat and hatScale and hatRest then
-			pr:at(T.hatAt, function()
-				anim(T.hatStamp, function(p)
-					hatScale.Scale = MotionPlan.pop(p, T.hatFrom, T.hatPeak)
-					hat.Rotation = MotionPlan.tilt(p, T.hatTilt)
-					hat.Position = hatRest + UDim2.fromOffset(0, -T.hatDrop * k * (1 - MotionPlan.easeOut(math.min(p * 2, 1))))
-				end)
-				anim(0.1, function(p)
-					setLevel(hatParts, p)
-				end)
-			end)
-		end
-		pr:at(T.wordAt, function()
-			anim(T.wordPop, function(p)
-				wordScale.Scale = MotionPlan.pop(p, T.wordFrom, T.wordPeak)
-			end)
-			anim(0.1, function(p)
-				setLevel(wordParts, p)
-			end)
-		end)
-		pr:at(T.numberAt, function()
-			Motion.trace("phase", "levelNumber")
-			anim(T.numberSlam, function(p)
-				numberScale.Scale = MotionPlan.pop(p, T.numberFrom, T.numberPeak)
-			end)
-			anim(0.08, function(p)
-				setLevel(numberParts, p)
-			end)
-		end)
-		pr:at(T.numberAt + T.numberLand, function()
-			-- The slam lands: its sound, a ring and sparkles from the number, the marks flick out
-			-- and the panel takes the knock.
-			Motion.hook("rank")
-			local at = UDim2.fromScale(0.5, 0.5)
-			Shine.ring(pr, numberBreath, { at = at, from = numberL.h * 0.7, to = numberL.h * 2.6, life = 0.55, colour = Shine.GOLD, peak = 0, z = 0 })
-			Shine.burst(pr, numberBreath, { at = at, count = 9, from = numberL.h * 0.4, to = numberL.h * 1.5, size = math.max(10, numberL.h * 0.3), colours = { Shine.GOLD, Shine.WARM }, z = 6, seed = 7 + level, life = 0.6, stagger = 0.08 })
-			anim(0.22, function(p)
-				cardScale.Scale = 1 + 0.012 * math.sin(math.pi * p)
-			end)
-			for i, mark in marks do
-				local dir = if i == 1 then 1 else -1
-				anim(T.markFlick, function(p)
-					setLevel(markParts[i], math.min(p * 3, 1))
-					mark.Position = markRest[i] + UDim2.fromOffset(dir * L.burst * 0.6 * (1 - MotionPlan.pop(p, 0, 1.25)), 0)
-				end)
-			end
-		end)
-		if banner and bannerScale then
-			pr:at(T.bannerAt, function()
-				Motion.trace("phase", "levelBanner")
-				anim(T.bannerPop, function(p)
-					bannerScale.Scale = MotionPlan.pop(p, T.bannerFrom, T.bannerPeak)
-				end)
-				anim(T.bannerFade, function(p)
-					setLevel(bannerParts, MotionPlan.easeOut(p))
-				end)
-			end)
-			if bannerIcon and iconScale then
-				pr:at(T.bannerAt + T.iconAt, function()
-					anim(T.iconSpin, function(p)
-						iconScale.Scale = MotionPlan.pop(p, T.iconFrom, T.iconPeak)
-						bannerIcon.Rotation = T.iconTurn * (1 - MotionPlan.easeOut(p))
-					end)
-					anim(0.1, function(p)
-						setLevel(iconParts, p)
-					end)
-				end)
-			end
-			if stamp and stampScale then
-				pr:at(T.bannerAt + T.stampAt, function()
-					anim(T.stamp, function(p)
-						stampScale.Scale = MotionPlan.pop(p, T.stampFrom, T.stampPeak)
-					end)
-					anim(0.08, function(p)
-						setLevel(stampParts, p)
-					end)
-				end)
-				pr:at(T.bannerAt + T.stampAt + T.stampLand, function()
-					Motion.hook("unlock")
-					Shine.flash(pr, banner, { life = 0.4, z = 2, peak = 0.35, corner = UDim.new(0, math.round(Assets.Meta.levelBanner.corner * s)) })
-					Shine.burst(pr, stamp.root, { at = UDim2.fromScale(0.5, 0.5), count = 7, from = stamp.h * 0.5, to = stamp.h * 1.8, size = math.max(9, stamp.h * 0.4), colours = { Shine.WARM, Shine.MINT }, z = 6, seed = 19 + level, life = 0.55, stagger = 0.06 })
-				end)
-			end
-		end
-		pr:at(T.chooseAt, function()
-			anim(T.chooseIn, function(p)
-				local e = MotionPlan.easeOut(p)
-				setLevel(chooseParts, e)
-				chooseFrame.Position = chooseRest + UDim2.fromOffset(0, T.chooseRise * k * (1 - e))
-			end)
-		end)
-		local mid = (#cards + 1) / 2
-		for i, c in cards do
-			local tilt = (i - mid) * T.dealTilt
-			pr:at(LevelUpPlan.dealStart(i), function()
-				Motion.trace("phase", "levelDeal" .. i)
-				anim(T.deal, function(p)
-					local e = MotionPlan.easeOut(p)
-					c.rise = T.dealRise * k * (1 - e)
-					c.pop = MotionPlan.pop(p, T.dealFrom, T.dealPeak)
-					c.tilt = tilt * (1 - e)
-					place(c)
-				end)
-				anim(T.dealFade, function(p)
-					setLevel(c.parts, MotionPlan.easeOut(p))
-				end)
-			end)
-			pr:at(LevelUpPlan.dealStart(i) + T.dealLand, function()
-				Motion.hook("deal", i, #cards)
-			end)
-			local ps = c.pictureScale
-			if ps then
-				ps.Scale = T.pictureFrom
-				pr:at(LevelUpPlan.dealStart(i) + T.pictureAt, function()
-					anim(T.picturePop, function(p)
-						ps.Scale = MotionPlan.pop(p, T.pictureFrom, T.picturePeak)
-					end)
-				end)
-			end
-		end
-		pr:at(LevelUpPlan.arrival(#cards), function()
-			pr:finish()
-		end)
+	local function lateCue(at: number, voice: string, pitch: number, gain: number)
+		table.insert(late, { at = at, voice = voice, pitch = pitch, gain = gain })
 	end
 
 	------------------------------------------------------------------------------------
-	-- The choice.
-	local view: View
-	local leaving = false
-
-	local function leave()
-		if leaving or state == "gone" then
+	-- One card at a moment. tt: the staging's clock; v: seconds since the chosen card sprang
+	-- (under 0 while it is squeezed); v2: seconds since the reward set off home; ow: how much
+	-- of the level-up is still there as it leaves.
+	local function renderCard(i: number, t: number, tt: number, v: number, v2: number, ow: number, dt: number)
+		local c = cards[i]
+		local box = L.cards[i]
+		local q = tt - LevelUpPlan.dealStart(T, i)
+		-- The pointer and the press, eased toward where they are.
+		c.hover += (c.hoverTo - c.hover) * math.min(1, dt / FEEL.hoverIn * 2.2)
+		c.down += (c.downTo - c.down) * math.min(1, dt / FEEL.pressIn * 2.2)
+		if q < 0 then
+			light(c.fade, 0)
+			c.glow.setLevel(0)
+			if c.pictureFade then
+				light(c.pictureFade, 0)
+			end
 			return
 		end
-		leaving = true
-		state = "leaving"
-		local function gone()
-			if state == "gone" then
-				return
-			end
-			view:destroy()
-			if onGone then
-				onGone()
-			end
-		end
-		if reduced then
-			Motion.run(own({}), T.reducedFade, function(p)
-				setLevel(panelParts, 1 - p)
-				setLevel(scrimParts, 1 - p)
-				content.Visible = p < 0.5
-			end, gone)
-			return
-		end
-		idling = false
-		Motion.stop(idleKey, false)
-		rays.setLevel(0)
-		-- The others fall away first.
-		for _, c in cards do
-			if c ~= chosenCard then
-				local from = 1 - T.othersDim
-				Motion.run(own({}), T.leaveOthers, function(p)
-					local e = MotionPlan.easeOut(p)
-					c.rise = T.leaveDrop * k * e
-					setLevel(c.parts, from * (1 - e))
-					place(c)
-				end)
-			end
-		end
-		-- Then the whole panel lifts off and fades with the backdrop.
-		local others: { Instance } = {}
-		for _, c in cards do
-			if c ~= chosenCard then
-				table.insert(others, c.slot)
-			end
-		end
-		local everything = collect(card, others)
-		Motion.after(own({}), T.leaveAt, function()
-			-- The parts' present look is where they fade from.
-			for _, part in everything do
-				if not part.apply then
-					part.rest = (part.inst :: any)[part.prop]
+		local sp = if reduced then 1 else MotionPlan.sprung(q, SPRING.settle)
+		local y = (1 - sp) * STAGE.dealTravel * s
+		local r = if reduced then 0 else (1 - MotionPlan.sprung(q, SPRING.wobble)) * LevelUpPlan.dealTilt(i, n)
+		local sc = 0.82 + 0.18 * sp
+		local o = seg(q, 0, 0.07)
+		local picS = if reduced then 1 else 0.2 + 0.8 * MotionPlan.spring(q - 0.12, 3.8, 0.4)
+		local picO = seg(q, 0.12, 0.05)
+		local bes = q - 0.2
+		local turns = 1
+		local halo, tint = 0, 0
+		local amtS = 1 + (if q > 0.32 and not reduced then 0.55 * ring(q - 0.32, 3, 8) else 0)
+		local checkOn = false
+		local idle = t - READY
+		local shaking = i == refusedCard and t - refusedAt < PICK.shake
+		if not chosen then
+			if idle > 0 then
+				local start = 0.7 + (i - 1) * 0.14
+				if idle > start and not reduced then
+					local ph = (idle - start) % STAGE.hopEvery
+					if ph < 0.34 then
+						y -= STAGE.hop * s * math.sin(math.pi * ph / 0.34)
+					end
+					if ph < 0.6 then
+						bes = ph
+					end
+				end
+				local sh = (idle + 2.2 - (i - 1) * 0.25) % STAGE.sheenEvery
+				if sh < 0.1 and t - c.sheenAt > 1 and not reduced then
+					c.sheenAt = t
+					Shine.sheen(nil, c.face, { life = 0.55, z = 7, peak = 0.5, inset = Vector2.new(3, 3), corner = UDim.new(0, math.max(math.round(cardCorner) - 3, 0)) })
 				end
 			end
-			local edgeFrom = T.edgeLevel
-			Motion.run(own({}), T.leave, function(p)
-				local e = MotionPlan.easeOut(p)
-				cardScale.Scale = 1 + (T.leaveTo - 1) * e
-				card.Position = cardRest + UDim2.fromOffset(0, -T.leaveRise * k * e)
-				setLevel(everything, 1 - e)
-				setLevel(scrimParts, 1 - e)
-				edge.setLevel(edgeFrom * (1 - e))
-				for _, c in cards do
-					c.glow.setLevel(c.chosen * (1 - e))
+			local h = c.hover
+			y -= FEEL.hoverLift * s * h
+			sc *= 1 + (FEEL.hoverGrow - 1) * h
+			r += 2.2 * h * c.lean
+			picS *= 1 + 0.08 * h
+			halo = h
+			-- Held down, before it is let go: the squeeze and its warmth show at once.
+			sc *= mix(1, FEEL.cardPress, c.down)
+			y += 4 * s * c.down
+			tint = LIGHT.pressTintStrength * c.down
+		elseif i == chosen.k then
+			halo = 1
+			if v < 0 then
+				sc *= mix(1, FEEL.cardPress, c.down)
+				y += 4 * s * c.down
+				tint = LIGHT.pressTintStrength * c.down
+			else
+				local pop = PICK.chosenFrom + (PICK.chosenRest - PICK.chosenFrom) * (if reduced then 1 else MotionPlan.spring(v, 3.4, 0.36))
+				sc *= pop
+				-- It grows from its top edge, so the line above stays clear.
+				y += math.max(0, pop - 1) * box.h / 2 - PICK.chosenLift * s * (if reduced then 1 else MotionPlan.spring(v, 3, 0.5))
+				r += if reduced then 0 else 3 * wob(v, 3.2, 6)
+				tint = LIGHT.pressTintStrength * (1 - seg(v, 0, 0.1))
+				picS *= 1 + (if reduced then 0 else 0.3 * ring(v, 2.8, 7))
+				bes = v
+				turns = 2
+				amtS = 1 + (if reduced then 0 else 0.7 * ring(v - 0.08, 3, 7))
+				checkOn = v >= PICK.checkAt
+				if v2 > 0 then
+					picO = 0
 				end
-			end, gone)
-		end)
-	end
-
-	local function confirm()
-		if state ~= "saving" then
-			return
+			end
+		elseif v >= 0 then
+			local w = easeIn2(seg(v, 0.02, 0.26))
+			y += PICK.othersDrop * s * w
+			r += (if i < chosen.k then -PICK.othersTip else PICK.othersTip) * w
+			sc *= 1 - (1 - PICK.othersTo) * w
+			o *= 1 - PICK.othersFade * w
 		end
-		state = "saved"
-		local wait = math.max(0, chosenAt + (if reduced then 0.25 else T.hold) - Motion.now())
-		Motion.after(own({}), wait, leave)
-	end
-
-	local function refuse()
-		if state ~= "saving" then
-			return
+		c.float.Position = UDim2.fromOffset(if shaking then LevelUpPlan.shake((t - refusedAt) / PICK.shake) * math.max(s, 0.6) else 0, y)
+		c.scale.Scale = sc
+		c.body.Rotation = r
+		light(c.fade, o * ow)
+		c.glow.setLevel(halo * o * ow)
+		if c.surface:IsA("ImageLabel") then
+			c.surface.ImageColor3 = WHITE:Lerp(LIGHT.pressTint, tint)
 		end
-		local c = chosenCard
-		chosenCard = nil
-		chooseWords.Visible = true
-		pickedWords.Visible = false
-		if c then
+		-- The picture, with its perk's own move.
+		if c.pictureScale and c.pictureFade then
+			c.pictureScale.Scale = picS
+			light(c.pictureFade, picO * o * ow)
+			for j, piece in c.pieces do
+				local turn, hop, narrow = piece.piece.turn, 0, 1
+				if bes > 0 and not reduced then
+					if c.move == "flip" then
+						local f = easeInOut(seg(bes - (j - 1) * 0.07, 0, if turns == 2 then 0.6 else 0.34))
+						narrow = math.max(0.06, math.abs(math.cos(2 * math.pi * turns * f)))
+					elseif c.move == "rattle" then
+						local amp, len = if turns == 2 then 17 else 13, if turns == 2 then 0.55 else 0.42
+						turn += amp * math.sin(2 * math.pi * (if turns == 2 then 11 else 8) * bes) * (1 - seg(bes, 0, len))
+					else
+						local hops, len = if turns == 2 then 3 else 2, if turns == 2 then 0.6 else 0.4
+						hop = (if turns == 2 then 16 else 12) * s * math.abs(math.sin(math.pi * hops * seg(bes, 0, len)))
+					end
+				end
+				piece.holder.Rotation = turn
+				piece.holder.Position = UDim2.new(piece.piece.x, 0, piece.piece.y, -hop)
+				piece.image.Size = UDim2.fromScale(narrow, 1)
+			end
 			for _, g in c.glints do
-				g.image.Visible = true
+				local k = if g.underCheck and checkOn then 0 else LevelUpPlan.twinkle(t, g.k)
+				g.image.Size = UDim2.fromOffset(g.px * k, g.px * k)
+				g.image.Rotation = t * 40
 			end
 		end
-		chooseRow.Visible = false
-		failNote.Visible = true
-		for _, other in cards do
-			local dimFrom, chosenFrom, popFrom = other.dim, other.chosen, other.pop
-			other.floats = true
-			if other.check then
-				other.check.Visible = false
+		c.nameScale.Scale = if reduced then 1 else 0.5 + 0.5 * MotionPlan.spring(q - 0.16, 3.8, 0.45)
+		if c.pill then
+			local grow = if reduced then 1 else 0.5 + 0.5 * MotionPlan.spring(q - 0.22, 3.6, 0.5)
+			c.pill.Size = UDim2.fromOffset(c.pillW * grow, L.pill.h)
+		end
+		if c.amountScale then
+			c.amountScale.Scale = amtS
+		end
+		-- The check lands as one piece, inside the card's corner.
+		if c.check and c.checkScale and c.checkFade then
+			c.check.Visible = checkOn
+			if checkOn then
+				local cq = v - PICK.checkAt
+				if cq < PICK.checkIn and not reduced then
+					local cp = easeIn(cq / PICK.checkIn)
+					c.checkScale.Scale = mix(PICK.checkPeak, 1, cp)
+					c.check.Rotation = mix(-PICK.checkTurn, 0, cp)
+				else
+					c.checkScale.Scale = if reduced then 1 else 1 - 0.14 * ring(cq - PICK.checkIn, 4, 11)
+					c.check.Rotation = 0
+				end
+				light(c.checkFade, ow)
 			end
-			Motion.run(own({}), if reduced then 0 else T.restore, function(p)
-				local e = MotionPlan.easeOut(p)
-				other.dim = dimFrom * (1 - e)
-				other.chosen = chosenFrom * (1 - e)
-				other.pop = popFrom + (1 - popFrom) * e
-				setLevel(other.parts, 1 - T.othersDim * other.dim)
-				place(other, Motion.now())
-			end)
 		end
-		if c and not reduced then
-			Motion.run(own({}), T.shake, function(p)
-				c.shake = LevelUpPlan.shake(p) * k
-				place(c, Motion.now())
-			end)
-		end
-		arm(0.2)
 	end
 
-	choose = function(c: Card)
-		state = "saving"
-		chosenCard = c
-		chosenAt = Motion.now()
-		c.slot.ZIndex = 10
-		chooseRow.Visible = true
-		failNote.Visible = false
-		-- The question becomes the answer.
-		pickedWords.Text = LevelUpPlan.picked(c.name)
-		chooseWords.Visible = false
-		pickedWords.Visible = true
+	------------------------------------------------------------------------------------
+	-- Every piece for one moment of the card's clock.
+	local function render(t: number, dt: number)
+		local tt = if reduced then t else LevelUpPlan.warp(T, t)
+		local v = -1
+		if chosen then
+			if undo then
+				-- A refused save runs the pick backwards into the press.
+				v = undo.v0 * (1 - clamp01((t - undo.at) / PICK.restore))
+			else
+				v = t - chosen.tc - (if reduced then 0 else PICK.press)
+			end
+		end
+		local picked = chosen ~= nil and v >= 0
+		local v2 = if homeAt then t - homeAt else -1
+		local leaving = v2 > 0
+		local hq = tt - T.hit
+		-- The level-up leaves as one piece: it sinks a little, shrinks and is gone.
+		local wout = if leaving then easeIn2(seg(v2, PICK.leaveAt, PICK.leave)) else 0
+		local ow = if leaving then 1 - seg(v2, PICK.fadeAt, PICK.fade) else 1
+
+		-- The room: warmed and blurred; the view creeps in while the old number worries and
+		-- punches in on the landing.
+		local warm = easeOut(seg(tt, T.burst, 0.35))
+		if leaving then
+			warm *= 1 - easeInOut(seg(v2, 0.3, 0.4))
+		end
+		local creep, punch = 0, 0
 		if not reduced then
-			Motion.run(own({}), T.wordPop, function(p)
-				pickedScale.Scale = MotionPlan.pop(p, 0.7, 1.12)
-			end)
+			creep = easeInOut(seg(tt, T.wobble, T.hit - T.wobble)) * (if hq < 0 then 1 else 1 - easeOut(seg(hq, 0, 0.5)))
+			punch = if hq >= 0 then 1 - easeOut(seg(hq, 0, STAGE.punchBack)) else 0
 		end
-		for _, each in cards do
-			each.pin = if each == c then 1 else 0
-			each.away = if each.index < c.index then -1 elseif each.index > c.index then 1 else 0
+		dim.BackgroundTransparency = 1 - LIGHT.warmRoomStrength * warm
+		blur.Size = LIGHT.blur * warm
+		if camera then
+			-- Someone else set the view (the room re-solved): that is the view to come back to.
+			if math.abs(camera.FieldOfView - fovSet) > 0.01 then
+				fov0 = camera.FieldOfView
+			end
+			fovSet = fov0 * (1 - STAGE.creep * creep - STAGE.punchRoom * punch)
+			camera.FieldOfView = fovSet
+			fovSet = camera.FieldOfView
 		end
-		Motion.trace("phase", "levelChoose")
-		Motion.hook("perkChosen")
-		for _, other in cards do
-			if other ~= c then
-				other.floats = false
-				local liftFrom = other.lift
-				Motion.run(own({}), if reduced then 0 else T.others, function(p)
-					local e = MotionPlan.easeOut(p)
-					other.dim = e
-					other.lift = liftFrom * (1 - e)
-					setLevel(other.parts, 1 - T.othersDim * e)
-					place(other)
-				end)
+		scrim(warm)
+
+		-- The summary: gone before the first letter shows, back when the level-up has left.
+		local back = if leaving then v2 - PICK.back else -1
+		if back >= 0 then
+			local sp = if reduced then 1 else MotionPlan.sprung(back, SPRING.settle)
+			summary(true, (1 - sp) * 60 * s, 0, 0.92 + 0.08 * sp)
+		else
+			local p = if reduced then 1 else easeIn2(seg(tt, T.burst - 0.07, 0.14))
+			if p >= 1 then
+				summary(false, 0, 0, 1)
+			else
+				summary(true, area.Y * 0.9 * p, 5 * p, 1 - 0.07 * p)
 			end
 		end
+
+		-- The flash.
+		local fl = 0
+		if tt >= T.burst then
+			fl = math.max(fl, 0.6 * (1 - easeOut(seg(tt, T.burst, 0.32))))
+		end
+		if hq >= 0 then
+			fl = math.max(fl, 0.34 * (1 - seg(tt, T.hit, 0.2)))
+		end
+		if tt >= T.pepL then
+			fl = math.max(fl, 0.13 * (1 - seg(tt, T.pepL, 0.16)))
+		end
+		if picked then
+			fl = math.max(fl, 0.16 * (1 - seg(v, 0, 0.18)))
+		end
+		flash.BackgroundTransparency = 1 - (if reduced then fl * 0.5 else fl)
+
+		-- The group: it dips under the topping and the stamp, and punches in.
+		local bump = if reduced then 0 else STAGE.dip * s * wob(tt - T.pepL, 4.2, 9) + 4 * s * wob(tt - T.stampHit, 5, 12)
+		local cam = 1 + STAGE.punchCard * punch + (if picked and not reduced then 0.018 * ring(v, 3, 9) else 0)
+		world.Position = worldRest + UDim2.fromOffset(0, 26 * wout * s + bump)
+		worldScale.Scale = (1 - 0.1 * wout) * cam
+
+		local riseP = if reduced then (if tt >= T.rise then 1 else 0) else easeInOut(seg(tt, T.rise, T.riseD))
+		local openP = if reduced then (if tt >= T.open then 1 else 0) else math.max(0, MotionPlan.sprung(tt - T.open, SPRING.unfold))
+		local yo = GROW * (1 - openP)
+		local big = if hq < 0 then STAGE.heroBig else mix(STAGE.heroBig, STAGE.heroAfter, easeOut(seg(hq, 0.02, 0.4)))
 		if reduced then
-			c.chosen = 1
-			place(c)
-			if c.check then
-				c.check.Visible = true
+			big = STAGE.heroAfter
+		end
+		local hs = mix(big, 1, riseP)
+		local hy = mix(bigY, heroRestY + yo, riseP)
+		local hatP = if reduced then 1 else easeInOut(seg(tt, T.hat - 0.12, 0.32))
+		local hcx = cx0 - wordsMid * hs * (1 - hatP)
+		local dx, dy = 0, 0
+		if hq >= 0 and hq < STAGE.shakeDies and not reduced then
+			local k = 1 - hq / STAGE.shakeDies
+			dx = STAGE.shakeX * s * k * math.sin(2 * math.pi * 37 * hq)
+			dy = STAGE.shakeY * s * k * math.sin(2 * math.pi * 29 * hq + 1)
+		end
+		hero.Position = UDim2.fromOffset(hcx + dx, hy + dy)
+		heroScale.Scale = hs
+
+		-- Light behind the hero.
+		local ro = easeOut(seg(tt, T.burst + 0.03, 0.4)) * (1 - wout) * ow
+		local rsc = 0.55 + 0.45 * (if reduced then 1 else MotionPlan.spring(tt - T.burst, 2.4, 0.6))
+		if hq >= 0 and not reduced then
+			rsc += 0.16 * (1 - easeOut(seg(hq, 0, 0.5)))
+		end
+		local ry = mix(bigY, cy0, riseP)
+		local kick = if hq >= 0 and not reduced then 1 - math.exp(-4 * hq) else 0
+		local spin = if reduced then 0 else t
+		raysA.root.Position = UDim2.fromOffset(cx0, ry)
+		raysA.setScale(rsc)
+		raysA.setTurn(5 * spin + 26 * kick)
+		raysA.setLevel(ro)
+		raysB.root.Position = UDim2.fromOffset(cx0, ry)
+		raysB.setScale(rsc * 1.05)
+		raysB.setTurn(11 - 3.5 * spin - 14 * kick)
+		raysB.setLevel(ro)
+		glow.root.Position = UDim2.fromOffset(cx0, ry)
+		glow.set(rsc * (1 + 0.03 * math.sin(2 * math.pi * t / 2.4)), 1 - (0.5 + (if hq >= 0 then 0.3 * (1 - seg(hq, 0, 0.4)) else 0)) * ro)
+		for _, m in motes do
+			local fr = ((t * m.speed) / 90 + m.phase) % 1
+			m.image.Position = UDim2.fromOffset(m.x + 9 * math.sin(t * 0.7 + m.phase), m.y - 90 * ky * fr)
+			m.image.Rotation = 30 * t
+			m.image.ImageTransparency = if reduced then 1 else 1 - 0.6 * ro * math.sin(math.pi * fr)
+		end
+
+		-- L E V E L, one by one; they hop in a wave when the number lands.
+		for i, letter in letters do
+			local q = tt - (T.letters + (i - 1) * FEEL.letterGap)
+			if q < 0 then
+				light(letter.fade, 0)
+				continue
 			end
-			for _, g in c.glints do
-				if g.underCheck then
-					g.image.Visible = false
+			local sp = if reduced then 1 else MotionPlan.sprung(q, SPRING.pop)
+			local ly = (1 - sp) * STAGE.letterRise / 100 * size
+			local lr = (1 - sp) * (if i % 2 == 0 then STAGE.letterTurn else -STAGE.letterTurn)
+			local k = hq - (#letters - i) * 0.034
+			if k > 0 and not reduced then
+				ly -= STAGE.letterHop / 100 * size * math.exp(-5.5 * k) * math.abs(math.sin(math.pi * k / 0.21))
+				lr += 6 * wob(k, 3.2, 6) * (if i % 2 == 0 then 1 else -1)
+			end
+			letter.l.root.Position = UDim2.fromOffset(letter.x, ly)
+			letter.l.root.Rotation = lr
+			letter.scale.Scale = math.max(0.25 + 0.75 * sp, 0.05)
+			light(letter.fade, seg(q, 0, 0.05) * ow)
+		end
+		-- The old number: pops, worries, and is knocked off.
+		local q = tt - T.old
+		if q < 0 or (reduced and hq >= 0) then
+			light(oldFade, 0)
+		else
+			local ox, oy, orr = NX - 0.12 * size, numberY, 0
+			local osc = 0.25 + 0.75 * (if reduced then 1 else MotionPlan.sprung(q, SPRING.pop))
+			local oo = seg(q, 0, 0.05)
+			if hq < 0 then
+				local wq = tt - T.wobble
+				if wq > 0 and not reduced then
+					orr += 10 * math.min(1, wq / 0.08) * math.sin(2 * math.pi * 9 * wq)
+					oy += 0.02 * size * math.sin(2 * math.pi * 18 * wq)
+				end
+				local duck = easeOut(seg(tt, T.shadow, 0.14))
+				osc *= 1 - 0.08 * duck
+				oy += 0.06 * size * duck
+			else
+				ox += STAGE.knockX / 100 * size * hq
+				oy += (-STAGE.knockY * hq + STAGE.knockFall * hq * hq) / 100 * size
+				orr += STAGE.knockSpin * hq
+				osc *= 1 - 0.2 * clamp01(hq / 0.5)
+				oo = 1 - seg(hq, STAGE.knockGone - 0.12, 0.12)
+			end
+			oldL.root.Position = UDim2.fromOffset(ox, oy)
+			oldL.root.Rotation = orr
+			oldScale.Scale = math.max(osc, 0.05)
+			light(oldFade, oo)
+		end
+		-- The new number: falls, lands squeezed, rings back and breathes.
+		q = tt - T.fall
+		if hq < 0 and (q < 0 or reduced) then
+			light(newFade, 0)
+		elseif hq < 0 then
+			local p = easeIn(seg(tt, T.fall, T.fallD))
+			newL.root.Position = UDim2.fromOffset(NX, mix(numberY - STAGE.fallFrom / 100 * size, numberY, p))
+			newL.root.Rotation = mix(STAGE.fallTurn, STAGE.landTurn, p)
+			newScale.Scale = mix(STAGE.fallScale, STAGE.landScale, p)
+			light(newFade, seg(q, 0, 0.03))
+		else
+			newL.root.Position = UDim2.fromOffset(NX, numberY)
+			newL.root.Rotation = STAGE.restTurn + (if reduced then 0 else 3 * ring(hq, 3, 7))
+			newScale.Scale = if reduced then 1 else (1 - STAGE.landSqueeze * ring(hq, 3.6, 9)) * (1 + 0.014 * math.sin(2 * math.pi * t / 2.2))
+			light(newFade, (if reduced then seg(hq, 0, 0.08) else 1) * ow)
+		end
+		-- Its shadow, and the puff it raises.
+		if tt < T.shadow or reduced then
+			shadow.set(0.3, 1)
+		else
+			local p = easeIn2(seg(tt, T.shadow, T.hit - T.shadow))
+			local k = 0.3 + 0.7 * p
+			shadow.root.Size = UDim2.fromOffset(size * 1.7, size * 0.42)
+			shadow.set(k, 1 - 0.75 * p * (1 - seg(tt, T.rise - 0.1, 0.2)))
+		end
+		if hq >= 0 and hq < 0.44 and not reduced then
+			local p = hq / 0.44
+			local px = size * (1.2 + 1.6 * easeOut(p))
+			puff.Size = UDim2.fromOffset(px, px)
+			puff.ImageTransparency = 0.15 + 0.85 * p
+		else
+			puff.ImageTransparency = 1
+		end
+		-- The title marks flick out; the hat drops on, squashes and bounces.
+		q = tt - T.marks
+		for _, mark in marks do
+			if q < 0 then
+				mark.image.ImageTransparency = 1
+			else
+				local ms = if reduced then 1 else MotionPlan.spring(q, 4, 0.4)
+				local w = mark.image.Size.Y.Offset * Assets.Meta.levelBurst.aspect
+				mark.image.Position = UDim2.fromOffset(mark.x + mark.dir * (1 - ms) * 0.2 * size, markY)
+				mark.image.Size = UDim2.fromOffset(w * math.max(ms, 0.05), L.burst)
+				mark.image.ImageTransparency = 1 - seg(q, 0, 0.04) * ow
+			end
+		end
+		if hat then
+			q = tt - T.hat
+			if q < 0 then
+				hat.ImageTransparency = 1
+			elseif tt < T.hatL and not reduced then
+				local p = easeIn(q / T.hatD)
+				hat.Position = UDim2.fromOffset(hatX, mix(hatY - STAGE.hatFrom / 100 * size, hatY, p))
+				hat.Rotation = mix(-STAGE.hatTurn, 0, p)
+				hat.Size = UDim2.fromOffset(hatW, L.hat)
+				hat.ImageTransparency = 1 - seg(q, 0, 0.03)
+			else
+				local k = tt - T.hatL
+				local hr = if reduced then 0 else 10 * wob(k, 3.4, 6)
+				local idle = t - READY
+				if idle > 0 and not chosen and not reduced then
+					local ph = (idle + 1.4) % STAGE.hatEvery
+					if ph < 0.5 then
+						hr += 7 * math.sin(2 * math.pi * ph / 0.25) * (1 - ph / 0.5)
+					end
+				end
+				local squash = if reduced then 0 else ring(k, 4, 11)
+				hat.Position = UDim2.fromOffset(hatX, hatY - (if reduced then 0 else 0.18 * size * math.exp(-6 * k) * math.abs(math.sin(math.pi * k / 0.2))))
+				hat.Rotation = hr
+				hat.Size = UDim2.fromOffset(hatW * (1 + 0.14 * squash), L.hat * (1 - STAGE.hatSquash * squash))
+				hat.ImageTransparency = 1 - (if reduced then seg(q, 0, 0.08) else 1) * ow
+			end
+		end
+
+		-- The panel unfolds under the title, solid from its first frame, and grows for the choice.
+		q = tt - T.rise
+		if q < 0 then
+			panel.Visible = false
+			edge.setLevel(0)
+		else
+			panel.Visible = true
+			local pw = if reduced then P.w else mix(STAGE.panelFromW * s, P.w, MotionPlan.spring(q, 2.9, 0.58))
+			local ph = (if reduced then P.h - 2 * GROW else mix(STAGE.panelFromH * s, P.h - 2 * GROW, MotionPlan.spring(q - 0.02, 2.9, 0.62))) + 2 * GROW * openP
+			panel.Size = UDim2.fromOffset(math.max(pw, 8), math.max(ph, 8))
+			panel.Position = UDim2.fromOffset(cx0, mix(bigY, cy0, riseP))
+			panel.ImageTransparency = 1 - ow
+			edge.root.Size = panel.Size
+			edge.root.Position = panel.Position
+			edge.setLevel(0.8 * seg(tt, T.open + 0.12, 0.3) * (0.8 + 0.2 * math.sin(2 * math.pi * t / 2.4)) * (1 - wout) * ow)
+		end
+
+		-- The gift: the strip wipes open, the topping drops onto it and squashes, its name
+		-- pops, "UNLOCKED!" stamps down.
+		if banner and plate and plateFade and topping and unlockName and unlockNameScale and stamp and stampScale and stampFade then
+			local B = L.banner :: LevelUpPlan.Box
+			local jolt = if reduced then 0 else (6 * wob(tt - T.pepL, 5, 12) + 5 * wob(tt - T.stampHit, 5, 13)) * s
+			banner.Position = UDim2.fromOffset(bannerRest.X, bannerRest.Y + yo + jolt)
+			q = tt - T.banner
+			if q < 0 then
+				light(plateFade, 0)
+			else
+				plate.Size = UDim2.new(0, if reduced then B.w else mix(150 * s, B.w, easeOut(seg(q, 0, T.bannerD))), 1, 0)
+				light(plateFade, seg(q, 0, 0.05) * ow)
+			end
+			local tx, ty = toppingAt.X, toppingAt.Y + yo + jolt
+			q = tt - T.pep
+			if q < 0 or (leaving and v2 > PICK.toppingAt - 0.1 and stage ~= nil and stage.tab ~= nil and not reduced) then
+				topping.ImageTransparency = 1
+			elseif tt < T.pepL and not reduced then
+				local p = easeIn2(q / T.pepD)
+				local k = mix(STAGE.dropFrom, STAGE.dropTo, p)
+				topping.Position = UDim2.fromOffset(mix(tx + 69 * s, tx, p), mix(ty - 406 * s, ty, p))
+				topping.Rotation = mix(-230, 0, p)
+				topping.Size = UDim2.fromOffset(toppingPx * k, toppingPx * k)
+				topping.ImageTransparency = 0
+			else
+				local k = tt - T.pepL
+				local ps = if reduced then 1 else mix(STAGE.dropTo, 1, MotionPlan.spring(k - 0.08, 3.4, 0.5))
+				local squash = if reduced then 0 else STAGE.dropSquash * ring(k, 4.2, 10)
+				topping.Position = UDim2.fromOffset(tx, ty)
+				topping.Rotation = 0
+				topping.Size = UDim2.fromOffset(toppingPx * ps * (1 + squash), toppingPx * ps * (1 - squash))
+				topping.ImageTransparency = 1 - (if reduced then seg(k, 0, 0.1) else 1) * ow
+			end
+			q = tt - T.name
+			unlockName.TextTransparency = 1 - seg(q, 0, 0.05) * ow
+			unlockNameScale.Scale = if reduced then 1 else 0.5 + 0.5 * MotionPlan.spring(q, 3.8, 0.45)
+			if bannerExtras then
+				light(bannerExtras, seg(q, 0.08, 0.2) * ow)
+			end
+			q = tt - T.stamp
+			if tt < T.stampHit and (q < 0 or reduced) then
+				light(stampFade, 0)
+			elseif tt < T.stampHit then
+				local p = easeIn(q / T.stampD)
+				stampScale.Scale = mix(STAGE.stampFrom, 1.05, p)
+				stamp.root.Rotation = mix(-STAGE.stampTurn, -3, p)
+				light(stampFade, seg(q, 0, 0.05))
+			else
+				stampScale.Scale = if reduced then 1 else 1 - 0.12 * ring(tt - T.stampHit, 4, 11)
+				stamp.root.Rotation = -3
+				light(stampFade, (if reduced then seg(tt, T.stampHit, 0.08) else 1) * ow)
+			end
+		end
+		-- Its rain, behind the panel.
+		local rq = tt - T.pepL
+		for _, piece in rain do
+			local a = rq - piece.drop.delay
+			local y = if a < 0 then math.huge else (piece.drop.y0 + piece.drop.vy * a + STAGE.rainFall * a * a) * ky
+			if a < 0 or y > area.Y + 70 or leaving then
+				piece.image.Visible = false
+			else
+				piece.image.Visible = true
+				piece.image.Position = UDim2.fromOffset(piece.drop.x0 * kx + piece.drop.vx * a * s, y)
+				piece.image.Rotation = piece.drop.spin * a
+				piece.image.Size = UDim2.fromOffset(piece.px, piece.px * (0.75 + 0.25 * math.cos(a * 9 + piece.drop.sway)))
+			end
+		end
+
+		-- The question; the answer that takes its place.
+		q = tt - T.choose
+		if q < 0 then
+			light(askFade, 0)
+			light(askNoteFade, 0)
+		else
+			local away = if picked then easeIn2(seg(v, 0, 0.09)) else 0
+			askScale.Scale = (if reduced then 1 else 0.6 + 0.4 * MotionPlan.spring(q, 3.6, 0.45)) * (1 - 0.4 * away)
+			light(askFade, seg(q, 0, 0.06) * (1 - away))
+			light(askNoteFade, seg(q, 0.18, 0.2) * (1 - away))
+			if one then
+				local k = q - 0.1
+				one.root.Position = UDim2.new(0.5, oneRest, 0.5, if k > 0 and not reduced then -0.32 * L.chooseText * math.exp(-7 * k) * math.abs(math.sin(math.pi * k / 0.18)) else 0)
+			end
+		end
+		if chosen and v >= 0.1 then
+			answerScale.Scale = if reduced then 1 else 0.6 + 0.4 * MotionPlan.spring(v - 0.1, 3.6, 0.42)
+			light(answerFade, seg(v, 0.1, 0.05) * ow)
+		else
+			light(answerFade, 0)
+		end
+
+		for i = 1, n do
+			renderCard(i, t, tt, v, v2, ow, dt)
+		end
+
+		-- Sparkles: from the number as it lands, from the topping as it lands, from the pick.
+		local ncx, ncy = hcx + NX * hs, hy + numberY * hs
+		local lq = tt - T.pepL
+		local pickAt: Vector2? = nil
+		if picked and chosen and v < 0.6 and not undo then
+			local box = L.cards[chosen.k]
+			pickAt = Vector2.new(P.x + box.x + box.w / 2, P.y + box.y + L.picture.y + L.picture.h / 2)
+		end
+		-- Where the reward goes home to, in this layer's units.
+		local pillAt: Vector2? = nil
+		local tabAt: Vector2? = nil
+		if leaving and not reduced and stage then
+			pillAt = placeOf(stage.pill)
+			tabAt = if toppingArt and banner then placeOf(stage.tab) else nil
+		end
+		for i, image in sparks do
+			local sx, sy, k, turn = 0, 0, 0, 0
+			if reduced then
+				k = 0
+			elseif hq >= 0 and hq <= 0.6 then
+				local ang = i / 14 * 6.283 + (i % 2) * 0.3
+				local d = (120 + (i * 53 % 110)) * s * easeOut(hq / 0.55) * hs / STAGE.heroAfter
+				sx, sy, k, turn = ncx + math.cos(ang) * d * 1.25, ncy + math.sin(ang) * d * 0.8, (0.6 + (i % 4) * 0.22) * (1 - hq / 0.6), hq * 220
+			elseif lq >= 0 and lq <= 0.5 and i <= 9 and banner then
+				local ang = i / 9 * 6.283 + 0.3
+				local d = (80 + (i * 41 % 60)) * s * easeOut(lq / 0.45)
+				sx, sy, k, turn = toppingAt.X + math.cos(ang) * d * 1.3, toppingAt.Y + yo + math.sin(ang) * d * 0.8, (0.55 + (i % 3) * 0.22) * (1 - lq / 0.5), lq * 220
+			elseif pickAt and i <= 12 then
+				local ang = i / 12 * 6.283 + 0.2
+				local d = (150 + (i * 37 % 90)) * s * easeOut(v / 0.55)
+				sx, sy, k, turn = pickAt.X + math.cos(ang) * d * 1.15, pickAt.Y + math.sin(ang) * d * 0.85, (0.6 + (i % 3) * 0.25) * (1 - v / 0.6), v * 220
+			elseif pillAt and i <= 7 and v2 >= PICK.flip and v2 <= PICK.flip + 0.45 then
+				-- The reward lands on the level pill.
+				local a = v2 - PICK.flip
+				local ang = i / 7 * 6.283
+				local d = (30 + (i * 13 % 22)) * fxS * easeOut(a / 0.4)
+				sx, sy, k, turn = pillAt.X + math.cos(ang) * d * 1.5, pillAt.Y + math.sin(ang) * d * 0.8, (0.4 + (i % 3) * 0.16) * (1 - a / 0.45), a * 220
+			elseif tabAt and i > 7 and v2 >= PICK.dot and v2 <= PICK.dot + 0.45 then
+				-- The topping lands on the Make tab.
+				local a = v2 - PICK.dot
+				local ang = i / 7 * 6.283 + 0.4
+				local d = (30 + (i * 13 % 22)) * fxS * easeOut(a / 0.4)
+				sx, sy, k, turn = tabAt.X + math.cos(ang) * d * 1.3, tabAt.Y + math.sin(ang) * d * 0.9, (0.4 + (i % 3) * 0.16) * (1 - a / 0.45), a * 220
+			end
+			if k <= 0 then
+				image.ImageTransparency = 1
+			else
+				image.ImageTransparency = 0
+				image.Position = UDim2.fromOffset(sx, sy)
+				image.Size = UDim2.fromOffset(46 * fxS * k, 46 * fxS * k)
+				image.Rotation = turn
+			end
+		end
+		for _, bit in bits do
+			if hq < 0 or hq > 0.9 or reduced then
+				bit.image.ImageTransparency = 1
+			else
+				bit.image.ImageTransparency = 0
+				bit.image.Position = UDim2.fromOffset(ncx + bit.vx * s * hq * (1 - 0.4 * hq), ncy + (30 + bit.vy * hq + 1500 * hq * hq) * s)
+				local px = 30 * fxS * bit.size * (1 - seg(hq, 0.5, 0.4))
+				bit.image.Size = UDim2.fromOffset(px, px)
+				bit.image.Rotation = bit.spin * hq
+			end
+		end
+		-- The pick: a warm flare behind the picture, and the perk's own burst.
+		if pickAt and v < 0.45 and not reduced then
+			pickFlare.root.Position = UDim2.fromOffset(pickAt.X, pickAt.Y)
+			pickFlare.set(mix(0.7, 1.9, easeOut(v / 0.45)), 0.35 + 0.65 * (v / 0.45))
+		else
+			pickFlare.set(1, 1)
+		end
+		local fountain = picked and chosen ~= nil and not undo and not reduced and v <= 0.8 and cards[chosen.k].move == "flip"
+		for _, coin in coins do
+			if not fountain or not chosen then
+				coin.image.ImageTransparency = 1
+			else
+				local box = L.cards[chosen.k]
+				coin.image.ImageTransparency = seg(v, 0.62, 0.18)
+				coin.image.Position = UDim2.fromOffset(P.x + box.x + box.w / 2 + coin.vx * s * v, P.y + box.y + L.picture.y + (coin.vy * v + 1500 * v * v) * s)
+				local px = 54 * fxS
+				coin.image.Size = UDim2.fromOffset(px * math.max(0.08, math.abs(math.cos(coin.phase + coin.spin * v))), px)
+			end
+		end
+
+		-- The reward goes home: the perk's picture to the level pill, the topping to the Make tab.
+		if leaving and chosen then
+			local box = L.cards[chosen.k]
+			local from = Vector2.new(P.x + box.x + L.picture.x + L.picture.w / 2, P.y + box.y + L.picture.y + L.picture.h / 2)
+			if flyPerk then
+				if pillAt then
+					local a1, f1 = seg(v2, 0, PICK.pull), easeInOut(seg(v2, PICK.pull, PICK.fly))
+					flyPerk.Visible = f1 < 1
+					flyPerk.Position = UDim2.fromOffset(bez(from.X, from.X - 60 * s, pillAt.X, f1) + 10 * s * math.sin(math.pi * a1) * (1 - f1), bez(from.Y, from.Y - 300 * s, pillAt.Y, f1) + 12 * s * math.sin(math.pi * a1) * (1 - f1))
+					flyPerk.Rotation = -160 * f1
+					local k = mix(mix(1, 1.18, a1), 0.24, f1)
+					flyPerk.Size = UDim2.fromOffset(L.picture.w * k, L.picture.h * k)
+				else
+					flyPerk.Visible = false
+				end
+			end
+			if tabAt then
+				local start = Vector2.new(toppingAt.X, toppingAt.Y)
+				local a2, f2 = seg(v2, PICK.toppingAt - 0.1, 0.1), easeInOut(seg(v2, PICK.toppingAt, PICK.fly))
+				flyTopping.ImageTransparency = if v2 > PICK.toppingAt - 0.1 and f2 < 1 then 0 else 1
+				flyTopping.Position = UDim2.fromOffset(bez(start.X, start.X - 160 * s, tabAt.X, f2), bez(start.Y, start.Y + 270 * s, tabAt.Y, f2) - 12 * s * math.sin(math.pi * a2) * (1 - f2))
+				flyTopping.Rotation = 300 * f2
+				local k = mix(mix(1, 1.2, a2), 0.5, f2)
+				flyTopping.Size = UDim2.fromOffset(toppingPx * k, toppingPx * k)
+			end
+			if not flipped and v2 >= (if reduced then 0.05 else PICK.flip) then
+				flipped = true
+				if stage and stage.flip then
+					stage.flip(level)
+				end
+			end
+			if not landed and v2 >= (if reduced then 0.05 else PICK.dot) then
+				landed = true
+				if stage and stage.landed and toppingArt then
+					stage.landed()
 				end
 			end
 		else
-			Motion.run(own({}), T.chosenPop, function(p)
-				c.chosen = MotionPlan.easeOut(math.min(p * 2, 1))
-				c.pop = if p < MotionPlan.POP_SPLIT
-					then 1 + (T.chosenPeak - 1) * MotionPlan.easeOut(p / MotionPlan.POP_SPLIT)
-					else T.chosenPeak + (T.chosenRest - T.chosenPeak) * MotionPlan.easeInOut((p - MotionPlan.POP_SPLIT) / (1 - MotionPlan.POP_SPLIT))
-				place(c, Motion.now())
-			end)
-			-- Light from the picture, a sweep over the card, the pill lights up.
-			local host: GuiObject = c.picture or c.face
-			local px = if c.picture then L.picture.w else L.cards[c.index].w * 0.4
-			Shine.ring(fx, host, { at = UDim2.fromScale(0.5, 0.5), from = px * 0.7, to = px * 2.3, life = T.ringLife, colour = Shine.GOLD, peak = 0, z = 0 })
-			Shine.burst(fx, host, { at = UDim2.fromScale(0.5, 0.5), count = 10, from = px * 0.35, to = px * 1.15, size = math.max(10, px * 0.22), colours = { Shine.GOLD, Shine.WARM }, z = 12, seed = 3 + c.index, life = 0.65, stagger = 0.1 })
-			Shine.sheen(fx, c.face, { life = 0.6, z = 7, peak = 0.35, inset = Vector2.new(3, 3), corner = UDim.new(0, math.round(Assets.Meta.levelCard.corner * s) - 3) })
-			if c.pill then
-				Shine.flash(fx, c.pill, { life = 0.5, z = 2, peak = 0.3, corner = UDim.new(0, math.round(Assets.Meta.levelPill.corner * s)) })
-			end
-			local ps = c.pictureScale
-			if ps then
-				Motion.run(own({}), T.chosenPop, function(p)
-					ps.Scale = MotionPlan.pop(p, 1, 1.22)
-				end)
-			end
-			for _, piece in c.pieces do
-				if piece.piece.art == "icon_coin" then
-					Shine.spin(fx, piece.image, { turns = 2, life = 0.75, edge = INK.coinEdge })
+			flyTopping.ImageTransparency = 1
+		end
+	end
+
+	------------------------------------------------------------------------------------
+	-- The clock.
+	local view: View
+	local loopKey = {}
+
+	local function restore()
+		-- The screen around the level-up, as it was.
+		blur:Destroy()
+		if camera and math.abs(camera.FieldOfView - fovSet) < 0.01 then
+			camera.FieldOfView = fov0
+		end
+		for image, rest in scrimRest do
+			if image.Parent then
+				(image :: any).ImageTransparency = rest
+				if image:IsA("ImageButton") then
+					image.BackgroundTransparency = 1
 				end
 			end
-			local check = c.check
-			if check then
-				local checkScale = check:FindFirstChildOfClass("UIScale") or Ui.new("UIScale", { Parent = check })
-				Motion.after(own({}), T.checkAt, function()
-					check.Visible = true
-					for _, g in c.glints do
-						if g.underCheck then
-							g.image.Visible = false
-						end
-					end
-					Motion.run(own({}), T.check, function(p)
-						checkScale.Scale = MotionPlan.pop(p, T.checkFrom, T.checkPeak)
-						check.Rotation = MotionPlan.tilt(p, T.checkTilt)
-					end)
-				end)
+		end
+		for card, rest in sumRest do
+			if card.Parent and card:IsA("GuiObject") then
+				card.Visible = true
+				card.Position = rest
+				card.Rotation = 0
+				Motion.scale(card).Scale = 1
 			end
 		end
+		for _, name in { "Rays", "EdgeGlow" } do
+			local piece = parent:FindFirstChild(name)
+			if piece and piece:IsA("GuiObject") then
+				piece.Visible = true
+			end
+		end
+		-- The pill may show this level now, whichever way the level-up went.
+		if not flipped and saved and stage and stage.flip then
+			flipped = true
+			stage.flip(level)
+		end
+	end
+
+	local function finish()
+		if gone then
+			return
+		end
+		view:destroy()
+		if onGone then
+			onGone()
+		end
+	end
+
+	local last = Motion.now()
+	local function step(_p: number)
+		if gone then
+			return
+		end
+		local clock = Motion.now()
+		local dt = math.clamp(clock - last, 0, 0.1)
+		last = clock
+		local before = now
+		now = clock - t0
+		fire(cues, before, now)
+		fire(late, before, now)
+		-- A refused save has run back into the press: the card shakes its head and the line
+		-- says so.
+		if undo and chosen and now - undo.at >= PICK.restore then
+			local k = undo.k
+			chosen = nil
+			undo = nil
+			cards[k].down, cards[k].downTo = 1, 0
+			cards[k].slot.ZIndex = k
+			refusedCard = k
+			refusedAt = now
+			armAt = now + 0.2
+			askRow.Visible = false
+			failNote.Visible = true
+		end
+		-- The reward goes home once the save has the choice and the pick has had its moment.
+		if chosen and saved and not undo and not homeAt and now - chosen.tc >= (if reduced then 0.4 else PICK.hold) then
+			homeAt = now
+			Motion.trace("phase", "levelHome")
+			if not reduced then
+				lateCue(now + 0.12, "whoosh", 1.2, 0.5)
+			end
+			lateCue(now + PICK.flip, "bell", NOTE.E6, 0.55)
+			lateCue(now + PICK.flip + 0.04, "note", NOTE.E6, 0.5)
+			if toppingArt then
+				lateCue(now + PICK.dot, "thump", 1.2, 0.5)
+				lateCue(now + PICK.dot + 0.02, "note", NOTE.C5, 0.5)
+			end
+			for i, note in { NOTE.C5, NOTE.D5, NOTE.E5 } do
+				lateCue(now + PICK.back + 0.1 + (i - 1) * 0.08, "note", note, 0.4)
+			end
+			-- The picture that flies is the chosen card's own, lifted out of it.
+			local c = cards[chosen.k]
+			if c.picture and not reduced and stage and stage.pill then
+				local copy = c.picture:Clone()
+				for _, child in copy:GetChildren() do
+					if child:IsA("UIScale") or string.sub(child.Name, 1, 5) == "Glint" then
+						child:Destroy()
+					end
+				end
+				copy.Name = "FlyPerk"
+				copy.ZIndex = 3
+				copy.Visible = false
+				copy.Parent = front
+				flyPerk = copy
+			end
+		end
+		render(now, dt)
+		if homeAt and now - homeAt >= (if reduced then 0.3 else PICK.gone) then
+			finish()
+		end
+	end
+	local function loop()
+		if not gone then
+			Motion.run(loopKey, 3600, step, loop)
+		end
+	end
+
+	skip = function()
+		-- Straight to the cards, ready within FEEL.skipReady; the sounds skipped do not play.
+		if now < armAt and not gone then
+			t0 = Motion.now() - READY
+			now = READY
+			armAt = READY + FEEL.skipReady
+			Motion.trace("phase", "levelSkip")
+		end
+	end
+	holder.Activated:Connect(function()
+		skip()
+	end)
+
+	choose = function(i: number)
+		local c = cards[i]
+		chosen = { k = i, tc = now }
+		undo = nil
+		saved = false
+		homeAt = nil
+		refusedCard = 0
+		c.slot.ZIndex = 10
+		for _, other in cards do
+			other.hoverTo = 0
+			other.downTo = if other == c then 1 else 0
+		end
+		failNote.Visible = false
+		askRow.Visible = true
+		-- The answer: the perk's name, then the same quiet note.
+		local text = LevelUpPlan.picked(c.name)
+		local w = Widgets.textWidth(scratch, text, Theme.Font.display, L.chooseText)
+		answer.Text = text
+		answer.Size = UDim2.fromOffset(w + 4, math.ceil(L.chooseText * 1.3))
+		lay(answerRow, { { gui = answer, w = w, gap = 0 }, { gui = answerNote, w = askNoteW, gap = noteGap } })
+		Motion.trace("phase", "levelChoose")
+		-- Five notes up and a bell, then the perk's own sound.
+		local at = now + (if reduced then 0 else PICK.press)
+		for j, note in { NOTE.C5, NOTE.E5, NOTE.G5, NOTE.C6, NOTE.E6 } do
+			lateCue(at + (j - 1) * 0.055, "note", note, 0.75)
+		end
+		lateCue(at + 0.3, "bell", NOTE.G6, 0.5)
+		if c.move == "flip" then
+			for j, delay in { 0.1, 0.2, 0.28, 0.4, 0.5 } do
+				lateCue(at + delay, "clink", 1 + j * 0.04, 0.5)
+			end
+		elseif c.move == "rattle" then
+			for j = 0, 6 do
+				lateCue(at + 0.05 + j * 0.05, "tick", 1.9, 0.4)
+			end
+		else
+			for j, note in { NOTE.G5, NOTE.A5, NOTE.C6 } do
+				lateCue(at + 0.12 + (j - 1) * 0.11, "note", note, 0.55)
+			end
+		end
+		lateCue(at + PICK.checkAt + PICK.checkIn, "thump", 1.4, 0.45)
+		lateCue(at + PICK.checkAt + PICK.checkIn + 0.02, "note", NOTE.C6, 0.5)
 		onChoose(c.id, function(ok: boolean)
-			if state ~= "saving" or not holder.Parent then
+			if gone or not chosen or chosen.k ~= i or undo then
 				return
 			end
 			if ok then
-				confirm()
+				saved = true
 			else
-				refuse()
+				-- Refused: the pick runs back, then the card shakes its head (step).
+				late = {}
+				undo = { k = i, v0 = math.clamp(now - chosen.tc - PICK.press, 0, 0.3), at = now }
+				Motion.trace("phase", "levelRefused")
 			end
 		end)
 	end
@@ -1550,45 +1859,33 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		holder = holder,
 		level = level,
 		destroy = function(v: View)
-			if state == "gone" then
+			if gone then
 				return
 			end
-			state = "gone"
-			pr.alive = false
-			for _, key in pr.keys do
-				Motion.stop(key, false)
-			end
-			fx:finish()
-			for _, key in keys do
-				Motion.stop(key, false)
-			end
+			gone = true
+			Motion.stop(loopKey, false)
+			restore()
 			v.holder:Destroy()
 		end,
 		failed = function(_v: View, _reason: string?) end,
 		busy = function(_v: View): boolean
-			return state == "saving" or state == "saved" or state == "leaving"
+			return chosen ~= nil
 		end,
 		confirm = function(_v: View)
-			confirm()
+			if chosen and not undo then
+				saved = true
+			end
 		end,
 	}
-
-	if replay or reduced then
-		-- At rest at once (a short fade): a rebuilt card, or reduced motion.
-		pr.alive = false
-		restAll()
-		local all = collect(card)
-		setLevel(all, 0)
-		Motion.run(own({}), T.reducedFade, function(p)
-			setLevel(all, p)
-		end)
-		if not replay then
-			Motion.hook("rank")
+	holder.Destroying:Connect(function()
+		if not gone then
+			gone = true
+			Motion.stop(loopKey, false)
+			restore()
 		end
-		arm(T.arm)
-	else
-		arrive()
-	end
+	end)
+
+	loop()
 	return view
 end
 

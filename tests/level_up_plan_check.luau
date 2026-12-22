@@ -4,7 +4,7 @@
 -- itself, every word keeps the type floors (16 primary, 14 secondary, 18 phone headings) and
 -- every card is a touch target of 48 px or more; with two offers, one offer, no unlock and a
 -- benefit too long for one line as well. Also: each perk has a picture made of art the game
--- already has, the words on the card, and the motion's order and bounds.
+-- already has, the words on the card, and the staging's order, freezes and bounds.
 -- The sizes are the summary layer's own units (Main: the screen's height over the card scale);
 -- the live card measures its real text widths, a Studio check.
 
@@ -13,6 +13,7 @@ local Client = game:GetService("StarterPlayer").StarterPlayerScripts.Client
 local Assets = require(Shared.Assets)
 local Progression = require(Shared.Progression)
 local LevelUpPlan = require(Client.LevelUpPlan)
+local MotionPlan = require(Client.MotionPlan)
 local Sounds = require(Client.Sounds)
 
 local failures = {}
@@ -221,35 +222,93 @@ do
 	check("no pizzas", LevelUpPlan.pizzaNote("Olive", {}, false), nil)
 end
 
--- Motion: the arrival's order, its length, and the bounds of the idle life.
+-- Motion (Lawson's approved sequence of 2026-12-21): the beats come in their order, three acts
+-- with one hero each; the freezes are the house's; the clock with its freezes taken out never
+-- runs backwards and comes back to itself; the first tap is in time; what moves stays bounded.
 do
-	local T = LevelUpPlan.T
-	check("panel, then hat, word, number", T.panelAt < T.hatAt and T.hatAt <= T.wordAt and T.wordAt < T.numberAt, true)
-	check("banner after the number has landed", T.bannerAt >= T.numberAt + T.numberLand, true)
-	check("choose line after the stamp", T.chooseAt >= T.bannerAt + T.stampAt, true)
-	check("cards after the choose line starts", T.dealAt >= T.chooseAt, true)
-	check("cards one after the other", LevelUpPlan.dealStart(1) < LevelUpPlan.dealStart(2) and LevelUpPlan.dealStart(2) < LevelUpPlan.dealStart(3), true)
-	atLeast("card taps no faster than ten a second", T.dealEvery, 0.1)
-	atMost("arrival of three cards", LevelUpPlan.arrival(3), 2.3)
-	atLeast("arrival ends after the last card", LevelUpPlan.arrival(3), LevelUpPlan.dealStart(3) + T.deal)
-	atLeast("a press waits out stray taps", T.arm, 0.3)
-	atMost("press sink is small", 1 - T.pressScale, 0.065)
-	atLeast("the choice shows before the card leaves", T.hold, T.chosenPop + T.checkAt)
-	for i = 1, 3 do
-		for step = 0, 40 do
-			atMost("bob bounded", math.abs(LevelUpPlan.bob(step * 0.17, i)), T.bobPx + 1e-6)
-		end
+	local FEEL, SPRING = MotionPlan.FEEL, MotionPlan.SPRING
+	local T = LevelUpPlan.timeline(true)
+	local order = { "burst", "letters", "old", "wobble", "shadow", "fall", "hit", "marks", "hat", "hatL", "rise", "banner", "pep", "pepL", "name", "stamp", "stampHit", "open", "deal", "ready" }
+	for i = 2, #order do
+		atLeast(order[i] .. " not before " .. order[i - 1], T[order[i]], T[order[i - 1]])
 	end
-	check("cards float out of step", LevelUpPlan.bob(0.4, 1) ~= LevelUpPlan.bob(0.4, 2), true)
+	local function near(name: string, got: number, want: number)
+		check(string.format("%s (%s ~ %s)", name, tostring(got), tostring(want)), math.abs(got - want) < 1e-6, true)
+	end
+	near("the number lands as its fall ends", T.fall + T.fallD, T.hit)
+	near("the hat lands as its drop ends", T.hat + T.hatD, T.hatL)
+	near("the topping lands as its drop ends", T.pep + T.pepD, T.pepL)
+	near("the stamp lands as it comes down", T.stamp + T.stampD, T.stampHit)
+	atLeast("the last letter is up before the old number", T.old, T.letters + 4 * FEEL.letterGap)
+	atLeast("the hat has landed before the title settles", T.rise, T.hatL)
+	atLeast("the gift waits for the title to settle", T.banner, T.rise + 0.2)
+	atLeast("the choice waits for the stamp", T.open, T.stampHit + 0.2)
+	atLeast("the question comes as the panel grows", T.choose, T.open)
+	atMost("first tap of a rare reward, with an unlock", LevelUpPlan.readyAt(T) - T.burst, FEEL.firstTapRare)
+	local N = LevelUpPlan.timeline(false)
+	check("no unlock: the gift never comes", N.banner == math.huge and N.pepL == math.huge and N.stampHit == math.huge, true)
+	near("no unlock: the title's beats are the same", N.hit, T.hit)
+	atLeast("no unlock: the choice waits for the title's panel", N.open, N.rise + N.riseD)
+	atMost("no unlock: the choice comes sooner", N.ready, T.ready - 0.5)
+	atMost("no unlock: first tap of a rare reward", LevelUpPlan.readyAt(N) - N.burst, FEEL.firstTapRare)
+	near("no unlock: the deal keeps its place after the panel grows", N.deal - N.open, T.deal - T.open)
+	for _, freeze in LevelUpPlan.FREEZE do
+		atLeast("a freeze is felt", freeze, FEEL.freezeMin)
+		atMost("a freeze is short", freeze, FEEL.freezeMax)
+	end
+	for name, timeline in { unlock = T, plain = N } do
+		near(name .. ": the clock is itself before the landing", LevelUpPlan.warp(timeline, timeline.hit - 0.01), timeline.hit - 0.01)
+		near(name .. ": the staging stands still at the landing", LevelUpPlan.warp(timeline, timeline.hit + LevelUpPlan.FREEZE.hit / 2), timeline.hit)
+		near(name .. ": and carries on from there", LevelUpPlan.warp(timeline, timeline.hit + LevelUpPlan.FREEZE.hit + 0.1), timeline.hit + 0.1)
+		local before = -1
+		for step = 0, 400 do
+			local w = LevelUpPlan.warp(timeline, step * 0.02)
+			atLeast(name .. ": the staging never runs backwards", w, before)
+			atMost(name .. ": the staging never runs ahead of the clock", w, step * 0.02 + 1e-9)
+			before = w
+		end
+		for beat, at in timeline do
+			if at < math.huge then
+				near(name .. ": " .. beat .. " comes back from the clock", LevelUpPlan.warp(timeline, LevelUpPlan.unwarp(timeline, at)), at)
+			end
+		end
+		atLeast(name .. ": ready on the clock is not before ready on the staging", LevelUpPlan.readyAt(timeline), timeline.ready)
+	end
+	-- The deal.
+	check("cards one after the other", LevelUpPlan.dealStart(T, 1) < LevelUpPlan.dealStart(T, 2) and LevelUpPlan.dealStart(T, 2) < LevelUpPlan.dealStart(T, 3), true)
+	near("cards at the house's gap", LevelUpPlan.dealStart(T, 2) - LevelUpPlan.dealStart(T, 1), FEEL.cardGap)
+	atMost("the last card has settled when the cards are ready", LevelUpPlan.dealStart(T, 3) + 0.3, T.ready)
+	check("three cards: the picture's tilts", LevelUpPlan.dealTilt(1, 3) < 0 and LevelUpPlan.dealTilt(2, 3) > 0 and LevelUpPlan.dealTilt(3, 3) > 0, true)
+	check("two cards tilt apart", LevelUpPlan.dealTilt(1, 2) * LevelUpPlan.dealTilt(2, 2) < 0, true)
+	for i = 1, 3 do
+		atMost("a dealt card's tilt is a lean, not a spin", math.abs(LevelUpPlan.dealTilt(i, 3)), 12)
+	end
+	-- The pick.
+	local K = LevelUpPlan.PICK
+	atMost("the squeeze is small", 1 - K.chosenFrom, 0.065)
+	near("the squeeze is the house's card press", K.chosenFrom, FEEL.cardPress)
+	local peak = 0
+	for step = 0, 200 do
+		peak = math.max(peak, K.chosenFrom + (K.chosenRest - K.chosenFrom) * MotionPlan.spring(step * 0.005, 3.4, 0.36))
+	end
+	check(string.format("the chosen card's peak is the one the check's room is measured at (%.4f)", peak), math.abs(peak - K.chosenPeak) < 0.004, true)
+	atLeast("the press holds a freeze", K.press, FEEL.pressIn + FEEL.freezeMin)
+	atLeast("the check has landed and been seen before the reward goes home", K.hold, K.press + K.checkAt + K.checkIn + 0.4)
+	near("the level-up leaves in the house's time", K.leave, FEEL.screenLeave)
+	atLeast("the perk has reached the pill when the pill turns", K.flip, K.pull + K.fly)
+	atLeast("the topping has reached the tab when the tab pops", K.dot, K.toppingAt + K.fly)
+	atLeast("the level-up has faded before the summary is back", K.back, K.fadeAt + K.fade)
+	atLeast("the summary has settled when the level-up is over", K.gone, K.back + MotionPlan.springRest(SPRING.settle) * 0.9)
+	atMost("an effect in front of the words is short", 0.6, FEEL.frontEffectMax)
+	-- What moves stays bounded.
 	for step = 0, 60 do
-		local size, transparency = LevelUpPlan.twinkle(step * 0.11, 3)
-		check("twinkle size bounded", size >= 0.8 and size <= 1.17, true)
-		check("twinkle light bounded", transparency >= -1e-6 and transparency <= 0.13, true)
+		local size = LevelUpPlan.twinkle(step * 0.11, 3)
+		check("a sparkle swells from nothing to its own size", size >= 0 and size <= 1 + 1e-9, true)
 	end
 	check("shake starts at rest", LevelUpPlan.shake(0), 0)
 	check("shake ends at rest", math.abs(LevelUpPlan.shake(1)) < 1e-9, true)
 	for step = 0, 20 do
-		atMost("shake bounded", math.abs(LevelUpPlan.shake(step / 20)), T.shakePx)
+		atMost("shake bounded", math.abs(LevelUpPlan.shake(step / 20)), K.shakePx)
 	end
 	for _, picture in LevelUpPlan.Pictures do
 		for _, piece in picture.pieces do
@@ -260,17 +319,46 @@ do
 			end
 		end
 	end
+	-- The topping rain: the same every time, on the screen, in its sizes, over in time.
+	local S = LevelUpPlan.STAGE
+	local drops = LevelUpPlan.rain(S.rain, 1334, 9)
+	check("rain: every piece", #drops, S.rain)
+	local again = LevelUpPlan.rain(S.rain, 1334, 9)
+	for i, drop in drops do
+		check("rain: the same each time", drop.x0 == again[i].x0 and drop.vy == again[i].vy and drop.delay == again[i].delay, true)
+		check("rain: starts on the screen's width", drop.x0 >= 0 and drop.x0 <= 1334, true)
+		check("rain: starts above the screen", drop.y0 < 0, true)
+		check("rain: falls", drop.vy > 0, true)
+		check("rain: in its sizes", drop.size >= S.rainMin and drop.size <= S.rainMax, true)
+		check("rain: starts within half a second", drop.delay >= 0 and drop.delay <= 0.5, true)
+		-- Off the 750 px screen within 1.2 s of the topping landing.
+		local a = 1.2 - drop.delay
+		atLeast("rain: gone in time", drop.y0 + drop.vy * a + S.rainFall * a * a, 750)
+	end
+	-- The amount of a benefit: one and a half times its words, on every screen.
+	for _, screen in SCREENS do
+		local L = LevelUpPlan.layout(Vector2.new(screen.w, screen.h), screen.compact, 3, true)
+		near(screen.name .. ": the amount is one and a half times its words", L.amountSize, math.floor(L.benefitSize * 1.5 + 0.5))
+		atLeast(screen.name .. ": the small panel holds the title and the strip", L.small, (L.banner :: LevelUpPlan.Box).y + (L.banner :: LevelUpPlan.Box).h + L.frame)
+		atMost(screen.name .. ": the small panel is smaller than the full one", L.small, L.panel.h - 40 * L.s)
+		local plain = LevelUpPlan.layout(Vector2.new(screen.w, screen.h), screen.compact, 3, false)
+		atLeast(screen.name .. ": without an unlock the small panel holds the title", plain.small, plain.title.h + plain.frame)
+	end
 end
 
--- Sound slots: each has a volume; the taps are softer than a tab press, and no cue is louder
--- than the coin (SOUND-STYLE: never louder for a bigger reward).
-for _, slot in { "rank", "unlock", "deal", "perkChosen" } do
-	check(slot .. ": slot exists", Sounds.IDS[slot] ~= nil, true)
-	check(slot .. ": has a volume", type((Sounds.VOLUME :: any)[slot]), "number")
-	atMost(slot .. ": no louder than the coin", (Sounds.VOLUME :: any)[slot], Sounds.VOLUME.clink)
+-- Sound: every beat is a voice at a pitch. Each voice has candidates and a volume, and none is
+-- louder than the coin (SOUND-STYLE: never louder for a bigger reward).
+for _, voice in { "note", "bell", "thump", "whoosh", "tick" } do
+	check(voice .. ": voice exists", Sounds.IDS[voice] ~= nil, true)
+	check(voice .. ": has a volume", type((Sounds.VOLUME :: any)[voice]), "number")
+	atMost(voice .. ": no louder than the coin", (Sounds.VOLUME :: any)[voice], Sounds.VOLUME.clink)
+	check(voice .. ": ends by itself", type(Sounds.OVER[voice]), "number")
 end
-check("a dealt card is softer than a tab press", Sounds.VOLUME.deal < Sounds.VOLUME.tab, true)
-atMost("the deal's pitch step is small", Sounds.DEAL_STEP, 0.03)
+atMost("a tick is softer than a tab press", Sounds.VOLUME.tick, Sounds.VOLUME.tab)
+check("the XP count climbs notes of the scale", Sounds.CLIMB[1] == 1 and Sounds.CLIMB[#Sounds.CLIMB] == 2, true)
+for i = 2, #Sounds.CLIMB do
+	check("the XP count only climbs", Sounds.CLIMB[i] > Sounds.CLIMB[i - 1], true)
+end
 
 local summary = string.format("level-up plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then

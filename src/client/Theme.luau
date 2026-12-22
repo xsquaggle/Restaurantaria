@@ -73,6 +73,8 @@ Theme.Lettering = {
 	name = letters("#FFFEFA", "#FFEBC4", "#482011", "#8A4320", 0.075, 0.1),
 	-- A stamp of success ("UNLOCKED!", "Excellent"): green.
 	stamp = letters("#CBFD84", "#7CF25C", "#104824", "#0B3518", 0.07, 0.09),
+	-- A number about to be replaced: pale, so the gold one that knocks it away is the hero.
+	pale = letters("#FFFDF4", "#EADCC4", "#8A6A55", "#B79C86", 0.055, 0.1),
 }
 
 -- Light and touch. Light is warm and sits behind the hero; a press warms, it never greys.
@@ -86,6 +88,15 @@ Theme.Light = {
 	onMint = Color3.fromHex("#154E4B"),
 	onGreen = Color3.fromHex("#234930"),
 	note = Color3.fromHex("#3F6B45"),
+	-- The room behind an open screen is blurred and warmed with this, never darkened.
+	warmRoom = Color3.fromHex("#F3B46E"),
+	warmRoomStrength = 0.3,
+	blur = 14, -- px of blur on the 3D room
+	-- A soft shadow on the cream face (under a piece about to land).
+	shadow = Color3.fromHex("#482C24"),
+	-- Gold light (sparkles, a card's halo) and the white of a sparkle's core.
+	gold = Color3.fromRGB(255, 196, 64),
+	spark = Color3.fromRGB(255, 249, 232),
 }
 
 -- Text floors in px (binding since 2026-10-19): primary, secondary, a heading on a phone.

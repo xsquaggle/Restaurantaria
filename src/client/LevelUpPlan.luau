@@ -2,7 +2,8 @@
 -- The level-up card as numbers (Lawson's approved direction, 2026-12-20,
 -- Level-2-approved-direction.png): where everything on it lies for any screen, how large its
 -- words are, which supplied picture stands for each perk, the words it shows, and the timing of
--- its arrival, its idle life, a press, a choice and its leaving.
+-- its staging: the arrival in three acts (the number, the gift, the choice), its idle life, a
+-- press, the pick, the reward going home and the card leaving (audit of 2026-12-21).
 -- Pure: no services and no instances, so the layout can be checked offline for the small phone,
 -- an iPad and a desktop (tests/level_up_plan_check.luau). LevelUpCard builds and plays it.
 --
@@ -66,6 +67,11 @@ export type Layout = {
 	pill: Box,
 	benefitSize: number,
 	benefitLines: number,
+	-- The benefit's amount ("+10"), in gold lettering, one and a half times its words.
+	amountSize: number,
+	-- The panel's height while it holds only the title and the unlock strip (the title alone
+	-- when the level opens nothing): a panel is never bigger than what is on it.
+	small: number,
 }
 
 local function round(x: number): number
@@ -128,7 +134,7 @@ function LevelUpPlan.layout(area: Vector2, compact: boolean, offers: number, unl
 		end
 		-- Inside a card: the benefit pill at the foot, the name above it, the picture in the rest.
 		local lip = math.max(round(P.cardLip * s), 3)
-		local benefitSize = math.max(round(P.benefitText * s), if compact then 14 else 16)
+		local benefitSize = math.max(round(23 * s), if compact then 14 else 16)
 		local pillInset = math.max(round(P.pillInset * s), 6)
 		local pillW = cardW - 2 * pillInset
 		local padX = math.max(round(10 * s), 6)
@@ -137,13 +143,15 @@ function LevelUpPlan.layout(area: Vector2, compact: boolean, offers: number, unl
 			lines = 2
 		end
 		local lineH = benefitSize * 1.37
-		local pillH = math.max(round(P.pill * s), math.ceil(lineH * lines + 8))
-		local pillBottom = cardH - lip - math.max(round(13 * s), 6)
+		local pillH = math.max(round(50 * s), math.ceil(lineH * lines + 8))
+		local pillBottom = cardH - lip - math.max(round(9 * s), 5)
 		local pill: Box = { x = pillInset, y = pillBottom - pillH, w = pillW, h = pillH }
-		local nameSize = math.max(round(P.nameText * s), if compact then 18 else 20)
-		local nameH = math.ceil(nameSize * 1.22)
-		local name: Box = { x = padX, y = pill.y - math.max(round(6 * s), 2) - nameH, w = cardW - 2 * padX, h = nameH }
-		local top = math.max(round(16 * s), 6)
+		-- The picture leads: about 40% of the card's width at the picture's own size (audit fault
+		-- 14), so the name and the pill sit close under it.
+		local nameSize = math.max(round(42 * s), if compact then 18 else 20)
+		local nameH = math.ceil(nameSize * 1.1)
+		local name: Box = { x = padX, y = pill.y - math.max(round(4 * s), 2) - nameH, w = cardW - 2 * padX, h = nameH }
+		local top = math.max(round(10 * s), 5)
 		local side = math.min(name.y - math.max(round(2 * s), 1) - top, cardW - 2 * math.max(round(28 * s), 10))
 		local picture: Box = { x = round((cardW - side) / 2), y = top + math.max(round((name.y - top - side) / 2), 0), w = side, h = side }
 		local layout: Layout = {
@@ -172,6 +180,8 @@ function LevelUpPlan.layout(area: Vector2, compact: boolean, offers: number, unl
 			pill = pill,
 			benefitSize = benefitSize,
 			benefitLines = lines,
+			amountSize = round(benefitSize * 1.5),
+			small = (if banner then banner.y + banner.h else titleRow) + frame + math.max(round(6 * s), 3),
 		}
 		return layout, cardW
 	end
@@ -272,176 +282,243 @@ function LevelUpPlan.pizzaNote(topping: string, pizzas: { string }, short: boole
 end
 
 ------------------------------------------------------------------------------------------
--- Motion: seconds, scales, px and degrees. One table, so the feel is tuned in one place.
+-- The staging (Lawson's approved sequence: the audit of 2026-12-21 and its moving sketch,
+-- restaurantaria/audit-2026-12-21/preview-page/preview.js, whose timing table this is).
+-- Seconds on the card's clock, px and sizes of the approved picture (scaled by the layout's s),
+-- degrees. Springs, staggers and touch numbers are the house's (MotionPlan.SPRING, FEEL); this
+-- table says when the beats happen. Every value is a starting value, tuned by eye in Studio.
 
-LevelUpPlan.T = {
-	-- The backdrop deepens, then the panel lands from below with one overshoot while light rays
-	-- and a warm edge glow come up behind it and a little confetti leaves its top edge.
-	scrimIn = 0.2,
-	panelAt = 0.04,
-	panelFrom = 0.84,
-	panelPeak = 1.045,
-	panelEnter = 0.44,
-	panelRise = 26,
-	panelFade = 0.14,
-	confettiAt = 0.16,
-	confetti = 34,
-	confettiCompact = 22,
-	raysIn = 0.7,
-	raysLevel = 0.5,
-	edgeLevel = 0.55,
-	-- The title: the hat drops in tilted and rights itself, the word pops, then the number
-	-- slams down from large with a flash, a ring, sparkles and the two title marks flicking out.
-	hatAt = 0.24,
-	hatFrom = 0.3,
-	hatPeak = 1.2,
-	hatTilt = -30,
-	hatStamp = 0.5,
-	hatDrop = 22,
-	wordAt = 0.3,
-	wordFrom = 0.4,
-	wordPeak = 1.14,
-	wordPop = 0.34,
-	numberAt = 0.5,
-	numberFrom = 2.3,
-	numberPeak = 0.9,
-	numberSlam = 0.32,
-	numberLand = 0.14, -- the slam meets the card this long after it starts (the rank cue)
-	markFlick = 0.26,
-	-- The unlock banner pops open, its topping spins in and "UNLOCKED!" stamps down.
-	bannerAt = 0.86,
-	bannerFrom = 0.82,
-	bannerPeak = 1.035,
-	bannerPop = 0.32,
-	bannerFade = 0.12,
-	iconAt = 0.06, -- after the banner
-	iconFrom = 0.2,
-	iconPeak = 1.25,
-	iconTurn = -200,
-	iconSpin = 0.5,
-	stampAt = 0.2, -- after the banner
-	stampFrom = 1.9,
-	stampPeak = 0.92,
-	stamp = 0.28,
-	stampLand = 0.12,
-	-- The choose line rises in; the cards are dealt up from below, one after the other, each
-	-- with a small turn that straightens; a card's picture pops as the card lands.
-	chooseAt = 1.22,
-	chooseIn = 0.24,
-	chooseRise = 10,
-	dealAt = 1.34,
-	dealEvery = 0.11,
-	dealRise = 54,
-	dealFrom = 0.84,
-	dealPeak = 1.05,
-	deal = 0.36,
-	dealTilt = 6,
-	dealFade = 0.12,
-	dealLand = 0.16, -- a dealt card meets the panel this long after it starts (its tap sound)
-	pictureAt = 0.12, -- after its card
-	pictureFrom = 0.5,
-	picturePeak = 1.16,
-	picturePop = 0.34,
-	-- A press on a card counts from this long after the last card is dealt, and after a skip:
-	-- taps meant to hurry the summary along must not pick a perk.
-	arm = 0.35,
-	-- Idle: the cards float a little, out of step; their sparkles twinkle; a glint crosses one
-	-- card after another; the number breathes; the rays turn.
-	bob = 2.8,
-	bobPx = 3,
-	twinkle = 1.9,
-	glintEvery = 2.6,
-	glint = 0.7,
-	breathe = 2.2,
-	breatheTo = 1.035,
-	raysSpin = 7, -- degrees a second
-	-- A pointer over a card (desktop) lifts it.
-	hoverScale = 1.04,
-	hoverLift = 7,
-	hover = 0.14,
-	-- A press sinks the card into its lip; the release lets it back.
-	pressScale = 0.94,
-	pressSink = 3,
-	pressIn = 0.07,
-	pressOut = 0.12,
-	-- The choice: the chosen card pops and keeps a little of it, its picture celebrates, a ring
-	-- and sparkles leave it, a check lands on its corner; the others step back and dim.
-	-- The chosen card grows downward from its top edge (LevelUpPlan.checkClear: it and its
-	-- check stay clear of the line above); the others drop, tip away and fade.
-	chosenPeak = 1.095,
+export type Timeline = { [string]: number }
+
+-- Three acts, one hero each: the number, the gift, the choice. Before them the shift summary's
+-- own beat (the bar fills, holds and throws a spark), which starts the clock at 0.
+local BEATS: Timeline = {
+	fill0 = 0.30, -- the XP bar fills
+	fillD = 0.90,
+	full = 1.20, -- full: it holds, pulses and trembles
+	spark = 1.54, -- a spark jumps from the bar to the middle
+	sparkD = 0.18,
+	burst = 1.72, -- flash, the summary drops away, the room warms
+	letters = 1.80, -- L E V E L, one by one
+	old = 2.04, -- the old number
+	wobble = 2.16, -- it wobbles, the view creeps in
+	shadow = 2.28, -- a shadow grows under it
+	fall = 2.54, -- the new number falls
+	fallD = 0.15,
+	hit = 2.69, -- it lands: a short freeze, the view punches in
+	marks = 2.86,
+	hat = 2.92,
+	hatD = 0.16,
+	hatL = 3.08,
+	rise = 3.30, -- the title settles onto a panel just big enough for it
+	riseD = 0.34,
+	banner = 3.54,
+	bannerD = 0.20,
+	pep = 3.60, -- a big piece of the new topping drops; its rain starts
+	pepD = 0.20,
+	pepL = 3.80,
+	name = 3.90,
+	stamp = 4.00, -- UNLOCKED!
+	stampD = 0.13,
+	stampHit = 4.13,
+	open = 4.40, -- the panel grows to make room for the choice
+	choose = 4.54,
+	deal = 4.52,
+	ready = 5.10,
+}
+-- The beats of the gift, which a level that opens nothing leaves out.
+local GIFT = { "banner", "pep", "pepL", "name", "stamp", "stampHit" }
+
+-- Freezes: the card's own clock stands still for this long at a landing (the game runs on).
+LevelUpPlan.FREEZE = { hit = 0.055, stamp = 0.03, pick = 0.05 }
+
+-- The beats for a level. Without an unlock the gift's beats never come (math.huge) and the
+-- choice follows the title's panel at once.
+function LevelUpPlan.timeline(unlock: boolean): Timeline
+	local T = table.clone(BEATS)
+	if not unlock then
+		local sooner = BEATS.open - (BEATS.rise + BEATS.riseD + 0.08)
+		for _, beat in GIFT do
+			T[beat] = math.huge
+		end
+		for _, beat in { "open", "choose", "deal", "ready" } do
+			T[beat] -= sooner
+		end
+	end
+	return T
+end
+
+-- The card's clock with its freezes taken out: at a landing the staging stands still while
+-- the clock runs on, then carries on from where it stood.
+function LevelUpPlan.warp(T: Timeline, t: number): number
+	local w = t
+	for _, stop in { { T.hit, LevelUpPlan.FREEZE.hit }, { T.stampHit, LevelUpPlan.FREEZE.stamp } } do
+		if w < stop[1] then
+			break
+		end
+		w = if w < stop[1] + stop[2] then stop[1] else w - stop[2]
+	end
+	return w
+end
+
+-- The clock time at which the staging reaches `w` (the freezes put back in).
+function LevelUpPlan.unwarp(T: Timeline, w: number): number
+	local t = w
+	for _, stop in { { T.hit, LevelUpPlan.FREEZE.hit }, { T.stampHit, LevelUpPlan.FREEZE.stamp } } do
+		if w > stop[1] then
+			t += stop[2]
+		end
+	end
+	return t
+end
+
+-- When the cards can be pressed: a rare reward may take up to FEEL.firstTapRare from its burst.
+function LevelUpPlan.readyAt(T: Timeline): number
+	return LevelUpPlan.unwarp(T, T.ready)
+end
+
+LevelUpPlan.STAGE = {
+	-- The title: this many times its size on the panel while it is the hero, before and after
+	-- the number lands; the letters arrive from 40 px below, turned 12 degrees.
+	heroBig = 1.62,
+	heroAfter = 1.36,
+	heroY = 318, -- the hero's place on the picture's 750 px high screen
+	letterRise = 40,
+	letterTurn = 12,
+	letterHop = 24, -- the wave through the letters as the number lands
+	-- The new number: falls from 380 px above, 2.2 times and 24 degrees, to 1.14 and 8; lands
+	-- squeezed to 0.86 and rings back to 1, resting at 5 degrees.
+	fallFrom = 380,
+	fallScale = 2.2,
+	fallTurn = 24,
+	landScale = 1.14,
+	landTurn = 8,
+	landSqueeze = 0.14,
+	restTurn = 5,
+	-- The old number is knocked off: px a second sideways and up, falling, spinning.
+	knockX = 900,
+	knockY = 300,
+	knockFall = 2500,
+	knockSpin = 1100,
+	knockGone = 0.46,
+	-- The view: creeps in while the old number worries, punches in on the landing (the card
+	-- and the room), and shakes.
+	creep = 0.03,
+	punchCard = 0.045,
+	punchRoom = 0.055,
+	punchBack = 0.42,
+	shakeX = 12,
+	shakeY = 9,
+	shakeDies = 0.3,
+	-- The hat drops from 320 px above, turned 50 degrees, and squashes as it lands.
+	hatFrom = 320,
+	hatTurn = 50,
+	hatSquash = 0.18,
+	-- The panel unfolds from 300 by 30 under the title.
+	panelFromW = 300,
+	panelFromH = 30,
+	-- The gift: the topping drops from 3.2 times to 2.1, squashes 30% and settles to 1; the
+	-- panel dips under it; "UNLOCKED!" stamps down from 2.3 times.
+	dropFrom = 3.2,
+	dropTo = 2.1,
+	dropSquash = 0.3,
+	dip = 9,
+	stampFrom = 2.3,
+	stampTurn = 18,
+	-- Its rain behind the panel: pieces of 44 to 84 px for about 1.2 s.
+	rain = 30,
+	rainMin = 44,
+	rainMax = 84,
+	rainFall = 900,
+	-- The deal: px of travel and each card's tilt as it arrives.
+	dealTravel = 100,
+	dealTilt = { -10, 7, 11 },
+	-- Your turn: the cards take turns hopping.
+	hopEvery = 2.8,
+	hop = 9,
+	sheenEvery = 3.6,
+	hatEvery = 4.4,
+}
+
+-- The pick and what follows it, seconds from the press being let go.
+LevelUpPlan.PICK = {
+	press = 0.12, -- the squeeze (FEEL.pressIn) and its freeze, before the card springs
+	-- The chosen card springs from 0.94 to 1.08 from its top edge (f 3.4, z 0.36: its first
+	-- peak is chosenPeak) and lifts 6 px; the others drop 30 px, tip 7 degrees and fade to 38%.
+	chosenFrom = 0.94,
 	chosenRest = 1.08,
-	chosenPop = 0.4,
+	chosenPeak = 1.122,
 	chosenLift = 6,
-	othersTo = 0.93,
-	othersDim = 0.62, -- transparency the others' fade ends on
 	othersDrop = 30,
 	othersTip = 7,
-	others = 0.26,
-	checkFrom = 0.2,
-	checkPeak = 1.2,
-	checkTilt = -24,
-	check = 0.36,
-	checkAt = 0.12,
-	ringLife = 0.6,
-	-- The save may be quicker than the celebration: the card stays at least this long after the
-	-- choice before it leaves, then goes: the others fall away, the panel lifts off and fades.
-	hold = 0.85,
-	leaveOthers = 0.2,
-	leaveDrop = 30,
-	leaveAt = 0.1,
-	leave = 0.26,
-	leaveTo = 0.9,
-	leaveRise = 18,
+	othersFade = 0.62,
+	othersTo = 0.92,
+	-- The check stamps down inside the corner from checkPeak times its size.
+	checkAt = 0.2,
+	checkIn = 0.12,
+	checkPeak = 1.4,
+	checkTurn = 28,
+	-- The reward goes home `hold` after the pick at the earliest (and not before the save has
+	-- the choice): the perk's picture pulls back and flies to the level pill, the topping to
+	-- the Make tab; the level-up leaves as one piece; the summary comes back.
+	hold = 1.15,
+	pull = 0.12,
+	fly = 0.44,
+	toppingAt = 0.18,
+	leaveAt = 0.16,
+	leave = 0.22, -- FEEL.screenLeave
+	fadeAt = 0.28,
+	fade = 0.10,
+	flip = 0.56, -- the level pill shows the new level
+	dot = 0.62,
+	back = 0.5, -- the summary returns
+	gone = 0.95, -- everything of the level-up is over
 	-- A refused save: the card shakes its head and everything comes back.
 	shake = 0.34,
 	shakePx = 7,
 	restore = 0.2,
-	-- Reduced motion: short fades only.
-	reducedFade = 0.12,
 }
 
 -- The chosen card's check: its diameter and how far its centre lies inside the card's upper
 -- right corner (the same on both axes), px of the layer.
-LevelUpPlan.CHECK_INSET = 0.72
+LevelUpPlan.CHECK_INSET = 0.82
 function LevelUpPlan.check(L: Layout): (number, number)
 	local d = math.max(26, round(60 * L.s))
 	return d, round(d * LevelUpPlan.CHECK_INSET)
 end
 
 -- The least room, px, between the check and the words of the line above the cards at any
--- moment of a choice: the card at the top of its pop (it grows from its top edge, so only its
--- lift raises it), the check at the top of its own. `k` is the card's motion scale. Words are
+-- moment of a choice: the card at the top of its spring (it grows from its top edge, so only
+-- its lift raises it), the check at its largest. `k` is the card's motion scale. Words are
 -- taken to reach half their size under the row's middle; the refused-save line counts too.
 LevelUpPlan.CHECK_CLEAR = 6
 function LevelUpPlan.checkClear(L: Layout, k: number): number
-	local T = LevelUpPlan.T
+	local K = LevelUpPlan.PICK
 	local d, inset = LevelUpPlan.check(L)
 	local words = math.max(L.chooseText, L.chooseNote, 16)
 	local wordsBottom = L.choose.y + L.choose.h / 2 + words / 2
-	local top = L.cards[1].y - T.chosenLift * k + inset * T.chosenPeak - d / 2 * T.chosenPeak * T.checkPeak
+	local top = L.cards[1].y - K.chosenLift * k + inset * K.chosenPeak - d / 2 * K.chosenPeak * K.checkPeak
 	return top - wordsBottom
 end
 
--- Whether the check at the top of its pop reaches a sparkle of the card's picture (g: a glint
--- of LevelUpPlan.Pictures). The card fades such a sparkle as the check lands.
+-- Whether the check at its largest reaches a sparkle of the card's picture (g: a glint of
+-- LevelUpPlan.Pictures). The card hides such a sparkle as the check lands.
 function LevelUpPlan.checkCovers(L: Layout, i: number, g: { x: number, y: number, size: number }): boolean
-	local T = LevelUpPlan.T
 	local d, inset = LevelUpPlan.check(L)
-	local r = d / 2 * T.checkPeak
+	local r = d / 2 * LevelUpPlan.PICK.checkPeak
 	local cx, cy = L.cards[i].w - inset, inset
 	local gx, gy = L.picture.x + g.x * L.picture.w, L.picture.y + g.y * L.picture.h
 	local gr = math.max(8, round(L.picture.w * g.size)) / 2
 	return (cx - gx) ^ 2 + (cy - gy) ^ 2 < (r + gr) ^ 2
 end
 
--- Room, px, between the check at the top of its pop and the picture's art, taken as the
--- round shape inside its square. Under 0 they would touch.
+-- Room, px, between the check at its largest and the picture's art, taken as the round shape
+-- inside its square. Under 0 they would touch.
 function LevelUpPlan.checkFromPicture(L: Layout, i: number): number
-	local T = LevelUpPlan.T
 	local d, inset = LevelUpPlan.check(L)
 	local cx, cy = L.cards[i].w - inset, inset
 	local px, py = L.picture.x + L.picture.w / 2, L.picture.y + L.picture.h / 2
-	return math.sqrt((cx - px) ^ 2 + (cy - py) ^ 2) - d / 2 * T.checkPeak - L.picture.w / 2
+	return math.sqrt((cx - px) ^ 2 + (cy - py) ^ 2) - d / 2 * LevelUpPlan.PICK.checkPeak - L.picture.w / 2
 end
 
 -- The order the offered perks are shown in at `level`: the same perks, turned round by the
@@ -459,37 +536,56 @@ function LevelUpPlan.picked(name: string): string
 	return name .. "!"
 end
 
--- When card `i` of the deal starts.
-function LevelUpPlan.dealStart(i: number): number
-	local T = LevelUpPlan.T
-	return T.dealAt + (i - 1) * T.dealEvery
+-- When card `i` of the deal starts on the staging's clock.
+function LevelUpPlan.dealStart(T: Timeline, i: number): number
+	return T.deal + (i - 1) * 0.09
 end
 
--- When the whole arrival has played for `offers` cards.
-function LevelUpPlan.arrival(offers: number): number
-	local T = LevelUpPlan.T
-	return LevelUpPlan.dealStart(math.max(offers, 1)) + math.max(T.deal, T.pictureAt + T.picturePop)
+-- The tilt card `i` of `n` is dealt with: the picture's three, the outer two for two cards.
+function LevelUpPlan.dealTilt(i: number, n: number): number
+	local tilts = LevelUpPlan.STAGE.dealTilt
+	if n == 2 then
+		return tilts[if i == 1 then 1 else 3]
+	elseif n == 1 then
+		return tilts[2]
+	end
+	return tilts[i] or 0
 end
 
--- A float: px above or below rest at `clock` seconds for card `i` (the cards are out of step).
-function LevelUpPlan.bob(clock: number, i: number): number
-	local T = LevelUpPlan.T
-	return math.sin((clock / T.bob + i * 0.31) * 2 * math.pi) * T.bobPx
-end
-
--- A sparkle's size (share of its own) and transparency at `clock` seconds; `k` sets its place
--- in the cycle. It rests a little smaller and softer, flares once a cycle and falls back.
-function LevelUpPlan.twinkle(clock: number, k: number): (number, number)
-	local q = (clock / LevelUpPlan.T.twinkle + k * 0.37) % 1
-	local flare = math.max(0, 1 - math.abs(q - 0.5) / 0.22)
-	flare = flare * flare * (3 - 2 * flare)
-	return 0.84 + 0.32 * flare, 0.12 - 0.12 * flare
+-- A sparkle's size (share of its own) at `clock` seconds; `k` sets its place in the cycle: it
+-- swells and shrinks to nothing, as the approved picture's gold sparkles twinkle.
+function LevelUpPlan.twinkle(clock: number, k: number): number
+	return math.max(0, math.sin(2 * math.pi * (clock / 1.9 + k * 0.37)))
 end
 
 -- A head shake: px to the side at progress p (three swings, dying away), ending on 0.
 function LevelUpPlan.shake(p: number): number
 	p = math.clamp(p, 0, 1)
-	return math.sin(p * math.pi * 6) * (1 - p) * LevelUpPlan.T.shakePx
+	return math.sin(p * math.pi * 6) * (1 - p) * LevelUpPlan.PICK.shakePx
+end
+
+-- One piece of the topping rain: where it starts, how it falls and when (deterministic, so a
+-- still can be compared). `i` of `n` pieces across a screen `width` px wide; sizes and speeds
+-- in px of the approved picture.
+export type Drop = { x0: number, y0: number, vx: number, vy: number, spin: number, delay: number, size: number, sway: number }
+function LevelUpPlan.rain(n: number, width: number, seed: number): { Drop }
+	local state = seed
+	local function rnd(): number
+		state = (state * 1664525 + 1013904223) % 4294967296
+		return state / 4294967296
+	end
+	local K = LevelUpPlan.STAGE
+	local out: { Drop } = {}
+	for i = 0, n - 1 do
+		local size = K.rainMin + rnd() * (K.rainMax - K.rainMin)
+		local x0 = 30 + (i + rnd() * 0.8) * ((width - 60) / n)
+		local y0 = -40 - rnd() * 150
+		local vy = 640 + rnd() * 460
+		local vx = (rnd() - 0.5) * 120
+		local spin = (rnd() - 0.5) * 620
+		out[i + 1] = { x0 = x0, y0 = y0, vx = vx, vy = vy, spin = spin, delay = (i * 7 % n) / n * 0.62 * 0.68, size = size, sway = (i * 7 % n) / n * 0.62 * 40 }
+	end
+	return out
 end
 
 return LevelUpPlan

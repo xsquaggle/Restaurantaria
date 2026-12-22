@@ -39,6 +39,7 @@ local ChefPill = require(script.Parent.ChefPill)
 local PaperCard = require(script.Parent.PaperCard)
 local HudPlan = require(script.Parent.HudPlan)
 local TabFx = require(script.Parent.TabFx)
+local Shine = require(script.Parent.Shine)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
 local Widgets = require(script.Parent.Widgets)
@@ -217,6 +218,8 @@ local ctx: any = {
 	openShop = nil :: (() -> ())?,
 	-- The level-up card on screen (LevelUpCard), if any.
 	levelCard = nil :: any,
+	-- The last level a level-up handed to the top bar's level pill (its reward reached it).
+	levelShown = nil :: number?,
 	-- The coin shop on screen (Shop), if any.
 	shop = nil :: any,
 	-- The card over everything (PaperCard) and what it is: "note" (Pete's, on a save's first day),
@@ -1188,6 +1191,7 @@ local function buildLayout()
 		day = day,
 		coins = coins,
 		setChef = setChef,
+		chefFrame = chef.frame,
 		ticket = ticket,
 		clipRail = clipRail,
 		railNote = railNote,
@@ -1470,7 +1474,22 @@ local function refreshHud(snap: any)
 	ui.coins.Text = HudPlan.coinText(total, ctx.compact)
 	-- The chef pill reads the saved XP alone, on the curve the shift summary uses: the shift's
 	-- own XP joins it when the save has counted the shift, as the summary's solid bar does.
-	ui.setChef(HudPlan.chef(profile.xp, Progression.curve))
+	-- A level changes at its level-up: while one is owed, or up and not yet handed over, the pill
+	-- keeps the level before it (full of XP), so the bar never names a level the player has not
+	-- been given yet.
+	local xp = profile.xp
+	local owed = snap.progress and snap.progress.perkChoice
+	local card = ctx.levelCard
+	local hold: number? = nil
+	if card and ctx.levelShown ~= card.level then
+		hold = card.level
+	elseif owed and ctx.levelShown ~= owed.level then
+		hold = owed.level
+	end
+	if hold and type(xp) == "number" then
+		xp = math.min(xp, Progression.levelStart(hold) - 1)
+	end
+	ui.setChef(HudPlan.chef(xp, Progression.curve))
 end
 
 local function refreshBadges(snap: any)
@@ -1665,7 +1684,21 @@ local function refreshLevelUp(snap: any)
 			if ctx.levelCard == shown then
 				ctx.levelCard = nil
 			end
-		end)
+		end, {
+			-- The reward goes home: the perk to the level pill, which shows the level from then
+			-- on, and the new topping to the Make tab, which pops.
+			pill = ui.chefFrame,
+			tab = ui.tabs.Topping.icon,
+			band = ui.hudScrim,
+			flip = function(level: number)
+				ctx.levelShown = level
+				refreshHud(ctx.snapshot)
+				Shine.sheen(nil, ui.chefFrame, { life = 0.5, z = 6, peak = 0.35, corner = UDim.new(1, 0) })
+			end,
+			landed = function()
+				Motion.pop(ui.tabs.Topping.pop, 1.18, 0.98, Theme.Motion.nudge)
+			end,
+		})
 		ctx.levelCard = shown
 	end
 end

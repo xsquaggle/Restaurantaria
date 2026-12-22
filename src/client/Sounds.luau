@@ -21,18 +21,26 @@
 -- 432 ms (350 ms at its speed), both longer than the slot asks for, so each slot now ends its
 -- sound itself (Sounds.OVER): a fade over the tail, done by the limit. Still unheard by Lawson.
 --
--- The level-up card (Lawson 2026-12-20: sound design left to Claude; SOUND-STYLE's XP and rank,
--- confirmation and button families): `rank`, the one rank cue as the level's number lands (a
--- soft tick with a gentle upward finish, 250 to 450 ms, a little above a press); `unlock`, a
--- short warm confirmation as "UNLOCKED!" stamps down (90 to 180 ms); `deal`, a cushioned card
--- tap as each perk card lands (the tab's own click, softer, with the smallest pitch step from
--- card to card and never a ladder); `perkChosen`, the warm confirmation of the choice (100 to
--- 220 ms). One sound per event, none on a pointer passing over a card, none again when the card
--- is rebuilt. PROPOSALS from the Roblox library, all "Wood Impacts Soft Impacts On Temple Blocks"
--- by Pro Sound Effects (Roblox's licensed library; "soft resonant clunks, higher pitch at tail",
--- 0.6 s each, cut to the slot's length by Sounds.OVER): number 1 for rank, 7 for unlock, 5 for
--- perkChosen, with number 6 as the second candidate of each. Checked in Studio only for loading
--- and length; nobody has heard them in the game yet.
+-- The level-up (Lawson 2026-12-20: sound design left to Claude; his approved sequence of
+-- 2026-12-21): every beat of it is a cue, a voice at a pitch and a gain (Motion.hooks.cue,
+-- fired by LevelUpCard on its own clock). The voices are few and all tuned to one scale (C, the
+-- five notes C D E G A), so beats that land together make a chord and a run of beats climbs:
+-- richer toward the landing and the pick, never louder for a bigger reward.
+--   note   a marimba note (the sample is C4, played an octave up): letters, names, the pick
+--   bell   a vibraphone note (C5): the landing, the pick, the level pill
+--   thump  the marimba two octaves down: a soft low knock under a landing
+--   whoosh the client's swoosh: the summary dropping, the panel unfolding, the reward flying
+--   tick   the tab's cushioned click: the old number worrying, cards dealt, a card pressed
+--   clink  the coin clink: Bigger tips
+-- The two notes are single notes from MuseScore General (MIT licence) in the Roblox library,
+-- uploaded by a verified creator; if one does not load, the temple block of the earlier card
+-- stands in. PROPOSALS: checked in Studio for loading and length only. Nobody has heard them in
+-- the game; Lawson judges them by ear.
+--
+-- The slots of the shift summary (same voices, same key; PROPOSALS, unheard): `press`, a
+-- button going down (the tab click, quieter; a tab does not click twice); `coinTick` and
+-- `xpTick`, the count-ups (a soft clink; a marimba note that climbs the scale a little and
+-- stops); `impact`, something landing (a low knock); `complete`, a count finishing (two notes).
 
 local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
@@ -49,26 +57,30 @@ Sounds.IDS = {
 	stamp = "",
 	tab = { "rbxasset://sounds/clickfast.wav", "rbxasset://sounds/clickfast.mp3", "rbxasset://sounds/switch.wav", "rbxasset://sounds/switch.mp3" },
 	screen = { "rbxasset://sounds/swoosh.wav", "rbxasset://sounds/swoosh.mp3" },
-	rank = { "rbxassetid://9120917438", "rbxassetid://9120917813" },
-	unlock = { "rbxassetid://9120917861", "rbxassetid://9120917813" },
-	deal = { "rbxasset://sounds/clickfast.wav", "rbxasset://sounds/clickfast.mp3", "rbxasset://sounds/switch.wav", "rbxasset://sounds/switch.mp3" },
-	perkChosen = { "rbxassetid://9120917794", "rbxassetid://9120917813" },
+	-- The voices (see above).
+	note = { "rbxassetid://108443995904245", "rbxassetid://9120917438" }, -- "MIDI Marimba_C4"
+	bell = { "rbxassetid://112438902160302", "rbxassetid://108443995904245" }, -- "MIDI Vibraphone_C5"
+	thump = { "rbxassetid://108443995904245", "rbxassetid://9120917438" },
+	whoosh = { "rbxasset://sounds/swoosh.wav", "rbxasset://sounds/swoosh.mp3" },
+	tick = { "rbxasset://sounds/clickfast.wav", "rbxasset://sounds/clickfast.mp3", "rbxasset://sounds/switch.wav", "rbxasset://sounds/switch.mp3" },
 } :: { [string]: string | { string } }
 -- Starting values to tune in audition: the swish sits well under the click.
-Sounds.VOLUME = { clink = 0.45, stamp = 0.5, tab = 0.3, screen = 0.14, rank = 0.4, unlock = 0.3, deal = 0.2, perkChosen = 0.38 }
+Sounds.VOLUME = { clink = 0.45, stamp = 0.5, tab = 0.3, screen = 0.14, note = 0.3, bell = 0.2, thump = 0.42, whoosh = 0.13, tick = 0.2 }
 -- Playback speed of a slot (1 when absent): the swish a little quicker and higher (the file
 -- then runs 350 ms; Sounds.OVER ends it with the 220 ms change).
-Sounds.SPEED = { screen = 1.25, deal = 0.9, unlock = 1.15, perkChosen = 1.08 } :: { [string]: number }
+Sounds.SPEED = { screen = 1.25, note = 2, thump = 0.5 } :: { [string]: number }
 -- Seconds after which a slot's sound is over, whatever the file's length (absent: the whole
 -- file plays). The volume fades to nothing over the last NavPlan.T.soundFade of it. PROPOSAL,
 -- unheard: remove a line here to hear the candidate whole.
-Sounds.OVER = { tab = NavPlan.T.clickOver, screen = NavPlan.T.swishOver, deal = NavPlan.T.clickOver, rank = 0.45, unlock = 0.18, perkChosen = 0.22 } :: { [string]: number }
+Sounds.OVER = { tab = NavPlan.T.clickOver, screen = NavPlan.T.swishOver, note = 0.7, bell = 1.1, thump = 0.55, whoosh = 0.4, tick = NavPlan.T.clickOver } :: { [string]: number }
 -- Each later clink of one payout plays this much higher, reset with the next payout (at most
 -- four beats: +9 %, "very small bounded pitch steps"). A starting value to tune in audition.
 Sounds.PITCH_STEP = 0.03
--- Each perk card's tap, from the first dealt to the last: the smallest step, around the tap's own
--- pitch.
-Sounds.DEAL_STEP = 0.03
+-- The count-ups of the summary: a tick of XP climbs these notes of the scale (playback speeds)
+-- one step every few ticks and stays on the last; a pause starts it again.
+Sounds.CLIMB = { 1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2 }
+Sounds.CLIMB_EVERY = 3
+Sounds.CLIMB_RESET = 0.6
 
 local installed = false
 
@@ -103,12 +115,13 @@ function Sounds.install()
 		return nil
 	end
 	-- A copy per play, so close beats never cut each other off.
-	local function play(name: string, speed: number)
+	local function play(name: string, speed: number, gain: number?)
 		local s = ready(name)
 		if not s then
 			return
 		end
 		local c = s:Clone()
+		c.Volume = s.Volume * (gain or 1)
 		c.PlaybackSpeed = speed * (Sounds.SPEED[name] or 1)
 		c.Parent = SoundService
 		c.Ended:Once(function()
@@ -138,35 +151,60 @@ function Sounds.install()
 			play("stamp", 1)
 		end
 	end
-	if made.tab then
-		Motion.hooks.tab = function()
-			play("tab", 1)
-		end
-	end
 	if made.screen then
 		Motion.hooks.screen = function()
 			play("screen", 1)
 		end
 	end
-	if made.rank then
-		Motion.hooks.rank = function()
-			play("rank", 1)
+	-- The level-up's beats: a voice at a pitch (a note of the scale as a playback speed) and a
+	-- gain (a share of the voice's own volume).
+	Motion.hooks.cue = function(voice: string, pitch: number, gain: number)
+		play(voice, pitch, gain)
+	end
+	-- A button going down. A tab plays its own click when the press is accepted, so it does not
+	-- click here as well.
+	local lastPress = -math.huge
+	Motion.hooks.press = function()
+		lastPress = os.clock()
+		play("tick", 1, 0.7)
+	end
+	if made.tab then
+		Motion.hooks.tab = function()
+			if os.clock() - lastPress > 0.3 then
+				play("tab", 1)
+			end
 		end
 	end
-	if made.unlock then
-		Motion.hooks.unlock = function()
-			play("unlock", 1)
+	Motion.hooks.coinTick = function(_n: number)
+		play("clink", 1.06, 0.4)
+	end
+	local climb, climbAt = 0, -math.huge
+	Motion.hooks.xpTick = function(_n: number)
+		local clock = os.clock()
+		climb = if clock - climbAt > Sounds.CLIMB_RESET then 0 else climb + 1
+		climbAt = clock
+		local step = math.min(#Sounds.CLIMB, 1 + climb // Sounds.CLIMB_EVERY)
+		play("note", Sounds.CLIMB[step], 0.45)
+	end
+	Motion.hooks.impact = function(name: string)
+		if name == "coins" then
+			play("thump", 1.5, 0.6)
+		elseif name == "rank" then
+			play("thump", 1, 0.9)
+			play("note", 1, 0.6)
+		else
+			play("thump", 1, 0.7)
 		end
 	end
-	if made.deal then
-		Motion.hooks.deal = function(card: number, cards: number)
-			play("deal", 1 + (card - (cards + 1) / 2) * Sounds.DEAL_STEP)
+	Motion.hooks.complete = function(name: string)
+		local first, second = 5 / 4, 3 / 2
+		if name == "coins" then
+			first, second = 3 / 2, 2
 		end
-	end
-	if made.perkChosen then
-		Motion.hooks.perkChosen = function()
-			play("perkChosen", 1)
-		end
+		play("note", first, 0.7)
+		task.delay(0.08, function()
+			play("note", second, 0.7)
+		end)
 	end
 end
 

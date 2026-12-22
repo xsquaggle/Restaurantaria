@@ -1570,6 +1570,157 @@ function Widgets.speechBubble(maxWidth: number, compact: boolean, opts: SpeechOp
 	return bubble
 end
 
+------------------------------------------------------------------------------------------
+-- The house pieces (STYLE.md): chunky lettering, thick nine-sliced pieces and the fading of a
+-- whole piece. First used by the level-up card; every screen builds its titles, stamps and
+-- panels with these.
+
+-- A line's width at a size, in the layer's own units, from the engine when it has measured it.
+-- The engine measures in screen px: the scratch label's Unit attribute is how many of those one
+-- unit of the layer is (a layer may be drawn larger on tall screens). `guess` is used when the
+-- engine has no answer yet.
+function Widgets.textWidth(scratch: TextLabel, text: string, font: Font, size: number, guess: number?): number
+	scratch.FontFace = font
+	scratch.TextSize = size
+	scratch.Text = text
+	local w = scratch.TextBounds.X / (scratch:GetAttribute("Unit") or 1)
+	if w <= 0 then
+		w = guess or (#text * size * 0.6)
+	end
+	return math.ceil(w)
+end
+
+-- A hidden label to measure with, on `layer`; its Unit is the product of the scales above it.
+function Widgets.scratch(layer: GuiObject): TextLabel
+	local label = Ui.text({ Name = "Measure", Visible = false, TextWrapped = false, Size = UDim2.fromOffset(4000, 200), Parent = layer })
+	label:SetAttribute("AuditSkip", true)
+	local unit = 1
+	local above: Instance? = layer.Parent
+	while above and not above:IsA("LayerCollector") do
+		local scale = above:FindFirstChildOfClass("UIScale")
+		if scale then
+			unit *= scale.Scale
+		end
+		above = above.Parent
+	end
+	label:SetAttribute("Unit", unit)
+	return label
+end
+
+-- A text outline as a share of the text's size, so it keeps its weight on every screen and
+-- under a layer's scale.
+function Widgets.outline(colour: Color3, share: number, size: number): UIStroke
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = colour
+	stroke.LineJoinMode = Enum.LineJoinMode.Round
+	local scaled = pcall(function()
+		(stroke :: any).StrokeSizingMode = (Enum :: any).StrokeSizingMode.ScaledSize
+	end)
+	stroke.Thickness = if scaled then share else math.max(1, share * size)
+	return stroke
+end
+
+-- Chunky lettering in live text (Theme.Lettering): the face (tinted top to bottom, outlined)
+-- stands on a darker side `depth` below it, itself outlined. Anchored on its middle; w and h
+-- are its size in the layer's units. Text scales and turns; it never squashes.
+export type Lettering = { root: Frame, w: number, h: number, glyph: number }
+
+function Widgets.lettering(scratch: TextLabel, text: string, size: number, style: Theme.LetterStyle, name: string): Lettering
+	local font = Theme.Font.display
+	local pad = math.ceil(size * style.stroke) + 2
+	local depth = math.max(1, math.round(size * style.depth))
+	local glyph = Widgets.textWidth(scratch, text, font, size)
+	local w = glyph + 2 * pad
+	local h = math.ceil(size * 1.3) + depth
+	local root = Ui.new("Frame", { Name = name, BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(w, h) })
+	local function layer(layerName: string, colour: Color3, dy: number, z: number): TextLabel
+		return Ui.text({
+			Name = layerName,
+			Text = text,
+			FontFace = font,
+			TextSize = size,
+			TextColor3 = colour,
+			TextWrapped = false,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			Position = UDim2.fromOffset(0, dy),
+			Size = UDim2.new(1, 0, 1, -depth),
+			ZIndex = z,
+			Parent = root,
+		})
+	end
+	local under = layer("Under", style.outline, depth, 1)
+	Widgets.outline(style.outline, style.stroke, size).Parent = under
+	local side = layer("Side", style.side, depth, 2)
+	local face = layer("Face", C.white, 0, 3)
+	Widgets.outline(style.outline, style.stroke, size).Parent = face
+	Ui.new("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, style.top),
+			ColorSequenceKeypoint.new(0.5, style.top),
+			ColorSequenceKeypoint.new(1, style.bottom),
+		}),
+		Parent = face,
+	})
+	-- Layout checks read the face only: the layers under it are the same word.
+	under:SetAttribute("AuditSkip", true)
+	side:SetAttribute("AuditSkip", true)
+	return { root = root, w = w, h = h, glyph = glyph }
+end
+
+-- A thick nine-sliced piece (panel, card, strip, pill): `meta` is its entry in Assets.Meta
+-- (slice in the file's px, scale = file px per px of the approved picture), `s` the screen's
+-- scale against the picture.
+function Widgets.piece(name: string, art: string, meta: any, s: number, props: { [string]: any }): ImageLabel
+	props.Name = name
+	props.BackgroundTransparency = 1
+	props.ScaleType = Enum.ScaleType.Slice
+	props.SliceCenter = meta.slice
+	props.SliceScale = s / meta.scale
+	local image = Ui.new("ImageLabel", props)
+	Art.apply(image, art)
+	return image
+end
+
+-- Everything under `root` that can fade, with the transparency it rests at, so a whole piece
+-- can be shown at a level of light: Widgets.setLevel(parts, 1) at rest, 0 gone.
+export type Parts = { { inst: Instance, prop: string, rest: number } }
+
+function Widgets.parts(root: Instance, skip: { Instance }?): Parts
+	local parts: Parts = {}
+	local skipped: { [Instance]: boolean } = {}
+	for _, inst in skip or {} do
+		skipped[inst] = true
+	end
+	local function walk(inst: Instance)
+		if skipped[inst] then
+			return
+		end
+		if inst:IsA("GuiObject") and inst.BackgroundTransparency < 1 then
+			table.insert(parts, { inst = inst, prop = "BackgroundTransparency", rest = inst.BackgroundTransparency })
+		end
+		if inst:IsA("ImageLabel") then
+			table.insert(parts, { inst = inst, prop = "ImageTransparency", rest = inst.ImageTransparency })
+		elseif inst:IsA("TextLabel") then
+			table.insert(parts, { inst = inst, prop = "TextTransparency", rest = inst.TextTransparency })
+		elseif inst:IsA("UIStroke") then
+			table.insert(parts, { inst = inst, prop = "Transparency", rest = inst.Transparency })
+		end
+		for _, child in inst:GetChildren() do
+			walk(child)
+		end
+	end
+	walk(root)
+	return parts
+end
+
+function Widgets.setLevel(parts: Parts, e: number)
+	for _, part in parts do
+		(part.inst :: any)[part.prop] = 1 + (part.rest - 1) * e
+	end
+end
+
 function Widgets.tweenIn(frame: GuiObject, offsetX: number)
 	-- Visual only: the frame is fully interactive from the first frame of the slide.
 	local target = frame.Position

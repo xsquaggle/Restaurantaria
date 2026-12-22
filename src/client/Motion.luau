@@ -74,12 +74,9 @@ export type Hooks = {
 	-- screens changing.
 	tab: (() -> ())?,
 	screen: (() -> ())?,
-	-- The level-up card (LevelUpCard, Sounds): the level's number landing, "UNLOCKED!" stamping
-	-- down, each perk card landing (card, of cards) and the choice of a perk.
-	rank: (() -> ())?,
-	unlock: (() -> ())?,
-	deal: ((card: number, cards: number) -> ())?,
-	perkChosen: (() -> ())?,
+	-- The level-up (LevelUpCard, Sounds): one beat of it, as a voice ("note", "bell", "thump",
+	-- "whoosh", "tick", "clink"), a pitch (a playback speed: the notes of one scale) and a gain.
+	cue: ((voice: string, pitch: number, gain: number) -> ())?,
 }
 Motion.hooks = {} :: Hooks
 
