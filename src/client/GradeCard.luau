@@ -392,8 +392,10 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			local a = STAGE.shake[party + 1] * math.max(k, 0.5) * (1 - hq / FEEL.shakeDies)
 			shake = Vector2.new(a * math.sin(2 * math.pi * 37 * hq), a * 0.75 * math.sin(2 * math.pi * 29 * hq + 1))
 		end
-		world.Position = UDim2.fromOffset(mix(centre.X, home.X, out) + shake.X, mix(centre.Y, home.Y, out) + shake.Y)
-		worldScale.Scale = (1 + punch) * mix(1, 0.12, out)
+		-- With reduced motion it fades where it stands.
+		local away = if reduced then 0 else out
+		world.Position = UDim2.fromOffset(mix(centre.X, home.X, away) + shake.X, mix(centre.Y, home.Y, away) + shake.Y)
+		worldScale.Scale = (1 + punch) * mix(1, 0.12, away)
 		-- The badge flies in from the guest.
 		if not from then
 			local guest = if stage then stage.from else nil
