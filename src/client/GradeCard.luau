@@ -146,12 +146,12 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 
 	-- Light behind the badge for a great grade: Astra's beams, turning.
 	local beams: { ImageLabel } = {}
-	local fan = Ui.new("Frame", { Name = "Rays", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(D * 3.2, D * 3.2), ZIndex = 1, Parent = world })
+	local fan = Ui.new("Frame", { Name = "Rays", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(D * 4.6, D * 4.6), ZIndex = 1, Parent = world })
 	if Art.has(RAY) and not reduced then
 		local count = STAGE.beams[party + 1]
 		for i = 1, count do
 			local arm = Ui.new("Frame", { BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), Rotation = (i - 1) * 360 / count, Parent = fan })
-			local image = Ui.new("ImageLabel", { Name = "Beam", BackgroundTransparency = 1, ImageColor3 = LIGHT.ray, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(if i % 2 == 1 then 0.2 else 0.15, if i % 2 == 1 then 0.5 else 0.4), Parent = arm })
+			local image = Ui.new("ImageLabel", { Name = "Beam", BackgroundTransparency = 1, ImageColor3 = LIGHT.ray, ImageTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(if i % 2 == 1 then 0.16 else 0.12, if i % 2 == 1 then 0.5 else 0.4), Parent = arm })
 			Art.apply(image, RAY)
 			table.insert(beams, image)
 		end
