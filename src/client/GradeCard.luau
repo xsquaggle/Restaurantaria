@@ -52,6 +52,23 @@ function GradeCard.available(): boolean
 	return Art.has(BADGE)
 end
 
+-- Draws every picture of the card once, as a dot nobody sees, so that each is in memory when
+-- the card plays (a picture that is hidden or fully transparent is not loaded until it is
+-- first drawn, which would leave the badge and the burst a few tenths late).
+function GradeCard.warm(layer: Instance)
+	if layer:FindFirstChild("GradeWarm") then
+		return
+	end
+	local dot = Ui.new("Frame", { Name = "GradeWarm", BackgroundTransparency = 1, Size = UDim2.fromOffset(2, 2), ZIndex = 0, Parent = layer })
+	dot:SetAttribute("AuditSkip", true)
+	for _, name in { BADGE, RAY, SPARKLE, PUFF, "lvl_pill", "ui_hint_chip", "icon_coin" } do
+		if Art.has(name) then
+			local image = Ui.new("ImageLabel", { Name = name, BackgroundTransparency = 1, ImageTransparency = 0.9, Size = UDim2.fromScale(1, 1), Parent = dot })
+			Art.apply(image, name)
+		end
+	end
+end
+
 local function clamp01(x: number): number
 	return if x < 0 then 0 elseif x > 1 then 1 else x
 end
@@ -80,12 +97,14 @@ end
 
 export type View = { holder: GuiObject, destroy: (View) -> (), skip: (View) -> () }
 
--- What the card needs of the screen around it. from: where the guest is (the layer's own px);
--- centre: the middle of the room; wallet: the top bar's coin pill; receipt: the "View receipt"
--- button it shrinks into; landed(n, of): a coin has reached the wallet; gone(): it has left.
+-- What the card needs of the screen around it. from: where the guest is (screen px); centre:
+-- the middle of the room and floor: the line it stays above (the layer's own px); wallet: the
+-- top bar's coin pill; receipt: the "View receipt" button it shrinks into; landed(n, of): a
+-- coin has reached the wallet; gone(): it has left.
 export type Stage = {
 	from: Vector2?,
 	centre: Vector2?,
+	floor: number?,
 	wallet: GuiObject?,
 	receipt: GuiObject?,
 	landed: ((number, number) -> ())?,
@@ -108,8 +127,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	local D = GradePlan.badgeSize(area.Y)
 	local k = D / 420 -- against the largest badge
 	local centre = if stage and stage.centre then stage.centre else Vector2.new(area.X / 2, area.Y * 0.44)
-	centre = Vector2.new(centre.X, math.max(centre.Y, D * 0.62))
-	local from = if stage and stage.from then stage.from else Vector2.new(centre.X, area.Y * 0.8)
+	local from: Vector2? = nil
 
 	-- The room: a little warmer and softer, by the size of the party.
 	local dim = Ui.new("Frame", { Name = "Warm", BackgroundColor3 = LIGHT.warmRoom, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 1, Parent = holder })
@@ -171,28 +189,35 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	light(wordFade, 0)
 
 	-- The parts, dealt as chips under the badge (two rows where one does not fit).
-	local chipH = math.max(math.round(64 * k), if compact then 30 else 38)
-	local nameSize = math.max(math.round(24 * k), if compact then Theme.Type.secondary else Theme.Type.primary)
-	local scoreSize = math.max(math.round(34 * k), 18)
-	local gap = math.max(math.round(12 * k), 6)
+	local chipH = math.max(math.round(84 * k), if compact then 32 else 40)
+	local nameSize = math.max(math.round(32 * k), if compact then Theme.Type.secondary else Theme.Type.primary)
+	local scoreSize = math.max(math.round(46 * k), 18)
+	local gap = math.max(math.round(14 * k), 6)
 	local chips: { { root: Frame, scale: UIScale, fade: Fader, x: number, y: number, w: number } } = {}
 	local weakest = GradePlan.weakest(model.parts or {})
 	do
 		local widths = {}
 		for i, row in rows do
-			local w = Widgets.textWidth(scratch, row.name, Theme.Font.bodyBold, nameSize) + Widgets.textWidth(scratch, row.value, Theme.Font.display, scoreSize) + math.round(chipH * 0.9)
+			local w = Widgets.textWidth(scratch, row.name, Theme.Font.bodyBold, nameSize) + Widgets.textWidth(scratch, row.value, Theme.Font.display, scoreSize) + math.round(chipH * (if compact then 0.7 else 0.9))
 			widths[i] = math.max(w, math.round(chipH * 2))
 		end
-		local room = area.X * 0.94
-		local lines: { { number } } = { {} }
-		local used = 0
-		for i, w in widths do
+		-- As many rows as the room beside the tickets needs, with the chips shared out evenly.
+		local room = 2 * math.min(centre.X, area.X - centre.X) * 0.96
+		local needed, used = 1, 0
+		for _, w in widths do
 			if used > 0 and used + gap + w > room then
-				table.insert(lines, {})
+				needed += 1
 				used = 0
 			end
-			table.insert(lines[#lines], i)
 			used += (if used > 0 then gap else 0) + w
+		end
+		local each = math.ceil(#widths / needed)
+		local lines: { { number } } = {}
+		for i in widths do
+			if (i - 1) % each == 0 then
+				table.insert(lines, {})
+			end
+			table.insert(lines[#lines], i)
 		end
 		local y = D * 0.5 + wordSize * 0.75 + chipH * 0.5
 		for _, line in lines do
@@ -222,18 +247,20 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			y += chipH + gap
 		end
 	end
-	local lastY = 0
+	local lastY = D * 0.5 + wordSize * 0.75 - chipH * 0.5
 	for _, chip in chips do
 		lastY = math.max(lastY, chip.y)
 	end
+	local bottom = lastY + chipH / 2
 	-- The one line of advice (the first note), under the chips.
 	local advice: ImageLabel? = nil
 	local adviceFade: Fader? = nil
 	local adviceScale: UIScale? = nil
 	local adviceText: string? = if model.notes then model.notes[1] else nil
 	if adviceText and adviceText ~= "" then
-		local size = math.max(math.round(24 * k), if compact then Theme.Type.secondary else Theme.Type.primary)
-		local h = size + 16
+		local size = math.max(math.round(28 * k), if compact then Theme.Type.secondary else Theme.Type.primary)
+		local h = size + (if compact then 12 else 20)
+		bottom = lastY + chipH / 2 + gap + h
 		local meta = Assets.Meta.hintChip
 		local chip = Ui.new("ImageLabel", { Name = "Advice", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Slice, SliceCenter = meta.slice, SliceScale = h / meta.height, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(0, lastY + chipH / 2 + gap + h / 2), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, h), ZIndex = 5, Parent = world }, {
 			Ui.new("UIPadding", { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16) }),
@@ -245,6 +272,11 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 		adviceFade = fader(chip)
 		light(adviceFade, 0)
 	end
+
+	-- The whole card sits between the top bar and the floor it was given.
+	local floor = if stage and stage.floor then stage.floor else area.Y
+	centre = Vector2.new(centre.X, math.max(D * 0.5 + area.Y * 0.07, math.min(centre.Y, floor - bottom - 6)))
+	world.Position = UDim2.fromOffset(centre.X, centre.Y)
 
 	-- In front: the puff, sparkles, the coins that fly and what they pay.
 	local front = Ui.new("Frame", { Name = "Front", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = holder })
@@ -344,9 +376,14 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 		world.Position = UDim2.fromOffset(mix(centre.X, home.X, out) + shake.X, mix(centre.Y, home.Y, out) + shake.Y)
 		worldScale.Scale = (1 + punch) * mix(1, 0.12, out)
 		-- The badge flies in from the guest.
+		if not from then
+			local guest = if stage then stage.from else nil
+			from = if guest then (guest - holder.AbsolutePosition) / unit else Vector2.new(centre.X, centre.Y + D * 0.9)
+		end
+		local start = from :: Vector2
 		local fp = if reduced then 1 else MotionPlan.sprung(tt - T.fly, SPRING.settle)
 		local travel = if reduced then 1 else easeOut(seg(tt, T.fly, T.flyD))
-		badge.Position = UDim2.fromOffset((from.X - centre.X) * (1 - travel), (from.Y - centre.Y) * (1 - travel) - D * 0.25 * math.sin(math.pi * travel) * (1 - travel))
+		badge.Position = UDim2.fromOffset((start.X - centre.X) * (1 - travel), (start.Y - centre.Y) * (1 - travel) - D * 0.25 * math.sin(math.pi * travel) * (1 - travel))
 		badgeScale.Scale = mix(STAGE.flyFrom, 1, fp) * (if hq >= 0 and not reduced then 1 - 0.05 * ring(hq, 3.4, 9) else 1)
 		badge.ImageTransparency = 1 - seg(tt, T.fly, 0.06) * ow
 		badge.Rotation = if reduced then 0 else (1 - travel) * -24
@@ -523,6 +560,14 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 				t0 = Motion.now() - T.ready
 				now = T.ready
 				leaveAt = T.ready + 1.2
+				-- The coins still to come are counted in at once, with one clink.
+				if landed < flying then
+					landed = flying
+					Motion.hook("clink", flying, flying)
+					if stage and stage.landed then
+						stage.landed(flying, flying)
+					end
+				end
 				Motion.trace("phase", "gradeSkip")
 			elseif now < leaveAt then
 				leaveAt = now

@@ -594,6 +594,19 @@ function Order.new(ctx: any, container: Frame)
 	-- The served customer reacts (r: ServeReaction.pick). receipt: where the receipt will show,
 	-- in screen px, so the bubble keeps clear of it or is read before it comes. Returns how long
 	-- the receipt waits (ServeReaction.timeline's lead); 0 when nobody is there to react.
+	-- Where a guest's head is on the screen (px), or nil when that guest is not in the room.
+	function station.headPoint(customerId: number): Vector2?
+		if not crowd then
+			return nil
+		end
+		local x0, y0, x1, y1 = crowd.head(customerId, true)
+		if x0 == nil or y0 == nil or x1 == nil or y1 == nil then
+			return nil
+		end
+		local unit = if area.X > 0 then frame.AbsoluteSize.X / area.X else 1
+		return frame.AbsolutePosition + Vector2.new((x0 + x1) / 2, (y0 + y1) / 2) * unit
+	end
+
 	function station.react(customer: any, r: ServeReaction.Reaction, receipt: Rect?, reduced: boolean): number
 		dropReaction()
 		if not crowd then

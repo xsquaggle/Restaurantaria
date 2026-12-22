@@ -40,6 +40,7 @@ local PaperCard = require(script.Parent.PaperCard)
 local HudPlan = require(script.Parent.HudPlan)
 local TabFx = require(script.Parent.TabFx)
 local GradeCard = require(script.Parent.GradeCard)
+local GradePlan = require(script.Parent.GradePlan)
 local Shine = require(script.Parent.Shine)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
@@ -222,6 +223,9 @@ local ctx: any = {
 	-- The grade card playing over the Order room after a serve (GradeCard), or waiting for the
 	-- guest's reaction to pass; nil when none. The shift summary and "View receipt" wait for it.
 	gradeCard = nil :: any,
+	-- Coins of that order still on their way to the wallet: the top bar counts them in as they
+	-- land, so it shows the total less these.
+	coinsOwed = 0,
 	-- The last level a level-up handed to the top bar's level pill (its reward reached it).
 	levelShown = nil :: number?,
 	-- The coin shop on screen (Shop), if any.
@@ -1322,6 +1326,9 @@ function ctx.switchTo(name: string, how: (boolean | string)?)
 	-- and sounds between screens. Off, everything below the next block is skipped and a
 	-- switch is what it was before.
 	local between = moving and prototype("RestaurantariaScreenChange", NavPlan.SCREEN_CHANGE)
+	if changed and ctx.dropGrade then
+		ctx.dropGrade()
+	end
 	showTabs(name, instant, changed, if between then NAV_TRAVEL else NAV_SLIDE)
 	if not between then
 		ctx.station = name
@@ -1493,7 +1500,7 @@ local function refreshHud(snap: any)
 	ui.day.Text = HudPlan.dayText(day, ctx.compact)
 	-- The tutorial bonus is counted with the shift's coins until the save records both.
 	local total = (profile.tips or 0) + (if snap.recorded then 0 else snap.tips + (snap.tutorialBonus or 0))
-	ui.coins.Text = HudPlan.coinText(total, ctx.compact)
+	ui.coins.Text = HudPlan.coinText(math.max(total - ctx.coinsOwed, 0), ctx.compact)
 	-- The chef pill reads the saved XP alone, on the curve the shift summary uses: the shift's
 	-- own XP joins it when the save has counted the shift, as the summary's solid bar does.
 	-- A level changes at its level-up: while one is owed, or up and not yet handed over, the pill
@@ -1532,6 +1539,7 @@ end
 -- View receipt shows while the newest served order's receipt is filed (not on screen).
 local function refreshViewReceipt(snap: any)
 	local b = ui.viewReceipt
+	GradeCard.warm(ui.root)
 	local customer = if ctx.lastServed then ctx.customer(snap, ctx.lastServed) else nil
 	local open = ctx.gradeCard ~= nil or (ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil)
 	-- Not while a serve is in flight either: its receipt is about to play.
@@ -1753,6 +1761,22 @@ local function refreshPaper(snap: any)
 	elseif snap.card and not snap.finished and ctx.dayCardShift ~= snap.shiftId then
 		ctx.dayCardShift = snap.shiftId
 		showPaper("day")
+	end
+end
+
+-- The grade card leaves at once (the player moved to another station, or served again): coins
+-- still in the air are counted in.
+function ctx.dropGrade()
+	local card = ctx.gradeCard
+	ctx.gradeCard = nil
+	if card then
+		card:destroy()
+	end
+	if ctx.coinsOwed ~= 0 then
+		ctx.coinsOwed = 0
+		if ui and ctx.snapshot then
+			refreshHud(ctx.snapshot)
+		end
 	end
 end
 
@@ -2160,28 +2184,37 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 			-- filed at once and waits behind "View receipt". A new serve replaces it.
 			toast.Visible = false
 			leave()
-			if ctx.gradeCard then
-				ctx.gradeCard:destroy()
-			end
+			ctx.dropGrade()
 			local pending = { destroy = function() end }
+			local paid: number = model.coins or 0
 			ctx.gradeCard = pending
+			ctx.coinsOwed = paid
+			refreshHud(ctx.snapshot)
 			Motion.after(Motion.keyOf(ui.root, "grade"), lead, function()
 				if ctx.gradeCard ~= pending then
 					return
 				end
 				local rootAt, rootSize = ui.root.AbsolutePosition, ui.root.AbsoluteSize
 				local railX = ui.toastHolder.AbsolutePosition.X - rootAt.X
+				local pill = ui.coins.Parent :: GuiObject
 				local shown: any
 				shown = GradeCard.show(ui.root, rootSize, compact, model, {
-					centre = Vector2.new(math.max(railX, rootSize.X * 0.5) / 2, (ui.navTop or rootSize.Y) * 0.42),
-					wallet = ui.coins,
-					receipt = ui.toastHolder,
-					landed = function(_n: number, _of: number)
-						Motion.pop(Motion.scale(ui.coins), 1, 1.25, 0.16)
+					from = ui.stations.Order.headPoint(customer.id),
+					centre = Vector2.new(math.max(railX, rootSize.X * 0.5) / 2, ui.navTop * 0.42),
+					floor = ui.navTop,
+					wallet = pill,
+					receipt = ui.viewReceipt.frame,
+					landed = function(n: number, of: number)
+						ctx.coinsOwed = paid - GradePlan.counted(0, paid, n, of)
+						refreshHud(ctx.snapshot)
+						if not Motion.reduced() then
+							Motion.pop(Motion.scale(pill), 1, 1.16, 0.16)
+						end
 					end,
 					gone = function()
 						if ctx.gradeCard == shown then
 							ctx.gradeCard = nil
+							ctx.coinsOwed = 0
 							ctx.refresh()
 						end
 					end,
