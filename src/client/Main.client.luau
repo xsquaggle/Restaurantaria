@@ -1463,6 +1463,24 @@ local function refreshRail(snap: any)
 	end
 end
 
+-- A level changes at its level-up (Lawson's approved sequence, 2026-12-21). hold: the level
+-- whose level-up is still to come (owed, or up and not yet handed over); the top bar's pill and
+-- the summary's bar stay on the level before it until then. shown: the last level handed over.
+-- A shift whose XP the save does not have yet is taken to bring its level-up with it.
+local function levelStage(snap: any): SummaryLines.Stage
+	local owed = snap.progress and snap.progress.perkChoice
+	local card = ctx.levelCard
+	local hold: number? = nil
+	if card and ctx.levelShown ~= card.level then
+		hold = card.level
+	elseif owed and ctx.levelShown ~= owed.level then
+		hold = owed.level
+	elseif snap.finished == true and snap.recorded ~= true and snap.profile and type(snap.profile.xp) == "number" then
+		hold = Progression.levelAt(snap.profile.xp) + 1
+	end
+	return { hold = hold, shown = ctx.levelShown }
+end
+
 local function refreshHud(snap: any)
 	local profile = snap.profile or {}
 	-- While the summary is open the HUD keeps the day just completed (QA-013): the save
@@ -1478,14 +1496,7 @@ local function refreshHud(snap: any)
 	-- keeps the level before it (full of XP), so the bar never names a level the player has not
 	-- been given yet.
 	local xp = profile.xp
-	local owed = snap.progress and snap.progress.perkChoice
-	local card = ctx.levelCard
-	local hold: number? = nil
-	if card and ctx.levelShown ~= card.level then
-		hold = card.level
-	elseif owed and ctx.levelShown ~= owed.level then
-		hold = owed.level
-	end
+	local hold = levelStage(snap).hold
 	if hold and type(xp) == "number" then
 		xp = math.min(xp, Progression.levelStart(hold) - 1)
 	end
@@ -1566,7 +1577,7 @@ local function refreshSummary(snap: any)
 	local cue = SummaryLines.presentation(ctx.presented, snap, Progression.curve, Motion.now())
 	-- Values from SummaryLines, layout from SummaryCard (V25-01..03); the XP bar uses the
 	-- server's own per-rank threshold (Astra r12 rule), never a number of the UI's own.
-	local model = SummaryLines.model(snap, Progression.curve, SummaryLines.upNext)
+	local model = SummaryLines.model(snap, Progression.curve, SummaryLines.upNext, levelStage(snap))
 	-- A save result or a corrected amount for the card already on screen updates it in place,
 	-- so a count or fill in progress carries on; anything that changes the card's rows or
 	-- size rebuilds it (on final values, never replayed).
@@ -1657,6 +1668,10 @@ end
 -- choice is saved; a second owed level (a save that jumped two) gets its own card next.
 local function refreshLevelUp(snap: any)
 	local choice = snap.progress and snap.progress.perkChoice
+	if choice and snap.finished == true and ui.summary.Visible then
+		-- The level-up's pictures are drawn ready while the summary still counts.
+		LevelUpCard.warm(ui.summary)
+	end
 	local want = snap.finished == true
 		and choice ~= nil
 		and ui.summary.Visible
@@ -1690,10 +1705,15 @@ local function refreshLevelUp(snap: any)
 			pill = ui.chefFrame,
 			tab = ui.tabs.Topping.icon,
 			band = ui.hudScrim,
+			bar = if ctx.summaryShow then ctx.summaryShow.view.track else nil,
 			flip = function(level: number)
 				ctx.levelShown = level
 				refreshHud(ctx.snapshot)
 				Shine.sheen(nil, ui.chefFrame, { life = 0.5, z = 6, peak = 0.35, corner = UDim.new(1, 0) })
+				-- The summary's bar starts the new level and fills to where the XP stands.
+				if ctx.summaryShow and ctx.summarySnap then
+					SummaryCard.refill(ctx.summaryShow, SummaryLines.model(ctx.summarySnap, Progression.curve, SummaryLines.upNext, levelStage(ctx.summarySnap)))
+				end
 			end,
 			landed = function()
 				Motion.pop(ui.tabs.Topping.pop, 1.18, 0.98, Theme.Motion.nudge)

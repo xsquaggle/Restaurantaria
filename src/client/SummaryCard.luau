@@ -770,6 +770,8 @@ export type Show = {
 	coinState: string, -- "waiting" | "counting" | "done"
 	xpState: string, -- "waiting" | "counting" | "done"
 	filling: boolean,
+	-- The bar is filling again after a level-up handed its level over (SummaryCard.refill).
+	refilling: boolean,
 	-- The running fill's own motion key and the light on its leading edge, so a correction
 	-- can stop both (M18-01); fillStarted: the fill has begun (it may have ended).
 	fillKey: any?,
@@ -1342,6 +1344,7 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 		coinState = "done",
 		xpState = "done",
 		filling = false,
+		refilling = false,
 		fillKey = nil,
 		fillLightRemove = nil,
 		fillStarted = false,
@@ -1807,6 +1810,37 @@ end
 -- still running when its amount changes stops on the new amount; one still to come counts to
 -- it. An award the save has just accepted locks in (cue.confirmXp), at once if the sequence
 -- is over or its payoff has passed, else in the payoff itself.
+-- A level-up has handed its level over (Lawson's approved sequence, 2026-12-21): the bar now
+-- stands on that level, empty, and fills to where the XP stands (to the brim when another
+-- level-up is owed). Nothing is celebrated here: the level-up was the celebration. It counts as
+-- playing, so the next level-up waits for the bar. REFILL_WAIT lets the card land first.
+local REFILL_WAIT = 0.3
+local REFILL = 0.55
+
+function SummaryCard.refill(show: Show, model: any)
+	show.model = model
+	local view = show.view
+	local bar = model.bar
+	local clip = view.fillClip
+	if not bar or not clip or show.closed or Motion.reduced() then
+		writeBar(view, model)
+		return
+	end
+	local key = Motion.keyOf(clip, "fill")
+	local segments = MotionPlan.xpSegments(bar.fromXp, bar.toXp, bar.curve or bar.need)
+	show.refilling = true
+	show.fillKey = key
+	Motion.trace("phase", "xpRefill")
+	fillAt(show, segments, 0)
+	Motion.run(key, REFILL_WAIT + REFILL, function(p)
+		local q = math.clamp((p * (REFILL_WAIT + REFILL) - REFILL_WAIT) / REFILL, 0, 1)
+		fillAt(show, segments, MotionPlan.easeOut(q))
+	end, function()
+		show.refilling = false
+		writeBar(view, show.model)
+	end)
+end
+
 function SummaryCard.update(show: Show, model: any, cue: any?)
 	local old = show.model
 	show.model = model
@@ -1836,7 +1870,14 @@ function SummaryCard.update(show: Show, model: any, cue: any?)
 		restStarGlow(show)
 	end
 	local confirm = cue ~= nil and cue.confirmXp == true
-	if not running then
+	if show.refilling then
+		-- The bar is filling for a level just handed over: it ends on the newest model.
+		if not SummaryLines.sameFill(old.bar, model.bar) then
+			Motion.stop(Motion.keyOf(view.fillClip :: Frame, "fill"), false)
+			show.refilling = false
+			writeBar(view, model)
+		end
+	elseif not running then
 		if confirm then
 			lockIn(show)
 		else
@@ -1881,6 +1922,10 @@ function SummaryCard.finish(show: Show)
 		fx:finish()
 	end
 	show.filling = false
+	if show.refilling and show.view.fillClip then
+		Motion.stop(Motion.keyOf(show.view.fillClip :: Frame, "fill"), false)
+	end
+	show.refilling = false
 	writeValues(show.view, show.model)
 end
 
@@ -1896,7 +1941,10 @@ function SummaryCard.close(show: Show)
 end
 
 function SummaryCard.playing(show: Show?): boolean
-	return show ~= nil and show.pr ~= nil and (show.pr :: Motion.Presentation).alive
+	if show == nil then
+		return false
+	end
+	return show.refilling or (show.pr ~= nil and (show.pr :: Motion.Presentation).alive)
 end
 
 return SummaryCard

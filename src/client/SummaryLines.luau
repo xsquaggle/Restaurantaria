@@ -104,7 +104,17 @@ function SummaryLines.curveOf(x: any): Curve?
 	return nil
 end
 
-function SummaryLines.bar(xp: number?, earned: number, counted: boolean, xpPerRank: any): XpBar?
+-- A level changes at its level-up, not in the bar (Lawson's approved sequence, 2026-12-21):
+-- hold: a level-up for that level is still to come, so the bar stays on the level before it
+-- and fills to the brim; shown: the level-up for that level has handed it over, so the bar
+-- starts that level empty. Without a stage the bar crosses its thresholds as it always did.
+export type Stage = { hold: number?, shown: number? }
+
+-- The brim of a level, as an XP total: just under the next level's start, so the bar is full
+-- and still on its own level (and the caption reads the whole span: "60 / 60 XP").
+local BRIM = 1e-9
+
+function SummaryLines.bar(xp: number?, earned: number, counted: boolean, xpPerRank: any, stage: Stage?): XpBar?
 	local curve = SummaryLines.curveOf(xpPerRank)
 	if type(xp) ~= "number" or not curve then
 		return nil
@@ -112,10 +122,17 @@ function SummaryLines.bar(xp: number?, earned: number, counted: boolean, xpPerRa
 	local c = curve :: Curve
 	local fromXp = if counted then math.max(0, xp - earned) else xp
 	local toXp = if counted then xp else xp + math.max(earned, 0)
+	local hold = if stage then stage.hold else nil
+	if hold and hold > 1 and toXp >= c.start(hold) then
+		toXp = c.start(hold) - BRIM
+		fromXp = math.clamp(fromXp, c.start(hold - 1), toXp)
+	elseif stage and stage.shown and stage.shown == c.levelAt(toXp) then
+		fromXp = math.clamp(fromXp, c.start(stage.shown), toXp)
+	end
 	local rank = c.levelAt(toXp)
 	local need = c.span(rank)
-	local into = toXp - c.start(rank)
-	local fraction = math.clamp(into / need, 0, 1)
+	local into = math.floor(toXp - c.start(rank) + 1e-6)
+	local fraction = math.clamp((toXp - c.start(rank)) / need, 0, 1)
 	local baseRank = c.levelAt(fromXp)
 	local baseFraction = math.clamp((fromXp - c.start(baseRank)) / c.span(baseRank), 0, 1)
 	local projected = not counted and toXp > fromXp
@@ -180,7 +197,7 @@ function SummaryLines.rankText(bar: XpBar, rank: number, final: boolean, tight: 
 end
 
 -- nextUnlock: the words for what comes after a level (Main passes SummaryLines.upNext).
-function SummaryLines.model(snap: any, xpPerRank: any, nextUnlock: ((number) -> string?)?): Model
+function SummaryLines.model(snap: any, xpPerRank: any, nextUnlock: ((number) -> string?)?, stage: Stage?): Model
 	local profile = snap.profile or {}
 	local served = 0
 	for _, c in snap.customers or {} do
@@ -196,7 +213,7 @@ function SummaryLines.model(snap: any, xpPerRank: any, nextUnlock: ((number) -> 
 		day = profile.shiftsCompleted + (if snap.recorded then 0 else 1)
 	end
 	local earned = snap.xp or 0
-	local bar = SummaryLines.bar(profile.xp, earned, snap.recorded == true, xpPerRank)
+	local bar = SummaryLines.bar(profile.xp, earned, snap.recorded == true, xpPerRank, stage)
 	local caption = if bar then SummaryLines.caption(bar, bar.rank, bar.fraction) else nil
 	local xpLabel = string.format("+%d XP", earned)
 	if earned > 0 and not (bar and bar.counted) and snap.recorded ~= true then

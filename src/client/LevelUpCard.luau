@@ -117,13 +117,8 @@ function LevelUpCard.unlockPicture(level: number): string?
 	return nil
 end
 
--- Loads the card's art ahead of its first showing, so nothing arrives late into the motion.
-local preloaded = false
-function LevelUpCard.preload()
-	if preloaded then
-		return
-	end
-	preloaded = true
+-- Every picture the level-up can show, that the game holds.
+local function pictures(): { string }
 	local names = { "lvl_panel", "lvl_card", "lvl_banner", "lvl_pill", "lvl_hat", "lvl_burst", GLINT, DUST, CHECK }
 	for _, art in UNLOCK_PIZZA do
 		table.insert(names, art)
@@ -145,7 +140,32 @@ function LevelUpCard.preload()
 			table.insert(have, name)
 		end
 	end
-	Art.preload(have)
+	return have
+end
+
+-- Loads the card's art ahead of its first showing, so nothing arrives late into the motion.
+local preloaded = false
+function LevelUpCard.preload()
+	if preloaded then
+		return
+	end
+	preloaded = true
+	Art.preload(pictures())
+end
+
+-- A picture is only ready to draw once it has been drawn, and one that is hidden or wholly
+-- transparent is not (Studio play, 2026-12-22: the check's mark and the cards' faces came 0.3
+-- to 0.4 s after their words). So every picture of the level-up is drawn once, as a faint dot
+-- two px wide in the corner of `layer` (the summary layer), from the moment a level-up is owed.
+function LevelUpCard.warm(layer: Instance)
+	if layer:FindFirstChild("LevelUpWarm") then
+		return
+	end
+	local dot = Ui.new("Frame", { Name = "LevelUpWarm", BackgroundTransparency = 1, Size = UDim2.fromOffset(2, 2), ZIndex = 0, Parent = layer })
+	for _, name in pictures() do
+		local image = Ui.new("ImageLabel", { Name = name, BackgroundTransparency = 1, ImageTransparency = 0.9, Size = UDim2.fromScale(1, 1), Parent = dot })
+		Art.apply(image, name)
+	end
 end
 
 -- Levels whose card has already arrived in this session: a rebuilt card does not arrive again.
@@ -213,11 +233,13 @@ export type View = {
 -- the perk flies; tab: the Make tab, where the topping flies; flip(level): the reward has
 -- reached the pill, which may show that level now; landed(): the topping has reached the tab;
 -- band: the scrim over the top bar where the bar is a layer of its own (it is warmed with the
--- room).
+-- room); bar: the summary's XP bar, full, which trembles and throws the spark that starts the
+-- level-up.
 export type Stage = {
 	pill: GuiObject?,
 	tab: GuiObject?,
 	band: GuiObject?,
+	bar: GuiObject?,
 	flip: ((number) -> ())?,
 	landed: (() -> ())?,
 }
@@ -263,6 +285,7 @@ type Card = {
 -- stage: the screen around it (see Stage).
 function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, choice: any, onChoose: (string, (boolean) -> ()) -> (), onGone: (() -> ())?, stage: Stage?): View
 	LevelUpCard.preload()
+	LevelUpCard.warm(parent)
 	local level: number = choice.level
 	local reduced = Motion.reduced()
 	local replay = arrived[level] == true and not alwaysFresh()
@@ -422,7 +445,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	if toppingArt and not reduced then
 		for _, drop in LevelUpPlan.rain(if compact then 20 else STAGE.rain, 1334, 7 + level) do
 			local px = math.round(drop.size * fxS)
-			local image = Ui.new("ImageLabel", { Name = "Drop", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(px, px), Visible = false, Parent = rainLayer })
+			local image = Ui.new("ImageLabel", { Name = "Drop", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Stretch, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(px, px), ImageTransparency = 1, Parent = rainLayer })
 			Art.apply(image, toppingArt)
 			table.insert(rain, { image = image, drop = drop, px = px })
 		end
@@ -438,10 +461,10 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	edge.setLevel(0)
 	local panel: ImageLabel
 	if panelMeta then
-		panel = Widgets.piece("Panel", "lvl_panel", panelMeta, s, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx0, cy0), Size = UDim2.fromOffset(P.w, P.h), Visible = false, ZIndex = 3, Parent = world })
+		panel = Widgets.piece("Panel", "lvl_panel", panelMeta, s, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx0, cy0), Size = UDim2.fromOffset(P.w, P.h), ImageTransparency = 1, ZIndex = 3, Parent = world })
 	else
 		local meta = Assets.Meta.panelSummary
-		panel = Ui.new("ImageLabel", { Name = "Panel", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx0, cy0), Size = UDim2.fromOffset(P.w, P.h), ScaleType = Enum.ScaleType.Slice, SliceCenter = meta.slice, SliceScale = math.min(P.w / meta.width, P.h / meta.height), Visible = false, ZIndex = 3, Parent = world })
+		panel = Ui.new("ImageLabel", { Name = "Panel", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx0, cy0), Size = UDim2.fromOffset(P.w, P.h), ScaleType = Enum.ScaleType.Slice, SliceCenter = meta.slice, SliceScale = math.min(P.w / meta.width, P.h / meta.height), ImageTransparency = 1, ZIndex = 3, Parent = world })
 		Art.apply(panel, "ui_panel_summary")
 	end
 	-- Everything on the panel, in the panel's own place (its full size).
@@ -600,7 +623,11 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 
 	------------------------------------------------------------------------------------
 	-- The card's clock and what the player has done.
-	local startAt = if replay then READY else T.burst - 0.07
+	-- With the summary's bar at hand the level-up starts there: the bar trembles and throws a
+	-- spark to the middle of the screen, which sets it off.
+	local bar: GuiObject? = if stage and stage.bar and stage.bar.Parent and not reduced then stage.bar else nil
+	local TREMBLE = 0.26
+	local startAt = if replay then READY elseif bar then T.spark - TREMBLE else T.burst - 0.07
 	local t0 = Motion.now() - startAt
 	local now = startAt
 	local armAt = if replay then READY else READY - 0.2
@@ -745,7 +772,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		local checkFade: Fader? = nil
 		if Art.has(CHECK) then
 			local px, inset = LevelUpPlan.check(L)
-			local disc = Ui.new("Frame", { Name = "Check", BackgroundColor3 = C.success, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -inset, 0, inset), Size = UDim2.fromOffset(px, px), Visible = false, ZIndex = 8, Parent = body }, {
+			local disc = Ui.new("Frame", { Name = "Check", BackgroundColor3 = C.success, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -inset, 0, inset), Size = UDim2.fromOffset(px, px), ZIndex = 8, Parent = body }, {
 				Ui.round(),
 				Ui.new("UIStroke", { Color = WHITE, Thickness = math.max(2, math.round(px * 0.08)) }),
 			})
@@ -753,7 +780,10 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			Art.apply(image, CHECK)
 			check = disc
 			checkScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = disc })
-			checkFade = fader(disc)
+			-- Unseen until a pick, not hidden: a hidden picture is only fetched when it shows.
+			local unseen = fader(disc)
+			light(unseen, 0)
+			checkFade = unseen
 		end
 
 		-- The hit area never moves: it is the card's place on the panel.
@@ -961,6 +991,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	end
 	local flash = Ui.new("Frame", { Name = "Flash", BackgroundColor3 = LIGHT.flash, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 4, Parent = holder })
 	ScreenArea.coverSides(flash)
+	local jump = sparkle(math.round(70 * fxS), 3, front)
 
 	-- Where a piece of another layer is, in this layer's units.
 	local function placeOf(target: GuiObject?): Vector2?
@@ -978,6 +1009,9 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		if at < math.huge then
 			table.insert(cues, { at = LevelUpPlan.unwarp(T, at) + (delay or 0), voice = voice, pitch = pitch, gain = gain })
 		end
+	end
+	if bar then
+		cue(T.spark, "note", NOTE.G5, 0.5)
 	end
 	cue(T.burst, "whoosh", 0.9, 1)
 	cue(T.burst, "thump", 1, 0.5)
@@ -1163,7 +1197,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		end
 		-- The check lands as one piece, inside the card's corner.
 		if c.check and c.checkScale and c.checkFade then
-			c.check.Visible = checkOn
+			light(c.checkFade, if checkOn then ow else 0)
 			if checkOn then
 				local cq = v - PICK.checkAt
 				if cq < PICK.checkIn and not reduced then
@@ -1174,7 +1208,6 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 					c.checkScale.Scale = if reduced then 1 else 1 - 0.14 * ring(cq - PICK.checkIn, 4, 11)
 					c.check.Rotation = 0
 				end
-				light(c.checkFade, ow)
 			end
 		end
 	end
@@ -1235,6 +1268,31 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 				summary(false, 0, 0, 1)
 			else
 				summary(true, area.Y * 0.9 * p, 5 * p, 1 - 0.07 * p)
+			end
+		end
+
+		-- Before the burst: the summary's bar, full, trembles; a spark jumps from its end to the
+		-- middle of the screen.
+		if bar and bar.Parent then
+			if tt < T.burst then
+				local a = seg(tt, T.spark - TREMBLE, TREMBLE)
+				bar.Rotation = 1.3 * a * math.sin(2 * math.pi * 21 * t)
+				local f = seg(tt, T.spark, T.sparkD)
+				local from = placeOf(bar)
+				if f > 0 and from then
+					local fx = from.X + bar.AbsoluteSize.X / 2 / unit
+					local e = easeIn2(f)
+					jump.ImageTransparency = 0
+					jump.Position = UDim2.fromOffset(bez(fx, (fx + cx0) / 2, cx0, e), bez(from.Y, math.min(from.Y, bigY) - 90 * s, bigY, e))
+					local px = 70 * fxS * (0.5 + 1.1 * f)
+					jump.Size = UDim2.fromOffset(px, px)
+					jump.Rotation = 240 * f
+				else
+					jump.ImageTransparency = 1
+				end
+			else
+				bar.Rotation = 0
+				jump.ImageTransparency = 1
 			end
 		end
 
@@ -1432,10 +1490,9 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		-- The panel unfolds under the title, solid from its first frame, and grows for the choice.
 		q = tt - T.rise
 		if q < 0 then
-			panel.Visible = false
+			panel.ImageTransparency = 1
 			edge.setLevel(0)
 		else
-			panel.Visible = true
 			local pw = if reduced then P.w else mix(STAGE.panelFromW * s, P.w, MotionPlan.spring(q, 2.9, 0.58))
 			local ph = (if reduced then P.h - 2 * GROW else mix(STAGE.panelFromH * s, P.h - 2 * GROW, MotionPlan.spring(q - 0.02, 2.9, 0.62))) + 2 * GROW * openP
 			panel.Size = UDim2.fromOffset(math.max(pw, 8), math.max(ph, 8))
@@ -1505,9 +1562,9 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			local a = rq - piece.drop.delay
 			local y = if a < 0 then math.huge else (piece.drop.y0 + piece.drop.vy * a + STAGE.rainFall * a * a) * ky
 			if a < 0 or y > area.Y + 70 or leaving then
-				piece.image.Visible = false
+				piece.image.ImageTransparency = 1
 			else
-				piece.image.Visible = true
+				piece.image.ImageTransparency = 0
 				piece.image.Position = UDim2.fromOffset(piece.drop.x0 * kx + piece.drop.vx * a * s, y)
 				piece.image.Rotation = piece.drop.spin * a
 				piece.image.Size = UDim2.fromOffset(piece.px, piece.px * (0.75 + 0.25 * math.cos(a * 9 + piece.drop.sway)))
@@ -1699,6 +1756,9 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 				piece.Visible = true
 			end
 		end
+		if bar and bar.Parent then
+			bar.Rotation = 0
+		end
 		-- The pill may show this level now, whichever way the level-up went.
 		if not flipped and saved and stage and stage.flip then
 			flipped = true
@@ -1722,8 +1782,14 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			return
 		end
 		local clock = Motion.now()
-		local dt = math.clamp(clock - last, 0, 0.1)
+		local d = clock - last
 		last = clock
+		-- A hitch (the first frames lay the card out) does not skip beats: the card's clock
+		-- waits for it. A longer gap is a test clock being set, and is taken as it is.
+		if d > 0.05 and d <= 0.5 then
+			t0 += d - 0.05
+		end
+		local dt = math.clamp(d, 0, 0.05)
 		local before = now
 		now = clock - t0
 		fire(cues, before, now)

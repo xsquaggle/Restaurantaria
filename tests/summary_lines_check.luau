@@ -278,6 +278,38 @@ check("same fill: no bar either side", SummaryLines.sameFill(nil, nil), true)
 check("corrected: projected rank 1, no rank-up", string.format("%d %s", corrected.rank, tostring(corrected.rankUp)), "1 false")
 check("before correction: projected rank 2", string.format("%d %s %s", pend.rank, tostring(pend.rankUp), tostring(pend.projected)), "2 true true")
 
+-- A level changes at its level-up, not in the bar (2026-12-21): with a level-up to come the bar
+-- stays on the level before it and fills to the brim; once the level is handed over the bar
+-- starts it empty; a second owed level holds the bar at the next brim.
+do
+	local curve = { levelAt = function(xp: number): number
+		return if xp >= 160 then 3 + (xp - 160) // 100 elseif xp >= 60 then 2 else 1
+	end, start = function(level: number): number
+		return if level <= 1 then 0 elseif level == 2 then 60 else 160 + (level - 3) * 100
+	end, span = function(level: number): number
+		return if level <= 1 then 60 elseif level == 2 then 100 else 100
+	end }
+	local held = SummaryLines.bar(77, 27, true, curve, { hold = 2 }) :: any
+	check("held: stays on the level before", string.format("%d %s", held.rank, tostring(held.rankUp)), "1 false")
+	check("held: full", string.format("%d/%d %.3f", held.into, held.need, held.fraction), "60/60 1.000")
+	check("held: fills from where the shift began", held.fromXp, 50)
+	check("held: caption reads the whole span", SummaryLines.caption(held, held.rank, held.fraction), "60 / 60 XP to Level 2")
+	check("held: words name the old level", (SummaryLines.rankText(held, held.rank, true, false)), "Level 1")
+	local after = SummaryLines.bar(77, 27, true, curve, { shown = 2 }) :: any
+	check("handed over: the new level, from empty", string.format("%d %d %d %s", after.rank, after.fromXp, after.into, tostring(after.rankUp)), "2 60 17 false")
+	check("handed over: words name the new level, without a level-up of the bar's own", (SummaryLines.rankText(after, after.rank, true, false)), "Level 2")
+	local two = SummaryLines.bar(400, 377, true, curve, { hold = 3, shown = 2 }) :: any
+	check("a second owed level: full on the level between", string.format("%d %d %d/%d", two.rank, two.fromXp, two.into, two.need), "2 60 100/100")
+	local last = SummaryLines.bar(400, 377, true, curve, { shown = 5 }) :: any
+	check("the last level handed over: from empty to where the XP stands", string.format("%d %d %d", last.rank, last.fromXp, last.into), "5 360 40")
+	local early = SummaryLines.bar(30, 20, true, curve, { hold = 2 }) :: any
+	check("a level not reached is not held", string.format("%d %d %d", early.rank, early.fromXp, early.into), "1 10 30")
+	local plain = SummaryLines.bar(77, 27, true, curve) :: any
+	check("without a stage the bar crosses as before", string.format("%d %s", plain.rank, tostring(plain.rankUp)), "2 true")
+	local projected = SummaryLines.bar(50, 27, false, curve, { hold = 2 }) :: any
+	check("a projection holds at the brim too", string.format("%d %d/%d %s", projected.rank, projected.into, projected.need, tostring(projected.projected)), "1 60/60 true")
+end
+
 local report = string.format("summary lines checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(report .. "\n" .. table.concat(failures, "\n"))
