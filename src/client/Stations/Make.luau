@@ -2224,7 +2224,7 @@ function Make.new(ctx: any, container: Frame)
 	end
 	local function showPraise()
 		local slotY = if gaugeInline then stepsY + cellH / 2 else stepsY + stripH + (cellH - stripH) / 2
-		Praise.show(frame, Vector2.new(stepsX + gridW / 2, slotY), compact)
+		Praise.show(frame, Vector2.new(stepsX + gridW / 2, slotY), compact, gridW)
 	end
 	-- The step whose chip already showed by itself (pizza id | step), so Next never shows it twice.
 	local praisedKey: string? = nil
