@@ -573,9 +573,11 @@ function Make.new(ctx: any, container: Frame)
 		local x, y = cell(0, 2)
 		-- Her proof canvases: 84 x 21 on a phone, 140 x 35 on desktop; on a phone the cell is
 		-- narrower (about 78 px beside Undo), so the gauge keeps 2 px clear of it.
-		gaugeW = math.floor(if compact then math.min(84, cellW - 2) else math.min(140, cellW - 8))
+		-- On a wide screen it grows with the tool cell (Lawson 2026-12-22: "very hard to tell I was
+		-- running out"): up to 220 px across, its word 18 to 24 px.
+		gaugeW = math.floor(if compact then math.min(84, cellW - 2) else math.min(math.clamp(cellW * 0.62, 140, 220), cellW - 8))
 		local gaugeH = gaugeW * meta.height / meta.width
-		local textSize = if compact then 14 else 18
+		local textSize = if compact then 14 else math.clamp(math.round(gaugeW / 8), 18, 24)
 		local blockH = textSize + 4 + gaugeH
 		gauge = Ui.new("Frame", {
 			Name = "CheeseLeft",

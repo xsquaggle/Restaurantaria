@@ -1321,9 +1321,13 @@ function Widgets.hintStrip(width: number, height: number, compact: boolean): Hin
 	-- Side padding is the manifest's (16 / 24 px). Its 12 / 18 px top and bottom do not fit
 	-- the reserved band (31 px on phones), so a single line is centred in the band instead.
 	local padX = if compact then 16 else 24
-	local textSize = if compact then 16 else 18
-	local keyTextSize = 16
-	local iconSize = if compact then 24 else 32
+	-- The line is the station's instruction, so on a wide screen it is as large as the band
+	-- holds (Lawson, 22 Dec 2026: the instructions "feel small"): 27 px in the 54 px band of a
+	-- 1920 x 1080 screen, never under 18, and no larger than keeps a long line on one row (an
+	-- iPad's narrower station stays at 18). A phone's 31 px band holds the 16 px floor.
+	local textSize = if compact then 16 else math.clamp(math.round(math.min(height * 0.5, width / 52)), 18, 28)
+	local keyTextSize = if compact then 16 else math.clamp(textSize - 6, 16, 20)
+	local iconSize = if compact then 24 else math.clamp(math.round(height * 0.7), 32, 40)
 	local gap = if compact then 6 else 10
 	local keyGap = 3
 	local oneLineH = height - 4
@@ -1359,6 +1363,7 @@ function Widgets.hintStrip(width: number, height: number, compact: boolean): Hin
 	})
 	local keys: { Frame } = {}
 	local shown = ""
+	local popped = ""
 	local function showKeys(entries: { { icon: string, text: string } })
 		for i, e in entries do
 			local key = keys[i]
@@ -1410,6 +1415,11 @@ function Widgets.hintStrip(width: number, height: number, compact: boolean): Hin
 		local h = math.max(oneLineH, textH + (oneLineH - lineH))
 		chip.Size = UDim2.fromOffset(w, h)
 		chip.SliceScale = math.max(math.min(w / meta.width, h / meta.height), 0.01)
+		-- A new line pops once, so the eye finds it (never under reduced motion).
+		if text ~= "" and text ~= popped and not Motion.reduced() then
+			Motion.pop(Motion.scale(chip), 0.9, 1.06, 0.26)
+		end
+		popped = text
 		chip.Visible = true
 	end
 	local strip: HintStrip
@@ -1429,6 +1439,7 @@ function Widgets.hintStrip(width: number, height: number, compact: boolean): Hin
 			shown = signature
 			if line == "" and #entries == 0 then
 				chip.Visible = false
+				popped = ""
 			else
 				task.spawn(fit, signature, line, entries)
 			end
