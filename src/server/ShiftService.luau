@@ -937,14 +937,42 @@ function Actions.buyUpgrade(shift: Shift, args: any, session: Session): (boolean
 		data.tips -= upgrade.price
 		table.insert(data.pizzeria.upgrades, upgrade.id)
 		-- When it was bought, in the same write (the clean run of 20 Dec 2026: a jar bought and
-		-- then reopened lost its first-coin welcome): until the next shift is finished it is
-		-- still new to the room (progress.fresh). Off until Lawson approves the saved field
-		-- (Config.Saving.boughtAt).
+		-- then reopened lost its first-coin welcome): until the next shift is finished, or its
+		-- welcome is met, it is still new to the room (progress.fresh; Config.Saving.boughtAt).
 		if Config.Saving.boughtAt then
 			local bought = data.pizzeria.bought or {}
 			bought[upgrade.id] = data.shiftsCompleted
 			data.pizzeria.bought = bought
 		end
+		return "changed"
+	end)
+end
+
+-- The welcome of a newly bought upgrade was met (the tip jar's first coin, tapped). Saved in a
+-- small write of its own, so the welcome is offered once and never again, also when the game
+-- is reopened before that day is finished (Lawson, 23 Dec 2026). Nothing the game decides
+-- waits on it: no coins, XP or grade, so it is taken at any point of a running shift. With
+-- nothing to record (the field off, an upgrade not newly bought, a welcome already met) it is
+-- accepted and writes nothing.
+function Actions.meetUpgrade(_shift: Shift, args: any, session: Session): (boolean, string?)
+	local upgrade = type(args.id) == "string" and Progression.UpgradeById[args.id] or nil
+	if not upgrade then
+		return false, "unknown upgrade"
+	end
+	local profile = SaveService.profiles[session.player]
+	if not profile or not Progression.newToRoom(profile.data.pizzeria, upgrade.id, profile.data.shiftsCompleted) then
+		return true, nil
+	end
+	if session.writing then
+		return false, "progress still saving"
+	end
+	return saveChange(session, function(data)
+		if not Progression.newToRoom(data.pizzeria, upgrade.id, data.shiftsCompleted) then
+			return "unchanged"
+		end
+		local met = data.pizzeria.met or {}
+		met[upgrade.id] = true
+		data.pizzeria.met = met
 		return "changed"
 	end)
 end
@@ -1081,12 +1109,12 @@ function ShiftService.progress(data: SaveService.Data, session: Session?): any
 		perks[p.id] = Progression.perkCount(b, p.id)
 	end
 	local pending = Progression.pendingPerkLevel(b, level)
-	-- Upgrades bought since the last finished shift: new to the room, whether or not the game
-	-- was reopened since (the client's welcome for them, the tip jar's first coin).
+	-- Upgrades bought since the last finished shift whose welcome has not been met: new to the
+	-- room, whether or not the game was reopened since (the tip jar's first coin).
 	local fresh = {}
 	if b.bought then
-		for id, at in b.bought do
-			if owned[id] and at == data.shiftsCompleted then
+		for id in b.bought do
+			if owned[id] and Progression.newToRoom(b, id, data.shiftsCompleted) then
 				fresh[id] = true
 			end
 		end

@@ -4,11 +4,13 @@
 local Config = {}
 
 -- Saving. boughtAt: a purchase's own write also records how many shifts were finished when the
--- upgrade was bought (SaveService's optional `bought`), so the tip jar's first-coin welcome can
--- be offered again after the game is reopened (ShiftService.progress's `fresh`). OFF until
--- Lawson approves the saved field (written 23 Dec 2026; saving is his to approve): with it off
--- no save gains the field, and nothing reads as newly bought after a reopen, as before.
-Config.Saving = { boughtAt = false }
+-- upgrade was bought (SaveService's optional `bought`), so the tip jar's first-coin welcome is
+-- still offered after the game is reopened (ShiftService.progress's `fresh`), and the tap
+-- itself is saved (the optional `met`), so it is offered once and never again. Lawson approved
+-- both saved fields on 23 Dec 2026 ("save the day the tip jar was bought", "truly once-only by
+-- saving the tap as well"). Off: no save gains either field, and nothing reads as newly bought
+-- after a reopen.
+Config.Saving = { boughtAt = true }
 
 Config.Shift = {
 	-- Customers served in one shift after the tutorial (separate from the character roster

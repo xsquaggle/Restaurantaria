@@ -170,6 +170,42 @@ local function run()
 	-- Nothing to buy or choose while a shift runs.
 	ok, why = act(s, "buyUpgrade", { id = "awning" })
 	check("buy: refused mid-shift", why, "shift still running")
+	-- 5b. The jar bought before this shift is new to the room until its first coin is tapped:
+	-- the tap is saved once, in the running shift, and a reload does not offer it again.
+	check("welcome: the day of the purchase is saved", store.data[KEY].businesses.pizzeria.bought.tipJar, store.data[KEY].shiftsCompleted)
+	check("welcome: offered", ShiftService.snapshot(p).progress.fresh.tipJar, true)
+	check("welcome: the bench of the same visit too", ShiftService.snapshot(p).progress.fresh.bench, true)
+	check("welcome: nothing met yet in the save", store.data[KEY].businesses.pizzeria.met, nil)
+	local reloaded = SaveService.sanitize(store.data[KEY])
+	check("welcome: still offered after a reload before the tap", ShiftService.progress(reloaded).fresh.tipJar, true)
+	writes = store.writes
+	local coinsBefore, xpBefore = store.data[KEY].tips, store.data[KEY].xp
+	ok, why = act(s, "meetUpgrade", { id = "rocket" })
+	check("welcome: unknown refused", why, "unknown upgrade")
+	ok = act(s, "meetUpgrade", { id = "awning" })
+	check("welcome: one not bought is accepted", ok, true)
+	check("welcome: and writes nothing", store.writes, writes)
+	ok = act(s, "meetUpgrade", { id = "tipJar" })
+	check("welcome: the tap is taken mid-shift", ok, true)
+	check("welcome: one write", store.writes, writes + 1)
+	check("welcome: the tap is in the save", store.data[KEY].businesses.pizzeria.met.tipJar, true)
+	check("welcome: coins untouched", store.data[KEY].tips, coinsBefore)
+	check("welcome: xp untouched", store.data[KEY].xp, xpBefore)
+	check("welcome: the jar is still owned", table.find(store.data[KEY].businesses.pizzeria.upgrades, "tipJar") ~= nil, true)
+	check("welcome: no longer offered", ShiftService.snapshot(p).progress.fresh.tipJar, nil)
+	check("welcome: the bench's is untouched", ShiftService.snapshot(p).progress.fresh.bench, true)
+	ok = act(s, "meetUpgrade", { id = "tipJar" })
+	check("welcome: a second tap is accepted", ok, true)
+	check("welcome: and writes nothing more", store.writes, writes + 1)
+	reloaded = SaveService.sanitize(store.data[KEY])
+	check("welcome: not offered after a reload either", ShiftService.progress(reloaded).fresh.tipJar, nil)
+	-- A lost reply: the write landed, the retry sees it done.
+	store.loseAckNext = 1
+	ok = act(s, "meetUpgrade", { id = "bench" })
+	check("welcome: through a lost reply", ok, true)
+	check("welcome: written once", store.writes, writes + 2)
+	check("welcome: both met", store.data[KEY].businesses.pizzeria.met.bench, true)
+	check("welcome: the running shift goes on", s.shift.finished, false)
 
 	-- 6. Effects and caps, pure.
 	local e = Progression.effects({ upgrades = { "awning" }, perks = { { level = 2, id = "lunchRush" }, { level = 3, id = "lunchRush" } } })
@@ -190,7 +226,7 @@ local function run()
 	check("damaged: pizzeria unknown kept", encoded.businesses.pizzeria.futureCounter, 4)
 	check("damaged: an upgrade from a newer server is written back", table.concat(encoded.businesses.pizzeria.upgrades, ","), "tipJar,spaceship")
 	-- The optional `bought` (23 Dec 2026): absent in, absent out; present, it comes back whole.
-	check("bought: not written until Lawson approves the saved field", Config.Saving.boughtAt, false)
+	check("bought: on (Lawson approved the saved fields, 23 Dec 2026)", Config.Saving.boughtAt, true)
 	check("bought: a save without it is written without it", encoded.businesses.pizzeria.bought, nil)
 	local withBought = SaveService.sanitize({ version = 2, tips = 10, xp = 0, shiftsCompleted = 2, recentShiftIds = {}, unlockedRecipes = { "cheese" }, businesses = { pizzeria = { upgrades = { "tipJar" }, perks = {}, served = 4, bought = { tipJar = 2, spaceship = 1, broken = "x" } } } })
 	check("bought: read", withBought.pizzeria.bought and withBought.pizzeria.bought.tipJar, 2)
@@ -201,6 +237,19 @@ local function run()
 	check("fresh: new to the room until a shift is finished", ShiftService.progress(withBought).fresh.tipJar, true)
 	withBought.shiftsCompleted = 3
 	check("fresh: no longer once one is", ShiftService.progress(withBought).fresh.tipJar, nil)
+	-- The optional `met`: absent in, absent out; present, it comes back whole and ends the welcome.
+	check("met: a save without it is written without it", SaveService.encode(withBought).businesses.pizzeria.met, nil)
+	local withMet = SaveService.sanitize({ version = 2, tips = 10, xp = 0, shiftsCompleted = 2, recentShiftIds = {}, unlockedRecipes = { "cheese" }, businesses = { pizzeria = { upgrades = { "tipJar", "bench" }, perks = {}, served = 4, bought = { tipJar = 2, bench = 2 }, met = { tipJar = true, spaceship = true, broken = "yes", bench = false } } } })
+	check("met: read", withMet.pizzeria.met and withMet.pizzeria.met.tipJar, true)
+	check("met: an unknown id is kept", withMet.pizzeria.met and withMet.pizzeria.met.spaceship, true)
+	check("met: only a plain true counts", withMet.pizzeria.met and withMet.pizzeria.met.broken, nil)
+	check("met: a false is not kept", withMet.pizzeria.met and withMet.pizzeria.met.bench, nil)
+	check("met: written back", SaveService.encode(withMet).businesses.pizzeria.met.tipJar, true)
+	check("met: not among the unknown fields", withMet.pizzeriaUnknown.met, nil)
+	check("fresh: a met welcome is not offered again", ShiftService.progress(withMet).fresh.tipJar, nil)
+	check("fresh: the other purchase of that day still is", ShiftService.progress(withMet).fresh.bench, true)
+	check("new to the room: needs the upgrade owned", Progression.newToRoom({ upgrades = {}, perks = {}, bought = { tipJar = 2 } }, "tipJar", 2), false)
+	check("new to the room: nothing without the day it was bought", Progression.newToRoom({ upgrades = { "tipJar" }, perks = {} }, "tipJar", 2), false)
 
 	-- 8. A save from a newer version is played without saving.
 	p = newPlayer({ version = 3, tips = 50, xp = 70, shiftsCompleted = 4, recentShiftIds = {}, unlockedRecipes = { "cheese" } })

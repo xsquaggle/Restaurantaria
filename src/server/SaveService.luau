@@ -29,9 +29,10 @@ local RETRIES = 3
 -- than this server knows is played without saving (status "newer"), never written over.
 local VERSION = 2
 local KNOWN_FIELDS = { version = true, tips = true, xp = true, shiftsCompleted = true, recentShiftIds = true, unlockedRecipes = true, tutorialBonusPaid = true, tutorialBonusReceipt = true, businesses = true }
--- `bought` was added on 23 Dec 2026 and is optional: it is written only once an upgrade is
--- bought on a server that knows it, so every earlier save loads and is written back as it was.
-local KNOWN_BUSINESS_FIELDS = { upgrades = true, perks = true, served = true, bought = true }
+-- `bought` and `met` were added on 23 Dec 2026 and are optional: `bought` is written only once
+-- an upgrade is bought on a server that knows it, `met` only once such an upgrade's welcome is
+-- met, so every earlier save loads and is written back as it was.
+local KNOWN_BUSINESS_FIELDS = { upgrades = true, perks = true, served = true, bought = true, met = true }
 
 -- tutorialBonusReceipt records which shift the one-time bonus was paid to and how much, so a
 -- retry after a lost reply reports the same payment instead of guessing.
@@ -172,6 +173,18 @@ local function readBusiness(raw: any, data: Data)
 			data.pizzeria.bought = bought
 		end
 	end
+	-- Upgrades whose welcome was met (optional, as `bought`). Only a plain true counts.
+	if type(raw.met) == "table" then
+		local met: { [string]: boolean } = {}
+		for id, done in raw.met do
+			if type(id) == "string" and done == true then
+				met[id] = true
+			end
+		end
+		if next(met) ~= nil then
+			data.pizzeria.met = met
+		end
+	end
 end
 
 -- Pizzas served before the save counted them: the tutorial's one and three for each shift after
@@ -265,6 +278,9 @@ local function encode(data: Data): any
 	pizzeria.served = data.pizzeria.served or 0
 	if data.pizzeria.bought and next(data.pizzeria.bought) ~= nil then
 		pizzeria.bought = table.clone(data.pizzeria.bought)
+	end
+	if data.pizzeria.met and next(data.pizzeria.met) ~= nil then
+		pizzeria.met = table.clone(data.pizzeria.met)
 	end
 	local businesses: { [any]: any } = {}
 	for k, v in data.otherBusinesses do

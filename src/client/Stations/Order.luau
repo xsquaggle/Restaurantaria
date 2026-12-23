@@ -172,8 +172,9 @@ function Order.new(ctx: any, container: Frame)
 	-- more: a coin arcs in (0 to 0.28 s), one glint answers at the jar's mouth (0.24 to 0.42 s),
 	-- and both are cleared; the jar keeps the coins it is drawn with. The jar's coin per pizza
 	-- was settled by the server when the shift began and never waits for this. It can be left
-	-- alone for good (it takes no other control's place), it is not offered again once tapped,
-	-- and with reduced motion the tap simply ends it.
+	-- alone for good (it takes no other control's place), it is not offered again once tapped
+	-- (the tap is saved: ctx.meet), and with reduced motion the tap simply ends it. Left alone,
+	-- it is still offered after the game is reopened, until that day is finished.
 	local jar = if room and ctx.fresh and ctx.fresh.tipJar then room.pieces.tipJar else nil
 	local jarTap: TextButton? = nil
 	local jarGlint: ImageLabel? = nil
@@ -225,8 +226,7 @@ function Order.new(ctx: any, container: Frame)
 				return
 			end
 			jarTap, jarGlint = nil, nil
-			ctx.fresh.tipJar = nil
-			ctx.met.tipJar = true
+			ctx.meet("tipJar")
 			tap.Active = false
 			local function clear()
 				tap:Destroy()

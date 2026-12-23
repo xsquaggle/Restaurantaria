@@ -254,7 +254,18 @@ local ctx: any = {
 	fresh = {} :: { [string]: boolean },
 	-- Those whose welcome was met in this visit, so a later snapshot does not bring it back.
 	met = {} :: { [string]: boolean },
+	-- When the save was last told of each (ctx.meet), so a refused or lost write is sent again.
+	meetAt = {} :: { [string]: number },
 }
+
+-- The welcome of a newly bought upgrade was met (the tip jar's first coin, tapped): not again
+-- in this visit, and the save is told, so not after a reopen either.
+function ctx.meet(id: string)
+	ctx.fresh[id] = nil
+	ctx.met[id] = true
+	ctx.meetAt[id] = os.clock()
+	Remote.send("meetUpgrade", { id = id })
+end
 
 function ctx.send(action: string, args: any, done: any)
 	local lesson = Tutorial.Lesson[action]
@@ -2576,6 +2587,9 @@ Remote.onSnapshot = function(snap: any)
 		for id in newly do
 			if not ctx.met[id] then
 				ctx.fresh[id] = true
+			elseif os.clock() - (ctx.meetAt[id] or 0) > 8 then
+				-- Met here, but the save has not heard (a refused or lost write): told again.
+				ctx.meet(id)
 			end
 		end
 	end

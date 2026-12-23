@@ -158,8 +158,21 @@ end
 -- upgrades: ids bought; perks: one entry per level whose perk was chosen; served: pizzas served
 -- in finished shifts (a goal counts them); bought (optional, since 23 Dec 2026): for an upgrade
 -- bought since then, how many shifts were finished when it was bought. A save without it reads
--- as nothing newly bought.
-export type Business = { upgrades: { string }, perks: { { level: number, id: string } }, served: number?, bought: { [string]: number }? }
+-- as nothing newly bought. met (optional, since 23 Dec 2026): upgrades whose welcome in the room
+-- was met (the tip jar's first coin, tapped), so it is never offered twice.
+export type Business = { upgrades: { string }, perks: { { level: number, id: string } }, served: number?, bought: { [string]: number }?, met: { [string]: boolean }? }
+
+-- An upgrade still new to the room: owned, bought since the last finished shift, and its
+-- welcome not met yet. The same answer before and after the game is reopened.
+function Progression.newToRoom(b: Business?, upgradeId: string, shiftsCompleted: number): boolean
+	if b == nil or b.bought == nil or b.bought[upgradeId] ~= shiftsCompleted then
+		return false
+	end
+	if b.met ~= nil and b.met[upgradeId] then
+		return false
+	end
+	return table.find(b.upgrades, upgradeId) ~= nil
+end
 
 function Progression.owns(b: Business?, upgradeId: string): boolean
 	return b ~= nil and table.find(b.upgrades, upgradeId) ~= nil
