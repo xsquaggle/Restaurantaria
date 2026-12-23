@@ -1275,7 +1275,7 @@ local GROOVE_TINT = Color3.fromRGB(150, 112, 88)
 -- a full chord); otherwise it shows a middle section of the art cut to the run's own
 -- proportions, so a short run is not squashed (squashing 1024 px into a few dozen blurs the
 -- slit into a pale smear) and joins along a freehand path carry no tapered ends.
-local function groovePiece(layer: Frame, ax: number, ay: number, bx: number, by: number, half: number, transparency: number?, whole: boolean?)
+local function groovePiece(layer: Frame, ax: number, ay: number, bx: number, by: number, half: number, transparency: number?, whole: boolean?, tint: Color3?)
 	local dx, dy = bx - ax, by - ay
 	local len = math.sqrt(dx * dx + dy * dy)
 	if len < 1e-3 then
@@ -1285,7 +1285,7 @@ local function groovePiece(layer: Frame, ax: number, ay: number, bx: number, by:
 	local groove = Ui.new("ImageLabel", {
 		BackgroundTransparency = 1,
 		ImageTransparency = transparency or 0,
-		ImageColor3 = GROOVE_TINT,
+		ImageColor3 = tint or GROOVE_TINT,
 		ScaleType = Enum.ScaleType.Stretch,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5 + (ax + bx) * 0.25, 0.5 + (ay + by) * 0.25),
@@ -1303,13 +1303,14 @@ local function groovePiece(layer: Frame, ax: number, ay: number, bx: number, by:
 end
 
 -- `dough` is the made pizza's outline S (Scoring.footprint); omitted, the full round crust.
-function Widgets.drawCut(layer: Frame, line: any, transparency: number?, dough: any?)
+-- `tint` recolours the groove (the red flash of a cut that did not go all the way through).
+function Widgets.drawCut(layer: Frame, line: any, transparency: number?, dough: any?, tint: Color3?)
 	-- Nearly straight samples merge into one groove (CutStroke.runs, within 0.008 of the drawn
 	-- line), so a steady stroke stays one groove; the groove art squashed into many short pieces
 	-- reads as pale smears. The runs only grow forward, so the live groove never redraws earlier
 	-- runs differently and the committed groove is the live one.
 	for _, p in CutStroke.groovePieces(line, dough or Scoring.ROUND, GROOVE_HALF) do
-		groovePiece(layer, p.ax, p.ay, p.bx, p.by, p.half, transparency, p.whole)
+		groovePiece(layer, p.ax, p.ay, p.bx, p.by, p.half, transparency, p.whole, tint)
 	end
 end
 

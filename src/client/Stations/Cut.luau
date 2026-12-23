@@ -335,11 +335,80 @@ function Cut.new(ctx: any, container: Frame)
 	-- pizza) or "full" (the pizza has every cut it can take).
 	local guideScale = Motion.scale(guideCard)
 	local wobbleKey = {}
+	-- A stroke too short to be a cut (Lawson, 23 Dec 2026: "Cuts shorter than half the pizza
+	-- should show an 'Incomplete, redo' pop-up with a little error sound"): his words on the
+	-- pizza itself, in the kit's lettering on Astra's cream chip, for as long as the chip and the
+	-- strip say how to put it right. A new press takes it away at once.
+	local redo: any = { key = {}, soundKey = {}, holder = nil }
+	function redo.hide()
+		local holder = redo.holder
+		if holder then
+			redo.holder = nil
+			Motion.stop(redo.key)
+			holder:Destroy()
+		end
+	end
+	function redo.show(pizzaAt: Vector2, pizzaPx: number)
+		redo.hide()
+		local h = math.clamp(math.floor(pizzaPx * 0.12), 38, 64)
+		local scratch = Widgets.scratch(frame)
+		local letters = Widgets.lettering(scratch, "Incomplete, redo", math.max(16, math.floor(h * 0.5)), Theme.Lettering.fault, "Redo")
+		scratch:Destroy()
+		local meta = Assets.Meta.hintChip
+		local holder = Ui.new("CanvasGroup", {
+			Name = "Incomplete",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(pizzaAt.X, pizzaAt.Y),
+			Size = UDim2.fromOffset(letters.w + 2 * math.floor(h * 0.4), h),
+			ZIndex = 6,
+			Parent = frame,
+		})
+		local chip = Ui.new("ImageLabel", {
+			Name = "Back",
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Slice,
+			SliceCenter = meta.slice,
+			SliceScale = h / meta.height,
+			Size = UDim2.fromScale(1, 1),
+			Parent = holder,
+		})
+		Art.apply(chip, "ui_hint_chip")
+		letters.root.Position = UDim2.fromScale(0.5, 0.5)
+		letters.root.ZIndex = 2
+		letters.root.Parent = holder
+		redo.holder = holder
+		if not Motion.reduced() then
+			Motion.pop(Motion.scale(holder), 0.9, 1.08, 0.22)
+		end
+		Motion.after(redo.key, REFUSAL_HOLD - 0.18, function()
+			if redo.holder ~= holder then
+				return
+			end
+			Motion.run(redo.key, 0.18, function(p: number)
+				holder.GroupTransparency = p
+			end, function()
+				if redo.holder == holder then
+					redo.hide()
+				end
+			end)
+		end)
+	end
 	local function refuse(why: string)
 		refusedWhy = why
 		refusedUntil = os.clock() + REFUSAL_HOLD
 		paintGuide()
-		Motion.hook("cue", "thump", 1, 0.5)
+		if why == "refused" then
+			-- The little error sound: two soft notes stepping down (a proposal nobody has heard;
+			-- it plays under reduced motion too).
+			Motion.hook("cue", "note", 0.7, 0.5)
+			Motion.after(redo.soundKey, 0.11, function()
+				Motion.hook("cue", "note", 0.53, 0.5)
+			end)
+			redo.show(Vector2.new(pizzaX, pizzaY), pizzaSize)
+		else
+			Motion.hook("cue", "thump", 1, 0.5)
+		end
 		if not Motion.reduced() then
 			Motion.run(wobbleKey, 0.36, function(p)
 				guideCard.Rotation = math.sin(p * math.pi * 4) * 5 * (1 - p)
@@ -542,6 +611,7 @@ function Cut.new(ctx: any, container: Frame)
 		stroke = st
 		-- A new attempt ends the refusal's correction.
 		refusedUntil = 0
+		redo.hide()
 		paintGuide()
 		local s = st.stream.points[1]
 		local point = toStation(input.Position)
@@ -746,6 +816,60 @@ function Cut.new(ctx: any, container: Frame)
 		end)
 	end
 
+	-- A cut that counts but did not go all the way through (Lawson, 23 Dec 2026: it "should
+	-- count as a cut, but one of the cuts can flash red so the player sees the pizza wasn't
+	-- fully cut through"): its own groove flashes red three times, in a red glow that runs its
+	-- length (the groove art is too dark to turn red by itself; the glow is fx_oven_glow,
+	-- tinted). The measure is the grade's: a cut flashes exactly when its length costs marks
+	-- (below Config.Cut.completeFull).
+	local short: any = { key = {} }
+	short.layer = Ui.new("Frame", { Name = "ShortCut", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 5, Parent = view.frame })
+	function short.flash(cut: any, dough: any)
+		Ui.clear(short.layer)
+		-- From the groove's first end to its last, in the pizza frame's units (edge 1).
+		local run = CutStroke.groovePieces(cut, dough, 0.03)
+		local first, last = run[1], run[#run]
+		if first and last then
+			local dx, dy = last.bx - first.ax, last.by - first.ay
+			local glow = Ui.new("ImageLabel", {
+				Name = "Glow",
+				BackgroundTransparency = 1,
+				ImageTransparency = 1,
+				ImageColor3 = Theme.Colour.fault,
+				ScaleType = Enum.ScaleType.Stretch,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5 + (first.ax + last.bx) * 0.25, 0.5 + (first.ay + last.by) * 0.25),
+				Size = UDim2.fromScale(math.sqrt(dx * dx + dy * dy) / 2 * 1.3, 0.2),
+				Rotation = math.deg(math.atan2(dy, dx)),
+				ZIndex = 1,
+				Parent = short.layer,
+			})
+			Art.apply(glow, "fx_oven_glow")
+		end
+		Widgets.drawCut(short.layer, cut, 1, dough, Theme.Colour.fault)
+		local pieces = short.layer:GetChildren()
+		local function show(transparency: number)
+			for _, piece in pieces do
+				if piece:IsA("ImageLabel") then
+					piece.ImageTransparency = transparency
+				end
+			end
+		end
+		if Motion.reduced() then
+			-- No flashing: the red stands for the same time, then goes.
+			show(0)
+			Motion.after(short.key, 0.9, function()
+				Ui.clear(short.layer)
+			end)
+			return
+		end
+		Motion.run(short.key, 0.9, function(p: number)
+			show(1 - math.abs(math.sin(p * 3 * math.pi)))
+		end, function()
+			Ui.clear(short.layer)
+		end)
+	end
+
 	local station = { frame = frame }
 
 	function station.refresh(snap: any)
@@ -771,7 +895,13 @@ function Cut.new(ctx: any, container: Frame)
 			if seenPizza == current.id and cuts > seenCuts then
 				local done = cuts == customer.order.slices // 2
 				Motion.hook("cue", if done then "bell" else "tick", if done then 2 else CUT_SCALE[math.min(cuts, #CUT_SCALE)], if done then 0.6 else 0.7)
-				crumb.puff(current.cuts[cuts])
+				-- Crumbs for a cut that went through the crust; the red flash for one that did not.
+				local landed = current.cuts[cuts]
+				if type(landed) == "table" and type(landed.completeness) == "number" and landed.completeness < Config.Cut.completeFull then
+					short.flash(landed, Scoring.footprint(current.make))
+				else
+					crumb.puff(landed)
+				end
 				if not Motion.reduced() then
 					Motion.pop(guideScale, 1, if done then 1.22 else 1.12, 0.24)
 					if done then

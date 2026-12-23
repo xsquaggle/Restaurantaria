@@ -26,6 +26,9 @@ Theme.Colour = {
 	-- 'Excellent'"). Proposals: success on the cream card, praise with an ink outline for the
 	-- big "Excellent" word over the station.
 	success = Color3.fromHex("#2E8040"),
+	-- The red of a fault's flash (a cut that did not go all the way through): brighter than
+	-- tomato, so it reads on the pizza. A proposal.
+	fault = Color3.fromHex("#FF4632"),
 	praise = Color3.fromHex("#4CC35A"),
 	-- Scene stand-ins until station art exists.
 	wall = Color3.fromHex("#F3E2C4"),
@@ -73,6 +76,9 @@ Theme.Lettering = {
 	name = letters("#FFFEFA", "#FFEBC4", "#482011", "#8A4320", 0.075, 0.1),
 	-- A stamp of success ("UNLOCKED!", "Excellent"): green.
 	stamp = letters("#CBFD84", "#7CF25C", "#104824", "#0B3518", 0.07, 0.09),
+	-- A fault the player can put right at once ("Incomplete, redo"): red, the game's only red
+	-- besides Burnt. A proposal: no red lettering is in the approved picture.
+	fault = letters("#FFE3D8", "#FF8D6E", "#5C1A12", "#8A2B1D", 0.07, 0.09),
 	-- A number about to be replaced: pale, so the gold one that knocks it away is the hero.
 	pale = letters("#FFFDF4", "#EADCC4", "#8A6A55", "#B79C86", 0.055, 0.1),
 }
