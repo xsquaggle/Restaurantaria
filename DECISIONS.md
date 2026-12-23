@@ -174,3 +174,4 @@ One line each: what, why, how to reverse. Newest at the bottom. Calls made by Cl
 - 2026-12-23 PERFECT alone is gold, largest and crowned; EXCELLENT is a size up; no tier adds time | Lawson: EXCELLENT bold, PERFECT the biggest flourish; a longer card on every good pizza would slow the counter | `GradePlan.BANDS`.
 - 2026-12-23 A broken oven keeps its slot, dimmed and labelled BROKEN | Lawson's call; nothing jumps when it is repaired | `Stations/Bake.luau`.
 - 2026-12-23 Reduced motion keeps one sound per event | the style standard; the ticket, star and shop had gone silent with their motion | `ctx.ticketFlight`, `PaperCard`, `Shop`.
+- 2026-12-23 Counts are gold for work waiting and for an oven at Ready or Overdone, teal while baking, red for Burnt only; this replaces the all-teal counts of version 79 | Astra's gold badge arrived and Lawson approved its upload; teal alone could not tell Ready from baking | `toneBadge` in Main.
