@@ -373,6 +373,19 @@ function Make.new(ctx: any, container: Frame)
 		end
 		if #names > 0 then
 			Art.preload(names)
+			-- And kept drawn, each as a clear corner of itself two pixels wide (Astra's review of
+			-- 23 Dec 2026: a possible 0.3 s gap at a bowl picture's first use; measured: each
+			-- reported not loaded for about 0.3 s at its first swap, preloaded or not, because a
+			-- picture that is not on screen is let go). The tilted full bowl with them.
+			if tiltedArt then
+				table.insert(names, "tool_cheese_bowl_tilted")
+			end
+			local warm = Ui.new("Frame", { Name = "BowlWarm", BackgroundTransparency = 1, Size = UDim2.fromOffset(2, 2), Parent = frame })
+			for _, name in names do
+				local kept = Ui.new("ImageLabel", { Name = name, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ImageRectSize = Vector2.new(2, 2), Parent = warm })
+				kept:SetAttribute("AuditSkip", true)
+				Art.apply(kept, name)
+			end
 		end
 	end
 	function cz.shakerArt()
