@@ -2524,6 +2524,14 @@ function Make.new(ctx: any, container: Frame)
 		return nil
 	end
 
+	-- The picture before the instruction line (Widgets.hintStrip): the step the pizza is on.
+	function station.picture(_snap: any): string?
+		if current and STEP_ICON[current.make.step] then
+			return STEP_ICON[current.make.step]
+		end
+		return nil
+	end
+
 	-- First-shift pointer, one lesson per part of the dough step, then Topping's own. The
 	-- glove keeps clear of the tool column, the step label and Undo (Tutorial's hint.clear).
 	local keepClear = { stepsBox, crock, tub, pot, bowl, pinGrab, undo.frame, gauge, flourGauge.frame, cueArrow }

@@ -2520,7 +2520,13 @@ RunService.RenderStepped:Connect(function()
 	if ctx.railEmpty or (ctx.gradeCard and ctx.gradeCard.holder) then
 		line = nil
 	end
-	ui.hintStrip:set(line and line.text, line and line.legend)
+	-- The picture before the line: the step's own where the station names one (Make), else the
+	-- station's tab picture.
+	local picture: string? = nil
+	if line and current then
+		picture = line.icon or (if current.picture then current.picture(snap) else nil) or NavPlan.tabPicture(ctx.station, false)
+	end
+	ui.hintStrip:set(line and line.text, line and line.legend, picture)
 	-- Anything shown again (the strip, the summary, a station) gets back art freed while hidden.
 	Art.restore(Players.LocalPlayer.PlayerGui)
 	ui.stations.Order.tick(now)
