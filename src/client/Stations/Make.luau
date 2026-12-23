@@ -2186,6 +2186,7 @@ function Make.new(ctx: any, container: Frame)
 	local ovenAfter: number? = nil -- the pizza whose finished cheese goes straight to the oven
 	local direct = false -- the slot's button sends this pizza to the oven
 	local directPulsed: number? = nil -- the pizza whose button has hopped
+	local coverCheck = { id = nil :: number?, count = -1, value = false } -- the "cheese all over" answer and what it is for
 	local nextButton = Widgets.button("Next: sauce", function()
 		local id = if current then current.id else nil
 		local toOven = direct
@@ -2300,8 +2301,21 @@ function Make.new(ctx: any, container: Frame)
 				nextButton:setIcon(if direct then "icon_oven_white" else nil)
 			end
 			nextButton:setLabel(if busy then (if direct then "Sending..." else "Adding...") elseif direct then "Send to oven" elseif compact then "Next" else nextLabel)
-			-- One hop when the cheese is enough to send (once a pizza, never under reduced motion).
-			if direct and not busy and canFinish(m) and directPulsed ~= current.id then
+			-- One hop when the cheese is all over, the tutorial's own check (enough pinches on the
+			-- pizza, spread evenly, no bare-patch advice), looked at once per pinch count and
+			-- never while a pour is held, so it answers the release. Once a pizza, never under
+			-- reduced motion. (Until 23 Dec 2026 it hopped at the first pinch.)
+			local covered = false
+			if direct and not busy and directPulsed ~= current.id and not (live and live.kind == "cheese") then
+				local pinches = MakeCheese.pinches(m.cheese)
+				if coverCheck.id ~= current.id or coverCheck.count ~= #pinches then
+					coverCheck.id, coverCheck.count = current.id, #pinches
+					local _, inside, spread = MakeCheese.score(pinches)
+					coverCheck.value = inside >= Config.Cheese.fewBelow and spread >= Config.Cheese.bunchedBelow and CheeseAdvice.makeLine(pinches, MakeDough.shape(m)) == nil
+				end
+				covered = coverCheck.value
+			end
+			if covered then
 				directPulsed = current.id
 				if not Motion.reduced() then
 					Motion.pop(Motion.scale(nextButton.frame), 1, 1.1, 0.32)

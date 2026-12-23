@@ -493,6 +493,11 @@ end
 local backdropFill = backdrop:FindFirstChild("Fill") :: Frame
 
 local function destroyLayout()
+	-- A grade card on a layout that is about to go ends first, so its coins are counted and its
+	-- blur is gone (a resize mid-card left both to an unseen card).
+	if ctx.dropGrade then
+		ctx.dropGrade()
+	end
 	if ui then
 		-- A change between screens cut short by a rebuild still happens: the new layout opens
 		-- on the screen it was heading to. The tab pictures' animations stop with their tabs.
@@ -2260,7 +2265,16 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 		local order = ui.stations.Order
 		if order.react then
 			local rect: Rect
-			if receipt and receiptSize then
+			if GradeCard.available() then
+				-- The grade card will land in the middle of the room: the guest's words keep
+				-- clear of its badge, or are read first where they cannot (ServeReaction's own
+				-- wait). Before, the bubble avoided the old receipt's place on the right and the
+				-- badge covered it (the handoff review of 23 Dec 2026).
+				local rootAt, rootSize = ui.root.AbsolutePosition, ui.root.AbsoluteSize
+				local railX = ui.toastHolder.AbsolutePosition.X - rootAt.X
+				local x0, y0, x1, y1 = GradePlan.badgeBox(Vector2.new(math.max(railX, rootSize.X * 0.5) / 2, ui.navTop * 0.42), rootSize.Y)
+				rect = Rect.new(rootAt.X + x0, rootAt.Y + y0, rootAt.X + x1, rootAt.Y + y1)
+			elseif receipt and receiptSize then
 				local right = ui.root.AbsolutePosition.X + ui.root.AbsoluteSize.X - 17
 				local top = ui.toastHolder.AbsolutePosition.Y
 				rect = Rect.new(right - receiptSize.X, top, right, top + receiptSize.Y)

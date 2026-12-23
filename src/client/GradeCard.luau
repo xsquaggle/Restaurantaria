@@ -195,7 +195,13 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	local scoreSize = math.max(math.round(46 * k), 18)
 	local gap = math.max(math.round(14 * k), 6)
 	local chips: { { root: Frame, scale: UIScale, fade: Fader, x: number, y: number, w: number } } = {}
-	local weakest = GradePlan.weakest(model.parts or {})
+	-- The chip that wobbles is the one the advice is about (GradePlan.advised), not simply the
+	-- lowest score; with no such chip nothing wobbles.
+	local kinds = {}
+	for i, row in rows do
+		kinds[i] = row.kind
+	end
+	local weakest = GradePlan.advised(kinds, model.lead)
 	-- The room beside the tickets: what the chips and the advice may fill.
 	local room = 2 * math.min(centre.X, area.X - centre.X) * 0.96
 	do
@@ -482,7 +488,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			wordL.root.Rotation = STAGE.stampRest
 			light(wordFade, ow)
 		end
-		-- The parts are dealt from the badge; the weakest wobbles.
+		-- The parts are dealt from the badge; the one the advice is about wobbles.
 		for i, chip in chips do
 			local q = tt - (T.parts + (i - 1) * FEEL.cardGap)
 			if q < 0 then

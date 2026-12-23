@@ -55,6 +55,31 @@ function GradePlan.weakest(parts: { { name: string, score: number } }): number?
 	return at
 end
 
+-- The chip the advice is about (the handoff review of 23 Dec 2026: the card wobbled the lowest
+-- score, Cut 89, while its advice was about the cheese, which is Make). `kinds` are the chips'
+-- kinds in order (ServeSequence.rows), `lead` the station ResultLines.lead took the advice
+-- from. nil where the advice has no chip of its own (a held grade, no decisive mistake): then
+-- no chip wobbles.
+function GradePlan.advised(kinds: { string }, lead: string?): number?
+	if lead == nil then
+		return nil
+	end
+	for i, kind in kinds do
+		if kind == lead or (lead == "wait" and kind == "service") then
+			return i
+		end
+	end
+	return nil
+end
+
+-- Where the badge and its word stand in a room `size` px, centred on `centre`: what a guest's
+-- speech bubble should keep clear of (the badge is lifted on a short screen, so the box runs
+-- from the room's top).
+function GradePlan.badgeBox(centre: Vector2, height: number): (number, number, number, number)
+	local d = GradePlan.badgeSize(height)
+	return centre.X - d / 2, 0, centre.X + d / 2, centre.Y + d * 0.62
+end
+
 -- Seconds on the card's own clock (it starts once the guest has reacted).
 export type Timeline = { [string]: number }
 local BEATS: Timeline = {

@@ -47,6 +47,22 @@ check("the first of equals", GradePlan.weakest({ { name = "Make", score = 80 }, 
 check("none when every part is full", GradePlan.weakest({ { name = "Make", score = 100 }, { name = "Bake", score = 100 } }), nil)
 check("none without parts", GradePlan.weakest({}), nil)
 
+-- The chip that wobbles is the one the advice is about, not the lowest score (23 Dec 2026).
+do
+	local kinds = { "make", "bake", "cut", "service" }
+	check("advice about the cheese points at Make", GradePlan.advised(kinds, "make"), 1)
+	check("advice about the bake points at Bake", GradePlan.advised(kinds, "bake"), 2)
+	check("advice about the cut points at Cut", GradePlan.advised(kinds, "cut"), 3)
+	check("advice about the wait points at Service", GradePlan.advised(kinds, "wait"), 4)
+	check("a held grade has no chip", GradePlan.advised(kinds, "held"), nil)
+	check("no advice, no chip", GradePlan.advised(kinds, nil), nil)
+	check("the wait as a part of its own", GradePlan.advised({ "wait", "make", "bake", "cut" }, "wait"), 1)
+	local x0, y0, x1, y1 = GradePlan.badgeBox(Vector2.new(300, 120), 316)
+	check("the badge's box is as wide as the badge", x1 - x0, GradePlan.badgeSize(316))
+	check("it runs from the room's top", y0, 0)
+	check("and to under the word", y1 > 120 + GradePlan.badgeSize(316) / 2, true)
+end
+
 -- The beats come in order whatever the order holds, and the card stays short.
 for parts = 0, 8 do
 	for _, coins in { 0, 1, 5, 8, 11, 400 } do
