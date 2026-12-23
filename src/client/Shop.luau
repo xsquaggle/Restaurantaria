@@ -16,8 +16,13 @@
 -- prop sheets); the second oven shows ar64_repair_oven and the portion cups ar65_tool_cups
 -- (audit v49 AR-64/65, ShopLines.PICTURES), falling back to the delivered oven and tray art
 -- until those are uploaded, and to the well's cream fill when neither is. The lock is a live
--- glyph. Functional pass: a 220 ms fade in and
--- out, no other motion and no sound (the polish pass adds the wallet count and the Owned pop).
+-- glyph.
+-- The house look (Lawson, 22 Dec 2026: the level-up's look for every screen; the UI plan's
+-- "the shop's deal, the coins flying from the wallet, an OWNED! stamp"): the room behind is
+-- warmed, never darkened; the title is the house lettering; the panel pops in and the page's
+-- cards are dealt one after another; a purchase the server has accepted sends coins from the
+-- wallet to the card and stamps OWNED! across its picture in the kit's green lettering, where
+-- it stays. Every owned card carries the stamp. Reduced motion shows the states alone.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -28,6 +33,7 @@ local Assets = require(Shared.Assets)
 local Progression = require(Shared.Progression)
 local Motion = require(script.Parent.Motion)
 local ScreenArea = require(script.Parent.ScreenArea)
+local Shine = require(script.Parent.Shine)
 local ShopLines = require(script.Parent.ShopLines)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
@@ -37,6 +43,14 @@ local C = Theme.Colour
 local FADE = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 -- Owned text: the success green on cream (Theme.Colour.success).
 local OWNED = C.success
+-- How warm the room behind the shop is (a share of Theme.Light.warmRoom).
+local WARM = 0.45
+-- The cards are dealt this far apart; a purchase's coins leave the wallet this far apart and
+-- take this long to reach the card.
+local DEAL_GAP = 0.07
+local COINS = 6
+local COIN_GAP = 0.05
+local COIN_FLIGHT = 0.36
 
 local Shop = {}
 
@@ -63,9 +77,9 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	local bleed = ScreenArea.current.bleed
 	-- Takes every input meant for the summary behind it.
 	Ui.new("TextButton", { Name = "Block", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = root })
-	-- One scrim behind the panel, part visible (Reply 24: about 30 to 40 %).
-	local scrim = Ui.new("ImageLabel", { Name = "Scrim", BackgroundTransparency = 1, ImageTransparency = 0.65, ScaleType = Enum.ScaleType.Stretch, Size = UDim2.fromScale(1, 1), Parent = root })
-	Art.apply(scrim, "ui_scrim")
+	-- The room behind the panel is warmed, never darkened (the summary under it is already
+	-- blurred with its room).
+	Ui.new("Frame", { Name = "Scrim", BackgroundColor3 = Theme.Light.warmRoom, BackgroundTransparency = 1 - WARM, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Parent = root })
 
 	-- Panel: phone keeps 44 px at the sides, 12 at the top and 22 at the bottom (Reply 24);
 	-- desktop is at most 1534 x 956.
@@ -119,20 +133,22 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	local arrowGap = if compact then 4 else 10
 	local span = w - pad * 2 - backW - walletW
 	local titleW = math.min(if compact then 116 else 270, if pages > 1 then span - 2 * (headH + 2 * arrowGap) else span)
-	local title = Ui.text({
-		Name = "Title",
-		Text = "Coin shop",
-		FontFace = Theme.Font.display,
-		TextSize = if compact then 24 else 48,
-		TextScaled = true,
-		TextWrapped = false,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromOffset(midX, pad),
-		Size = UDim2.fromOffset(titleW, if pages > 1 then math.floor(headH * 0.62) else headH),
-		Parent = panel,
-	})
-	Ui.new("UITextSizeConstraint", { MinTextSize = 18, MaxTextSize = if compact then 24 else 48, Parent = title })
+	-- The title in the house lettering, as large as its room holds (never under 18 px).
+	local titleH = if pages > 1 then math.floor(headH * 0.62) else headH
+	local titleBox = Ui.new("Frame", { Name = "Title", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(midX, pad), Size = UDim2.fromOffset(titleW, titleH), Parent = panel })
+	do
+		local scratch = Widgets.scratch(panel)
+		local size = math.min(if compact then 24 else 48, math.floor(titleH / 1.4))
+		local made = Widgets.lettering(scratch, "Coin shop", size, Theme.Lettering.word, "Word")
+		if made.w > titleW and size > 18 then
+			made.root:Destroy()
+			size = math.max(18, math.floor(size * titleW / made.w))
+			made = Widgets.lettering(scratch, "Coin shop", size, Theme.Lettering.word, "Word")
+		end
+		made.root.Position = UDim2.fromScale(0.5, 0.5)
+		made.root.Parent = titleBox
+		scratch:Destroy()
+	end
 	local pageText = Ui.text({
 		Name = "Page",
 		Text = "",
@@ -196,8 +212,80 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	local footerH = if compact then 48 else 72
 	local statusH = if compact then 18 else 32
 
-	type Card = { frame: Frame, buy: Widgets.Button, price: Widgets.Button, status: TextLabel, owned: Frame, well: ImageLabel, picture: ImageLabel, pending: boolean }
+	type Card = { frame: Frame, buy: Widgets.Button, price: Widgets.Button, status: TextLabel, owned: Frame, well: ImageLabel, picture: ImageLabel, pending: boolean, stamp: Frame? }
 	local cards: { [string]: Card } = {}
+	-- What each card was the last time the shop was drawn: nil before the first drawing, so a
+	-- card owned on arrival is stamped quietly and only a purchase made here gets its moment.
+	local wasOwned: { [string]: boolean } = {}
+
+	-- OWNED! across the lower part of a card's picture, in the kit's green lettering (live text).
+	local function stamp(entry: Card): (Frame, UIScale)
+		local scratch = Widgets.scratch(panel)
+		local wellW, wellH = entry.well.Size.X.Offset, entry.well.Size.Y.Offset
+		local size = math.clamp(math.floor(math.min(wellW / 5.2, wellH / 3)), 18, 56)
+		local made = Widgets.lettering(scratch, "OWNED!", size, Theme.Lettering.stamp, "OwnedStamp")
+		scratch:Destroy()
+		made.root.Position = UDim2.fromScale(0.5, 0.74)
+		made.root.Rotation = -7
+		made.root.ZIndex = 4
+		made.root.Parent = entry.well
+		entry.stamp = made.root
+		return made.root, Motion.scale(made.root)
+	end
+
+	-- A purchase the server has accepted: coins leave the wallet for the card, one clink each,
+	-- and the stamp comes down on the last. Reduced motion: the stamp alone, at rest.
+	local function bought(entry: Card)
+		local mark, markScale = stamp(entry)
+		if Motion.reduced() then
+			-- The stamp is simply there; the purchase still has its bell.
+			Motion.hook("cue", "bell", 1.5, 0.5)
+			return
+		end
+		markScale.Scale = 0.001
+		local unit = if panel.AbsoluteSize.X > 0 then panel.AbsoluteSize.X / w else 1
+		local function inPanel(o: GuiObject): Vector2
+			return (o.AbsolutePosition + o.AbsoluteSize / 2 - panel.AbsolutePosition) / unit
+		end
+		local from, to = inPanel(walletIcon), inPanel(entry.well)
+		local px = math.round(footerH * 0.5)
+		Motion.pop(Motion.scale(wallet), 1, 1.1, 0.24)
+		for i = 1, COINS do
+			local coin = Ui.new("ImageLabel", { Name = "FlyingCoin", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(from.X, from.Y), Size = UDim2.fromOffset(px, px), Visible = false, ZIndex = 20, Parent = panel })
+			Art.apply(coin, "icon_coin")
+			local lift = 40 + 14 * (i % 3)
+			Motion.after(coin, (i - 1) * COIN_GAP, function()
+				if not coin.Parent then
+					return
+				end
+				coin.Visible = true
+				Motion.run(coin, COIN_FLIGHT, function(p: number)
+					local e = p * p * (3 - 2 * p)
+					local at = from:Lerp(to, e)
+					coin.Position = UDim2.fromOffset(at.X, at.Y - lift * math.sin(math.pi * p))
+				end, function()
+					coin:Destroy()
+					Motion.hook("clink", i, COINS)
+					if i == COINS and mark.Parent then
+						Motion.hook("cue", "thump", 1, 0.55)
+						Motion.hook("cue", "bell", 1.5, 0.5)
+						Motion.pop(markScale, 1.9, 0.92, 0.28)
+						Motion.pop(Motion.scale(entry.frame), 1, 1.03, 0.26)
+						Shine.burst(nil, entry.well, {
+							at = UDim2.fromScale(0.5, 0.74),
+							count = 10,
+							from = px * 0.6,
+							to = px * 2.4,
+							size = px * 0.5,
+							colours = { Shine.GOLD, Shine.WARM },
+							z = 5,
+							seed = 11,
+						})
+					end
+				end)
+			end)
+		end
+	end
 
 	-- Coin and price inside a button's body, beside an optional word ("Buy").
 	local function priceContent(button: Widgets.Button, word: string?, ink: Color3, price: string)
@@ -224,7 +312,9 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 			Name = upgrade.id,
 			BackgroundColor3 = C.paper,
 			BorderSizePixel = 0,
-			Position = UDim2.fromOffset(pad + (ShopLines.place(i) - 1) * (cardW + gap), rowTop),
+			-- Held by its middle, so it is dealt and pops about its own centre.
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(pad + (ShopLines.place(i) - 1) * (cardW + gap) + cardW / 2, rowTop + rowH / 2),
 			Visible = i <= ShopLines.PER_PAGE,
 			Size = UDim2.fromOffset(cardW, rowH),
 			Parent = panel,
@@ -305,10 +395,37 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		cards[upgrade.id] = entry
 	end
 
+	-- The page's cards are dealt left to right, a note apart (not with reduced motion).
+	local function deal(lead: number)
+		if Motion.reduced() then
+			return
+		end
+		local n = 0
+		for i, upgrade in Progression.Upgrades do
+			local entry = cards[upgrade.id]
+			if math.ceil(i / ShopLines.PER_PAGE) == page then
+				n += 1
+				local order = n
+				local scale = Motion.scale(entry.frame)
+				scale.Scale = 0.001
+				Motion.after(entry.frame, lead + (order - 1) * DEAL_GAP, function()
+					if entry.frame.Parent then
+						Motion.hook("cue", "note", 1 + 0.12 * order, 0.35)
+						Motion.pop(scale, 0.8, 1.05, 0.24)
+					end
+				end)
+			end
+		end
+	end
+	local dealt = false
 	function showPage(n: number)
+		local turned = dealt and math.clamp(n, 1, pages) ~= page
 		page = math.clamp(n, 1, pages)
 		for i, upgrade in Progression.Upgrades do
 			cards[upgrade.id].frame.Visible = math.ceil(i / ShopLines.PER_PAGE) == page
+		end
+		if turned then
+			deal(0)
 		end
 		pageText.Text = string.format("%d of %d", page, pages)
 		arrows[-1]:setEnabled(page > 1)
@@ -331,6 +448,16 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 				end
 				entry.price.frame.Visible = cv.state == "short" or cv.state == "locked" or cv.state == "level"
 				entry.owned.Visible = cv.state == "owned"
+				-- The stamp: quietly on a card owned on arrival, with its moment on one bought here.
+				local isOwned = cv.state == "owned"
+				if isOwned and not entry.stamp then
+					if wasOwned[upgrade.id] == false then
+						bought(entry)
+					else
+						stamp(entry)
+					end
+				end
+				wasOwned[upgrade.id] = isOwned
 				entry.status.Text = if cv.state == "locked" then "Locked: " .. (cv.status or "") else (cv.status or "")
 				-- Locked items are modestly subdued; everything else stays full colour.
 				entry.picture.ImageTransparency = if cv.state == "locked" or cv.state == "level" then 0.45 else 0
@@ -346,9 +473,15 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	view:refresh(snap)
 	if Motion.reduced() then
 		root.GroupTransparency = 0
+		Motion.hook("cue", "whoosh", 1, 0.35)
 	else
 		TweenService:Create(root, FADE, { GroupTransparency = 0 }):Play()
+		-- The panel lands and its cards are dealt onto it.
+		Motion.hook("cue", "whoosh", 1, 0.35)
+		Motion.pop(Motion.scale(panel), 0.94, 1.02, 0.26)
+		deal(0.12)
 	end
+	dealt = true
 	return view
 end
 

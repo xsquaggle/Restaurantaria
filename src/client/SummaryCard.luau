@@ -8,7 +8,9 @@
 --
 -- Supplied art: ui_panel_summary, icon_shift_complete, icon_coin, icon_xp_star, ui_xp_track,
 -- ui_xp_fill and the primary button family (astra-response-7); fx_oven_glow lights the coin
--- and the emblem. The rest of the reward light (Shine: sparkles, rays, the card's edge glow,
+-- and the emblem; ui_grade_badge holds each guest's grade, and a guest's face is their own
+-- avatar (AvatarFace, filled in by the caller). A thin tan rim round each face and the
+-- "+3" disc for guests the row has no room for are code-drawn marks. The rest of the reward light (Shine: sparkles, rays, the card's edge glow,
 -- the star's glow, sweeps, confetti) and the save line's spinner and check (SaveLine) are
 -- declared stand-ins: no sparkle, ray, cool glow, confetti, spinner or check art has been
 -- supplied.
@@ -45,6 +47,8 @@ local SummaryCard = {}
 -- the save line and the action stay fixed below it.
 SummaryCard.TIGHT_HEIGHT = 292
 
+export type GuestSlot = { root: Frame, face: Frame, badge: ImageLabel?, coins: number }
+
 export type View = {
 	tight: boolean, -- built in the small-height fallback (root under TIGHT_HEIGHT)
 	compact: boolean,
@@ -62,7 +66,12 @@ export type View = {
 	coin: ImageLabel,
 	starHolder: Frame,
 	star: ImageLabel,
-	title: TextLabel,
+	-- The title, one piece of house lettering per letter (they land one after another).
+	letters: { Frame },
+	-- The day's guests (none on the tight card): each pops in with its grade, then throws its
+	-- coins at the total. `unit`: screen pixels per card pixel (the scales above the card).
+	guests: { GuestSlot },
+	unit: number,
 	left: Frame,
 	xpRow: Frame,
 	coins: TextLabel,
@@ -111,7 +120,6 @@ local SIZE = {
 local TONE = { saved = C.basil, pending = C.mutedInk, warn = C.tomato }
 
 -- Highlight colours the light sweeps carry through text.
-local TITLE_GLINT = Color3.fromRGB(240, 164, 72)
 local COIN_GLINT = Color3.fromRGB(255, 205, 96)
 local XP_GLINT = Color3.fromRGB(38, 196, 168)
 -- The coin's colour edge-on while it spins.
@@ -224,8 +232,15 @@ local TAP_TIME = 0.5
 -- as tall as its content, up to the screen. onAction runs for the action button; onTap for a
 -- tap (not a scroll) on the reward rows while they scroll, which the full-screen layer behind
 -- may not receive; onShop, when the game has a shop, for Shop (no Shop button without it, so
--- nothing on the card leads nowhere).
-function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, model: any, onAction: () -> (), onTap: (() -> ())?, onShop: (() -> ())?): View
+-- nothing on the card leads nowhere); faces fills a round slot with a guest's own face (their
+-- avatar), false when it has none.
+local function coinText(n: number): string
+	return string.format("%d coin%s", n, if n == 1 then "" else "s")
+end
+
+local TITLE = "SHIFT COMPLETE!"
+
+function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, model: any, onAction: () -> (), onTap: (() -> ())?, onShop: (() -> ())?, faces: ((slot: GuiObject, size: number, guest: any) -> boolean)?): View
 	local tight = area.Y < SummaryCard.TIGHT_HEIGHT
 	local cardW = math.min(if compact then 420 else 560, area.X - 24)
 	local padX = if compact then 22 else 36
@@ -289,18 +304,50 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 		}),
 	})
 
-	-- 1. Emblem, title and the completed day.
-	local headH = if tight then 40 elseif compact then 44 else 72
-	local head = row(content, "Header", headH, 1)
-	head.ZIndex = 2
+	-- 1. The chef's hat on the panel's top edge, the title in the house lettering and the
+	-- completed day (Lawson, 22 Dec 2026: the level-up's look for this screen).
+	local scratch = Widgets.scratch(card)
+	-- A phone held sideways has no room over the panel: the hat sits beside the title there.
+	local short = area.Y < 430
+	local titlePx = if tight then 22 elseif short then 24 elseif compact then 30 else 46
+	local hatPx = if tight or short or not Art.has("lvl_hat") then 0 elseif compact then 76 else 124
 	local emblem: ImageLabel? = nil
-	if not tight then
-		local _, image = badge(head, "icon_shift_complete", headH, 1)
+	if hatPx > 0 then
+		-- Room for the part of the hat that hangs inside the panel.
+		Ui.new("Frame", { Name = "HatRoom", BackgroundTransparency = 1, Size = UDim2.fromOffset(1, math.round(hatPx * 0.36)), LayoutOrder = 0, Parent = content })
+		local hatHolder, image = badge(card, "lvl_hat", hatPx, 0)
+		hatHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+		hatHolder.Position = UDim2.new(0.5, 0, 0, math.round(hatPx * 0.08))
+		hatHolder.ZIndex = 26
+		image.ZIndex = 26
 		emblem = image
 	end
-	local headText = column(head, 2)
-	local title = line(headText, "Title", Theme.Font.display, size("title", compact), C.ink, 1)
-	title.Text = "Shift complete!"
+	local subPx = size("subtitle", compact)
+	local letterH = math.ceil(titlePx * 1.3) + math.max(1, math.round(titlePx * Theme.Lettering.word.depth))
+	local headH = letterH + subPx + (if tight or short then 2 else 8)
+	local head = row(content, "Header", headH, 1)
+	head.ZIndex = 2
+	if short and not tight and Art.has("lvl_hat") then
+		local _, image = badge(head, "lvl_hat", headH - 6, 1)
+		emblem = image
+	end
+	local headText = column(head, 2);
+	(headText:FindFirstChildOfClass("UIListLayout") :: UIListLayout).HorizontalAlignment = Enum.HorizontalAlignment.Center
+	-- One piece of lettering per letter, each placed by where the word up to it ends.
+	local letters: { Frame } = {}
+	local titleW = Widgets.textWidth(scratch, TITLE, Theme.Font.display, titlePx)
+	local titleRow = Ui.new("Frame", { Name = "Title", BackgroundTransparency = 1, Size = UDim2.fromOffset(titleW + math.round(titlePx * 0.3), letterH), LayoutOrder = 1, Parent = headText })
+	for i = 1, #TITLE do
+		local ch = string.sub(TITLE, i, i)
+		if ch ~= " " then
+			local ends = Widgets.textWidth(scratch, string.sub(TITLE, 1, i), Theme.Font.display, titlePx)
+			local wide = Widgets.textWidth(scratch, ch, Theme.Font.display, titlePx)
+			local letter = Widgets.lettering(scratch, ch, titlePx, Theme.Lettering.word, "Letter" .. i)
+			letter.root.Position = UDim2.fromOffset(titlePx * 0.15 + ends - wide / 2, letterH / 2)
+			letter.root.Parent = titleRow
+			table.insert(letters, letter.root)
+		end
+	end
 	local served = string.format("%d customer%s served", model.served, if model.served == 1 then "" else "s")
 	line(headText, "Day", Theme.Font.bodyBold, size("subtitle", compact), C.mutedInk, 2).Text = if model.day and model.cardName
 		then string.format("Day %d · %s · %d served", model.day, model.cardName, model.served)
@@ -310,21 +357,156 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 
 	-- 2. Earned coins: the shift's whole reward (snap.tips), in the HUD's currency. Above the
 	-- other rows (z 3), so the coin's light passes over them.
-	local earnH = if compact then 44 else 64
-	local earned = row(content, "Earned", earnH, 2)
+	local earnH = if tight then 52 elseif area.Y < 430 then 54 elseif compact then 58 else 86
+	local earned = row(content, "Earned", earnH, 3)
 	earned.ZIndex = 3
 	local coinHolder, coin = badge(earned, "icon_coin", earnH, 1)
 	-- The coin's warm glow, under the coin (dark until the reward lights it).
 	local coinGlow = Shine.glowShape(coinHolder, math.round(earnH * 2.1), WHITE, coin.ZIndex - 1, "fx_oven_glow")
 	local earnText = column(earned, 2)
 	line(earnText, "Label", Theme.Font.bodyBold, size("earnedLabel", compact), C.mutedInk, 1).Text = "Earned this shift"
-	local coins = line(earnText, "Coins", Theme.Font.display, size("coins", compact), C.tomato, 2)
+	-- The total in gold: the one thing here that was won. Its face is the label the count
+	-- writes to; the layers under it follow, and all three start at the left so the icon does
+	-- not slide as digits are added.
+	local coinsPx = if tight then 26 elseif area.Y < 430 then 28 else size("coins", compact)
+	local total = Widgets.lettering(scratch, coinText(math.max(model.coins, 0)), coinsPx, Theme.Lettering.number, "Coins")
+	total.root.LayoutOrder = 2
+	total.root.Parent = earnText
+	local coins = total.root:FindFirstChild("Face") :: TextLabel
+	for _, layer in total.root:GetChildren() do
+		if layer:IsA("TextLabel") then
+			layer.TextXAlignment = Enum.TextXAlignment.Left
+			layer.Position = UDim2.fromOffset((total.w - total.glyph) / 2, layer.Position.Y.Offset)
+		end
+	end
+	coins:GetPropertyChangedSignal("Text"):Connect(function()
+		for _, layer in total.root:GetChildren() do
+			if layer:IsA("TextLabel") and layer ~= coins then
+				layer.Text = coins.Text
+			end
+		end
+	end)
 	local earnGroup = lift(earned)
+
+	-- The day's guests, each with the grade they gave (Lawson, 22 Dec 2026: the level-up's life
+	-- for this screen): a row of their own over the coins, or, on a phone held sideways, which
+	-- has no height for one, at the left of the coins. Their coins fly from here into the total.
+	local guests: { GuestSlot } = {}
+	local list: { any } = model.guests or {}
+	if #list > 0 and not tight then
+		local facePx = if short then 38 elseif compact then 44 else 64
+		local badgePx = math.round(facePx * 0.72)
+		local gradePx = if compact then Theme.Type.secondary else 18
+		-- The badge sits on the face's lower right corner and hangs a little past it.
+		local corner = math.round(facePx * 0.86)
+		local slotPx = corner + math.ceil(badgePx / 2)
+		local between = if compact then 8 else 14
+		-- Beside the coins the guests get what the coin and its words leave.
+		local earnW = earnH + 10 + math.max(total.w, Widgets.textWidth(scratch, "Earned this shift", Theme.Font.bodyBold, size("earnedLabel", compact)))
+		local room = if short then innerW - earnW - 12 else innerW
+		-- Faces may overlap a little before the row gives up showing everyone.
+		local closest = math.round(facePx * 0.72)
+		local fits = math.max(1, math.floor((room - slotPx) / closest) + 1)
+		local shown = math.min(#list, MotionPlan.T.guestsShown, fits)
+		local step = if shown > 1 then math.min(slotPx + between, math.floor((room - slotPx) / (shown - 1))) else 0
+		local rowW = slotPx + (shown - 1) * step
+		local holder = Ui.new("Frame", {
+			Name = "Guests",
+			BackgroundTransparency = 1,
+			Size = UDim2.fromOffset(rowW, slotPx),
+			LayoutOrder = 2,
+			ZIndex = 3,
+		})
+		if short then
+			-- The guests and the coins share the row, centred together.
+			local margin = math.max(innerW - rowW - 12 - earnW, 0) / 2
+			holder.AnchorPoint = Vector2.new(0, 0.5)
+			holder.Position = UDim2.new(0, math.floor(margin), 0.5, 0)
+			earnGroup.Size = UDim2.new(0, earnW, 1, 0)
+			earnGroup.Position = UDim2.new(0, math.floor(margin) + rowW + 12 + earnW / 2, 0.5, 0)
+			holder.Parent = earned
+		else
+			holder.Parent = content
+		end
+		for i = 1, shown do
+			-- The last place stands for everyone the row has no room for.
+			local more = if i == shown and #list > shown then #list - shown + 1 else 0
+			local guest = list[i]
+			local paid = 0
+			for j = i, if more > 0 then #list else i do
+				paid += list[j].coins or 0
+			end
+			local slot = Ui.new("Frame", {
+				Name = "Guest" .. i,
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromOffset((i - 1) * step + slotPx / 2, slotPx / 2),
+				Size = UDim2.fromOffset(slotPx, slotPx),
+				-- Earlier guests lie over later ones, so a crowded row never hides a grade.
+				ZIndex = 3 + shown - i,
+				Parent = holder,
+			})
+			local face = Ui.new("Frame", {
+				Name = "Face",
+				BackgroundTransparency = 1,
+				Size = UDim2.fromOffset(facePx, facePx),
+				ZIndex = 3,
+				Parent = slot,
+			})
+			-- The rim lies over the face.
+			Ui.new("Frame", { Name = "Rim", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = face }, {
+				Ui.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }),
+				Ui.new("UIStroke", { Color = C.dough, Thickness = if compact then 2 else 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }),
+			})
+			local function disc(text: string, px: number)
+				Ui.new("Frame", { Name = "Disc", BackgroundColor3 = C.paper, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = face }, {
+					Ui.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }),
+				})
+				Ui.text({ Name = "Initial", Text = text, FontFace = Theme.Font.display, TextSize = px, TextColor3 = C.ink, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = face })
+			end
+			local mark: ImageLabel? = nil
+			if more > 0 then
+				disc("+" .. more, math.max(gradePx, math.round(facePx * 0.36)))
+			else
+				if not (faces and faces(face, facePx, guest)) then
+					-- No avatar at all: the name's first letter.
+					disc(string.upper(string.sub(tostring(guest.name or "?"), 1, 1)), math.round(facePx * 0.5))
+				end
+				if Art.has("ui_grade_badge") then
+					local image = Ui.new("ImageLabel", {
+						Name = "Grade",
+						BackgroundTransparency = 1,
+						ScaleType = Enum.ScaleType.Fit,
+						AnchorPoint = Vector2.new(0.5, 0.5),
+						Position = UDim2.fromOffset(corner, corner),
+						Size = UDim2.fromOffset(badgePx, badgePx),
+						ZIndex = 5,
+						Parent = slot,
+					})
+					Art.apply(image, "ui_grade_badge")
+					Ui.text({
+						Name = "Number",
+						Text = tostring(guest.grade),
+						FontFace = Theme.Font.display,
+						TextSize = gradePx,
+						TextColor3 = C.ink,
+						TextXAlignment = Enum.TextXAlignment.Center,
+						TextWrapped = false,
+						Size = UDim2.fromScale(1, 1),
+						ZIndex = 6,
+						Parent = image,
+					})
+					mark = image
+				end
+			end
+			table.insert(guests, { root = slot, face = face, badge = mark, coins = paid })
+		end
+	end
 
 	-- The one-time tutorial bonus: its own line, never added to the earned coins.
 	local bonus: TextLabel? = nil
 	if model.bonus > 0 then
-		bonus = line(content, "TutorialBonus", Theme.Font.display, size("bonus", compact), C.tomato, 3)
+		bonus = line(content, "TutorialBonus", Theme.Font.display, size("bonus", compact), C.tomato, 4)
 	end
 
 	-- 3. XP block: earned XP and rank, then the bar against the real per-rank threshold.
@@ -340,7 +522,7 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 		Name = "Xp",
 		BackgroundTransparency = 1,
 		Size = UDim2.fromOffset(xpW, xpH),
-		LayoutOrder = 4,
+		LayoutOrder = 5,
 		ZIndex = 2,
 		Parent = content,
 	})
@@ -609,7 +791,9 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 		coin = coin,
 		starHolder = starHolder,
 		star = star,
-		title = title,
+		letters = letters,
+		guests = guests,
+		unit = scratch:GetAttribute("Unit") or 1,
 		left = left,
 		xpRow = xpRow,
 		coins = coins,
@@ -643,10 +827,6 @@ end
 ------------------------------------------------------------------------------------------
 -- Values. writeValues puts the model's final values in the card; writeStatus the save line
 -- and the action, which always show the current save state at once (never after a motion).
-
-local function coinText(n: number): string
-	return string.format("%d coin%s", n, if n == 1 then "" else "s")
-end
 
 local function bonusText(n: number): string
 	return string.format("Tutorial bonus: +%d coin%s", n, if n == 1 then "" else "s")
@@ -789,6 +969,8 @@ export type Show = {
 	closed: boolean,
 	idle: { any }, -- keys of the lasting light and the resting glints
 	phases: { MotionPlan.Phase },
+	-- Called once when the card comes to rest (its sequence over, skipped or never played).
+	onRest: (() -> ())?,
 }
 
 local CENTRE = UDim2.fromScale(0.5, 0.5)
@@ -1155,6 +1337,9 @@ local function atRest(show: Show)
 		return
 	end
 	show.resting = true
+	if show.onRest then
+		show.onRest()
+	end
 	if show.lockInWaiting then
 		show.lockInWaiting = false
 		lockIn(show)
@@ -1166,6 +1351,8 @@ local function atRest(show: Show)
 	local T = Motion.T
 	every(show, 1.4, T.buttonGlint, function()
 		if ready(show) then
+			-- Next Day hops as the glint crosses it (never quite still, as below).
+			Motion.pop(show.view.button.press, 1, 1.05, 0.3)
 			buttonGlint(show)
 		end
 	end)
@@ -1174,10 +1361,97 @@ local function atRest(show: Show)
 			coinGlint(show)
 		end
 	end)
+	-- Never quite still (Lawson, 22 Dec 2026: it "just sits there"): the hat hops and a ripple
+	-- runs through the title now and then.
+	local emblem = show.view.emblem
+	if emblem then
+		every(show, 2.1, 3.6, function()
+			Motion.pop(Motion.scale(emblem), 1, 1.1, 0.34)
+		end)
+	end
+	every(show, 3.4, 5.4, function()
+		for i, letter in show.view.letters do
+			Motion.after(Motion.keyOf(letter, "ripple"), (i - 1) * 0.04, function()
+				if letter.Parent and not show.closed then
+					Motion.pop(Motion.scale(letter), 1, 1.16, 0.2)
+				end
+			end)
+		end
+	end)
 end
 
--- Light on the moving bar: a glow inside the fill's leading edge, a twinkle riding its tip
--- and motes shed behind it. Returns the per-frame update (linear progress 0..1).
+-- The notes the guests arrive on: one scale, climbing (the level-up's own, Sounds).
+local GUEST_SCALE = { 1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2 }
+
+-- Where `gui`'s middle is, in the card's own pixels.
+local function middleOf(view: View, gui: GuiObject): Vector2
+	return (gui.AbsolutePosition + gui.AbsoluteSize / 2 - view.card.AbsolutePosition) / view.unit
+end
+
+-- The guests' coins in flight (MotionPlan.coinFlights): each leaves its guest's face on an
+-- arc, flipping, and drops into the coin beside the total. The guest hops as it pays. The
+-- count itself is not here (SummaryCard.show), so a skip ends it on the full amount.
+local function coinFlights(show: Show, pr: Motion.Presentation, flights: { MotionPlan.Flight }, duration: number)
+	local view = show.view
+	local T = Motion.T
+	local px = math.max(18, math.round(view.coinHolder.Size.X.Offset * 0.42))
+	local layer = Ui.new("Frame", { Name = "Flights", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 70, Parent = view.card })
+	local coins: { ImageLabel } = {}
+	for i = 1, #flights do
+		local image = Ui.new("ImageLabel", {
+			Name = "Coin" .. i,
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Stretch,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(px, px),
+			Visible = false,
+			ZIndex = 70,
+			Parent = layer,
+		})
+		Art.apply(image, "icon_coin")
+		coins[i] = image
+	end
+	local key = Motion.keyOf(layer, "fly")
+	pr:own(key, function()
+		layer:Destroy()
+	end)
+	local left: { [number]: boolean } = {}
+	Motion.run(key, duration, function(p)
+		local t = p * duration
+		local to = middleOf(view, view.coinHolder)
+		for i, f in flights do
+			local image = coins[i]
+			local u = (t - f.leave) / T.flightTime
+			if u <= 0 or u >= 1 then
+				image.Visible = false
+			else
+				local guest = view.guests[f.guest]
+				if not left[i] then
+					left[i] = true
+					Motion.pop(Motion.scale(guest.root), 1, 1.1, 0.16)
+				end
+				local from = middleOf(view, guest.face)
+				-- A little toss up and out, then a quickening drop into the coin.
+				local e = u * u * (3 - 2 * u)
+				local q = 0.35 * u + 0.65 * e * u
+				local at = from:Lerp(to, q)
+				local lift = math.max(px * 1.1, (to - from).Magnitude * 0.22)
+				local width, shade = MotionPlan.flip(u, 1)
+				local grow = 0.7 + 0.5 * math.sin(math.pi * math.min(u * 1.25, 1))
+				image.Position = UDim2.fromOffset(at.X, at.Y - lift * math.sin(math.pi * u))
+				image.Size = UDim2.fromOffset(px * grow * width, px * grow)
+				image.ImageColor3 = WHITE:Lerp(COIN_EDGE, shade)
+				image.Visible = true
+			end
+		end
+	end, function()
+		layer:Destroy()
+	end)
+end
+
+-- Light on the moving bar: a glow inside the fill's leading edge, a little star thrown from
+-- the award's star that rolls along the tip, and motes shed behind it. Without the star's
+-- art a twinkle rides the tip instead. Returns the per-frame update (linear progress 0..1).
 local function fillLight(show: Show, pr: Motion.Presentation, duration: number): ((number) -> (), () -> ())
 	local view = show.view
 	local track = view.track :: ImageLabel
@@ -1200,21 +1474,62 @@ local function fillLight(show: Show, pr: Motion.Presentation, duration: number):
 		Ui.new("UIGradient", { Transparency = NumberSequence.new(1, 0.1) }),
 	})
 	local comet = Shine.twinkleShape(track, math.round(h * 2.3), Shine.WARM, z, Shine.MINT)
+	-- The runner: the award's own star art, a little larger than the bar is tall.
+	local runPx = math.round(h * 1.9)
+	local runner: ImageLabel? = nil
+	if Art.has("icon_xp_star") then
+		local image = Ui.new("ImageLabel", {
+			Name = "Runner",
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(runPx, runPx),
+			Visible = false,
+			ZIndex = z + 1,
+			Parent = track,
+		})
+		Art.apply(image, "icon_xp_star")
+		runner = image
+	end
 	local key = {}
 	local function remove()
 		glow:Destroy()
 		comet.root:Destroy()
+		if runner then
+			runner:Destroy()
+		end
 	end
 	pr:own(key, remove)
 	local rng = Random.new(23)
 	local emitted = 0
+	local out = Motion.T.starOut
 	return function(p: number)
 		-- In over the first 8 %, out over the last 20 %.
 		local alpha = math.min(p / 0.08, 1) * (1 - math.clamp((p - 0.8) / 0.2, 0, 1))
 		glow.BackgroundTransparency = 1 - 0.85 * alpha
 		local x = view.insetX + lead.Size.X.Offset
 		comet.root.Position = UDim2.new(0, x, 0.5, 0)
-		comet.set(alpha, 1 - alpha, p * 200)
+		comet.set(if runner then 0 else alpha, if runner then 1 else 1 - alpha, p * 200)
+		if runner and runner.Parent then
+			-- Thrown from the award's star onto the tip, then rolling with it (a full turn for
+			-- every length of its own rim), with a small bounce that dies away.
+			local tip = Vector2.new(x, track.Size.Y.Offset / 2)
+			local at = tip
+			local sizeK = 1
+			if p < out then
+				local u = p / out
+				local home = (view.star.AbsolutePosition + view.star.AbsoluteSize / 2 - track.AbsolutePosition) / view.unit
+				at = home:Lerp(tip, u * u * (3 - 2 * u)) - Vector2.new(0, h * 0.9 * math.sin(math.pi * u))
+				sizeK = 0.55 + 0.45 * u
+			else
+				local u = (p - out) / (1 - out)
+				at -= Vector2.new(0, h * 0.35 * math.abs(math.sin(u * math.pi * 3)) * (1 - u))
+			end
+			runner.Position = UDim2.fromOffset(at.X, at.Y)
+			runner.Size = UDim2.fromOffset(runPx * sizeK, runPx * sizeK)
+			runner.Rotation = x / (math.pi * runPx) * 360
+			runner.Visible = true
+		end
 		local due = math.floor(p * duration / Motion.T.moteEvery)
 		while emitted < due and alpha > 0.05 do
 			emitted += 1
@@ -1230,6 +1545,21 @@ local function fillLight(show: Show, pr: Motion.Presentation, duration: number):
 		end
 		emitted = math.max(emitted, due)
 		if p >= 1 then
+			if runner and runner.Parent then
+				Shine.burst(pr, track, {
+					at = UDim2.new(0, x, 0.5, 0),
+					count = 6,
+					from = runPx * 0.3,
+					to = runPx * 1.3,
+					size = runPx * 0.6,
+					colours = { Shine.MINT, WHITE, Shine.TEAL },
+					halo = Shine.MINT,
+					z = z + 1,
+					seed = 31,
+					life = 0.42,
+					stagger = 0.03,
+				})
+			end
 			remove()
 		end
 	end, remove
@@ -1332,7 +1662,9 @@ local function finale(show: Show, pr: Motion.Presentation)
 	end
 end
 
-function SummaryCard.show(view: View, model: any, cue: any?): Show
+-- onRest: called once when the card has shown its rewards (the sequence over, skipped, or not
+-- played on a later showing), so what lives outside the card can follow it.
+function SummaryCard.show(view: View, model: any, cue: any?, onRest: (() -> ())?): Show
 	local show: Show = {
 		view = view,
 		model = model,
@@ -1357,6 +1689,7 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 		closed = false,
 		idle = {},
 		phases = {},
+		onRest = onRest,
 	}
 	local reveal = cue ~= nil and cue.revealEarnings == true
 	local fillBar = reveal and cue ~= nil and cue.advanceXp == true and model.bar ~= nil and view.track ~= nil
@@ -1368,7 +1701,7 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 	if view.shop then
 		view.shop:rest()
 	end
-	local phases = MotionPlan.rewardTimeline(model.coins, model.bonus, model.xpEarned, reveal, fillBar, reduced)
+	local phases = MotionPlan.rewardTimeline(model.coins, model.bonus, model.xpEarned, reveal, fillBar, reduced, #view.guests)
 	show.phases = phases
 	local T = Motion.T
 	local lit = show.light and show.festive
@@ -1467,7 +1800,7 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 	end)
 	-- The coin row is centred, so the counting label keeps its final width (the final
 	-- text is in it now) and the icon does not slide sideways as digits are added.
-	local finalW = math.ceil(view.coins.TextBounds.X)
+	local finalW = if view.coins.Name == "Face" then 0 else math.ceil(view.coins.TextBounds.X)
 	if finalW > 0 then
 		view.coins.AutomaticSize = Enum.AutomaticSize.Y
 		view.coins.Size = UDim2.fromOffset(finalW, 0)
@@ -1593,8 +1926,66 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 				end
 			end
 		end
-		Shine.text(pr, view.title, { colour = TITLE_GLINT, life = 0.75, delay = 0.22 })
 	end)
+	-- The title's letters land one after another (45 ms apart) as the heading arrives.
+	for i, letter in view.letters do
+		local scale = Motion.scale(letter)
+		pr:own(scale, function()
+			scale.Scale = 1
+		end)
+		scale.Scale = 0.01
+		pr:at(heading.start + 0.05 + (i - 1) * 0.045, function()
+			Motion.pop(scale, 0.4, 1.3, 0.24)
+		end)
+	end
+
+	-- The day's guests pop in one after another, each with a note a step up the scale; the
+	-- grade each one gave is stamped on a moment later.
+	local arriving = phase("guests")
+	for i, guest in view.guests do
+		local scale = Motion.scale(guest.root)
+		pr:own(scale, function()
+			scale.Scale = 1
+		end)
+		local mark = guest.badge
+		local markScale = if mark then Motion.scale(mark) else nil
+		if markScale then
+			pr:own(markScale, function()
+				markScale.Scale = 1
+			end)
+		end
+		if arriving then
+			scale.Scale = 0.01
+			if markScale then
+				markScale.Scale = 0.01
+			end
+			local at = arriving.start + T.guestLead + (i - 1) * T.guestGap
+			pr:at(at, function()
+				if i == 1 then
+					Motion.trace("phase", "guests")
+				end
+				Motion.pop(scale, 0.3, 1.16, T.guestPop)
+				Motion.hook("cue", "note", GUEST_SCALE[(i - 1) % #GUEST_SCALE + 1], 0.5)
+			end)
+			if mark and markScale then
+				pr:at(at + T.guestBadge, function()
+					Motion.pop(markScale, 1.9, 0.9, T.guestStamp)
+					if lit then
+						Shine.twinkle(pr, guest.root, {
+							at = mark.Position,
+							size = mark.Size.X.Offset * 1.5,
+							colour = Shine.WARM,
+							halo = Shine.GOLD,
+							z = zAbove(mark),
+							delay = T.guestStamp * 0.4,
+							life = 0.4,
+							spin = 50,
+						})
+					end
+				end)
+			end
+		end
+	end
 
 	-- Coin impact: the row drops in with one overshoot while the coin spins down to face-on
 	-- and its glow comes up behind it.
@@ -1622,12 +2013,40 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 		pr:at(coins.start, function()
 			Motion.trace("phase", "coins")
 			show.coinState = "counting"
-			Motion.count(coinKey, show.model.coins, coins.duration, function(n)
-				view.coins.Text = coinText(n)
-			end, "coinTick", function()
-				show.coinState = "done"
-				Motion.hook("complete", "coins")
-			end)
+			local paid: { number } = {}
+			for i, guest in view.guests do
+				paid[i] = guest.coins
+			end
+			local flights = MotionPlan.coinFlights(paid, show.model.coins, coins.duration)
+			if #flights > 0 then
+				-- The guests throw their coins at the total, which counts each one as it lands.
+				local holderScale = Motion.scale(view.coinHolder)
+				pr:own(holderScale, function()
+					holderScale.Scale = 1
+				end)
+				local landed = 0
+				Motion.run(coinKey, coins.duration, function(p)
+					local n = if p >= 1 then #flights else MotionPlan.landed(flights, p * coins.duration)
+					if n ~= landed then
+						landed = n
+						view.coins.Text = coinText(MotionPlan.landedTotal(show.model.coins, n, #flights))
+						Motion.hook("clink", n, #flights)
+						Motion.pop(holderScale, 1, 1.12, 0.14)
+					end
+				end, function()
+					show.coinState = "done"
+					view.coins.Text = coinText(show.model.coins)
+					Motion.hook("complete", "coins")
+				end)
+				coinFlights(show, pr, flights, coins.duration)
+			else
+				Motion.count(coinKey, show.model.coins, coins.duration, function(n)
+					view.coins.Text = coinText(n)
+				end, "coinTick", function()
+					show.coinState = "done"
+					Motion.hook("complete", "coins")
+				end)
+			end
 			Motion.run(earnScale, coins.duration, function(p)
 				earnScale.Scale = 1 + (T.countSwell - 1) * MotionPlan.easeInOut(p)
 			end)
@@ -1709,7 +2128,9 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 				z = zAbove(view.coin),
 				angle = 30,
 			})
-			Shine.text(pr, view.coins, { colour = COIN_GLINT, life = 0.55 })
+			if view.coins.Name ~= "Face" then
+				Shine.text(pr, view.coins, { colour = COIN_GLINT, life = 0.55 })
+			end
 			surgeGlory(show, 1)
 		end)
 	end

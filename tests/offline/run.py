@@ -52,6 +52,7 @@ DEFAULT_CHECKS = [
     "tests/sauce_saved_check.luau",
     "tests/cheese_pour_check.luau",
     "tests/cheese_coach_check.luau",
+    "tests/grade_plan_check.luau",
     "tests/cheese_map_check.luau",
     "tests/cheese_advice_check.luau",
     "tests/grade_check.luau",

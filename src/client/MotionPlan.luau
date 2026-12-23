@@ -105,6 +105,23 @@ MotionPlan.T = {
 	toss = 0.9,
 	tossMin = 5,
 	tossMax = 12,
+	-- The day's guests on the shift summary (Lawson, 22 Dec 2026): they pop in one after
+	-- another, each one's grade stamped on a moment later. Then their coins fly into the total,
+	-- which counts one landing at a time (at most flightMax coins, however large the award).
+	guestLead = 0.06,
+	guestGap = 0.09,
+	guestPop = 0.28,
+	guestBadge = 0.13, -- the grade lands this long after its guest
+	guestStamp = 0.2,
+	guestSettle = 0.2,
+	guestsShown = 8,
+	flightTime = 0.4,
+	flightGap = 0.2, -- at most, between two coins leaving
+	flightTail = 0.08, -- the last coin lands this long before the count ends
+	flightMax = 12,
+	-- The XP star: a little star thrown from the award's star onto the bar, where it rolls
+	-- along the fill's leading edge. starOut is the share of the fill it spends getting there.
+	starOut = 0.14,
 	-- Resting state: the continuation button's call to action once it can be pressed, then a
 	-- glint on the button and the coin now and then while the card stays up.
 	buttonPeak = 1.06,
@@ -389,7 +406,85 @@ end
 -- R17-06). `reduced`: reduced motion (a short fade, final values).
 export type Phase = { name: string, start: number, duration: number }
 
-function MotionPlan.rewardTimeline(coins: number, bonus: number, xp: number, reveal: boolean, fill: boolean, reduced: boolean): { Phase }
+-- How long the day's guests take to arrive: `n` of them, one after another, and the last
+-- one's grade.
+function MotionPlan.guestsDuration(n: number): number
+	local T = MotionPlan.T
+	if n <= 0 then
+		return 0
+	end
+	n = math.min(n, T.guestsShown)
+	return T.guestLead + (n - 1) * T.guestGap + T.guestBadge + T.guestSettle
+end
+
+-- The coins that fly from the guests into the total while it counts: who throws each one and
+-- when it leaves and lands, in seconds from the start of a count `duration` long. Each guest
+-- throws a share of the flying coins by what they paid (`amounts`), one guest after another;
+-- the last coin lands just before the count ends. Empty when nothing was paid.
+export type Flight = { guest: number, leave: number, land: number }
+
+function MotionPlan.coinFlights(amounts: { number }, total: number, duration: number): { Flight }
+	local T = MotionPlan.T
+	local sum = 0
+	for _, a in amounts do
+		sum += math.max(a, 0)
+	end
+	local flying = math.min(T.flightMax, math.floor(total))
+	if sum <= 0 or flying <= 0 or duration <= T.flightTime + T.flightTail then
+		return {}
+	end
+	local counts: { number } = {}
+	local parts: { { i: number, frac: number } } = {}
+	local given = 0
+	for i, a in amounts do
+		local q = math.max(a, 0) * flying / sum
+		counts[i] = math.floor(q)
+		given += counts[i]
+		table.insert(parts, { i = i, frac = q - math.floor(q) })
+	end
+	table.sort(parts, function(x, y)
+		if x.frac ~= y.frac then
+			return x.frac > y.frac
+		end
+		return x.i < y.i
+	end)
+	for k = 1, math.min(flying - given, #parts) do
+		counts[parts[k].i] += 1
+	end
+	local room = duration - T.flightTime - T.flightTail
+	local gap = if flying > 1 then math.min(T.flightGap, room / (flying - 1)) else 0
+	local first = math.max(room - gap * (flying - 1), 0)
+	local flights: { Flight } = {}
+	for i, c in counts do
+		for _ = 1, c do
+			local leave = first + #flights * gap
+			table.insert(flights, { guest = i, leave = leave, land = leave + T.flightTime })
+		end
+	end
+	return flights
+end
+
+-- How many of `flights` have landed `t` seconds into the count.
+function MotionPlan.landed(flights: { Flight }, t: number): number
+	local n = 0
+	for _, f in flights do
+		if f.land <= t + 1e-6 then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- The total shown once `landed` of `flying` coins are in: the whole award with the last one.
+function MotionPlan.landedTotal(total: number, landed: number, flying: number): number
+	if flying <= 0 or landed >= flying then
+		return total
+	end
+	return math.floor(total * landed / flying)
+end
+
+-- `guests`: how many of the day's guests the card shows (they arrive before the coins).
+function MotionPlan.rewardTimeline(coins: number, bonus: number, xp: number, reveal: boolean, fill: boolean, reduced: boolean, guests: number?): { Phase }
 	local T = MotionPlan.T
 	local phases: { Phase } = {}
 	if not reveal then
@@ -402,6 +497,11 @@ function MotionPlan.rewardTimeline(coins: number, bonus: number, xp: number, rev
 	table.insert(phases, { name = "panel", start = 0, duration = T.panelEnter })
 	table.insert(phases, { name = "heading", start = T.headingDelay, duration = T.headingIn })
 	local t = T.headingDelay + T.headingIn
+	local arriving = MotionPlan.guestsDuration(guests or 0)
+	if arriving > 0 then
+		table.insert(phases, { name = "guests", start = t, duration = arriving })
+		t += arriving
+	end
 	table.insert(phases, { name = "impact", start = t, duration = T.impact })
 	t += T.impact
 	local count = MotionPlan.countDuration(coins, T.coinCount, T.coinCountMin, T.coinCountMax)

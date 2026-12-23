@@ -416,7 +416,7 @@ function Widgets.ovenStatus(width: number, height: number, compact: boolean): Ov
 	})
 	local status = Ui.text({
 		FontFace = Theme.Font.display,
-		TextSize = if compact then 16 else math.clamp(math.floor(height * 0.4), 16, 22),
+		TextSize = HudPlan.ovenTextSize(height, compact),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextWrapped = false,
 		Position = UDim2.fromOffset(height + 2, 0),
@@ -686,7 +686,11 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 	local padTop = if short then 10 elseif compact then 14 else math.round(size.X * 32 / 420)
 	local padBottom = if short then 8 else padTop
 	local inner = Vector2.new(size.X - padX * 2, size.Y - padTop - padBottom)
-	local headerH = if short then 20 else math.clamp(math.round(inner.Y * 0.2), 28, 70)
+	-- On a large screen the ticket is read at the level-up's sizes (Lawson, 22 Dec 2026: the
+	-- order ticket "feels small"): the header may reach 84 px (a 60 px number), a row 96 px
+	-- (36 px lines, 28 px second lines, 75 px pictures). A shorter rail keeps what its height
+	-- gives, as before; a phone's sizes do not change.
+	local headerH = if short then 20 else math.clamp(math.round(inner.Y * 0.2), 28, 84)
 	local numberSize = if short then 18 else math.floor(headerH * 0.72)
 	local meterW = inner.X * (if short then 0.4 else 0.5)
 	local number = Ui.text({
@@ -712,6 +716,9 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 	meter.frame.AnchorPoint = Vector2.new(1, 0)
 	meter.frame.Position = UDim2.fromOffset(padX + inner.X, padTop + headerH * 0.1)
 	meter.frame.Size = UDim2.fromOffset(meterW, headerH * 0.8)
+	-- A chunkier bar than the meter's own (Lawson, 3 Dec 2026: the ticket's happiness bar is
+	-- thin): 0.62 of the meter's height instead of 0.42, the name tag's weight.
+	meter.track.Size = UDim2.new(0.75, -2, 0.62, 0)
 	meter.frame.Parent = frame
 	local body = Ui.new("Frame", {
 		BackgroundTransparency = 1,
@@ -745,7 +752,7 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 				weights[i] = if compact and line.sub then 1.3 else 1
 				total += weights[i]
 			end
-			local unit = math.min(body.Size.Y.Offset / math.max(total, 3), if compact then 40 else 76)
+			local unit = math.min(body.Size.Y.Offset / math.max(total, 3), if compact then 40 else 96)
 			local icon = if short then math.clamp(math.floor(unit * 0.95), 20, 30) elseif compact then math.clamp(math.floor(unit * 0.8), 24, 30) else math.floor(unit * 0.78)
 			local y = 0
 			for i, line in lines do
@@ -769,7 +776,7 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 				end
 				local textX = icon + math.floor(rowH * 0.2)
 				-- Style guide floor: 16 px for ordinary text, 14 for secondary.
-				local titleSize = math.clamp(math.floor(rowH * (if line.sub then 0.4 elseif compact then 0.56 else 0.44)), 16, 28)
+				local titleSize = math.clamp(math.floor(rowH * (if line.sub then 0.4 elseif compact then 0.56 else 0.44)), 16, if compact then 28 else 36)
 				local title = Ui.text({
 					Text = line.title,
 					FontFace = Theme.Font.display,
@@ -783,7 +790,7 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 				-- Long titles shrink to fit, but never under the 16 px floor.
 				Ui.new("UITextSizeConstraint", { MaxTextSize = titleSize, MinTextSize = 16, Parent = title })
 				if line.sub then
-					local subSize = math.clamp(math.floor(rowH * 0.32), 14, 24)
+					local subSize = math.clamp(math.floor(rowH * 0.32), 14, if compact then 24 else 28)
 					Ui.text({
 						Text = line.sub,
 						FontFace = Theme.Font.bodySemi,
@@ -1287,11 +1294,17 @@ function Widgets.drawCut(layer: Frame, line: any, transparency: number?, dough: 
 end
 
 -- Reserved hint strip between the work surface and the tab bar: live text and, optionally, a
--- row of key icons with live labels, on Astra's hint chip (A21). It never takes input and
--- never sits over food, trays, ovens, tickets or controls, because the layout gives it its
--- own band. Text too long for the band wraps to a second line before it would shrink; the
--- chip then grows upward from the band's foot.
-export type HintStrip = { frame: Frame, set: (HintStrip, string?, { { icon: string, text: string } }?) -> () }
+-- row of key icons with live labels. It never takes input and never sits over food, trays,
+-- ovens, tickets or controls, because the layout gives it its own band. Text too long for the
+-- band wraps to a second line before it would shrink; the chip then grows upward from the
+-- band's foot.
+-- The instruction banner (Lawson, 22 Dec 2026: the station instructions "feel small compared
+-- with the level-up screen"; the UI plan's "mint banner with the step's picture"): the line
+-- stands on the house kit's green strip (lvl_banner, the level-up's "UNLOCKED!" strip) with
+-- the step's or the station's picture before it. Supplied art only; where the strip is not in
+-- the place the line keeps Astra's hint chip (A21). The picture gives way before the line
+-- would wrap.
+export type HintStrip = { frame: Frame, set: (HintStrip, string?, { { icon: string, text: string } }?, string?) -> () }
 
 -- Text bounds by font, size, wrap width and text; hint lines repeat, so each is measured once.
 local textBounds: { [string]: Vector2 } = {}
@@ -1315,18 +1328,37 @@ local function measure(text: string, font: Font, size: number, width: number): V
 end
 
 function Widgets.hintStrip(width: number, height: number, compact: boolean): HintStrip
-	local meta = Assets.Meta.hintChip
-	Art.preload({ "ui_hint_chip" })
+	local kit = Art.has("lvl_banner")
+	local meta = if kit then Assets.Meta.levelBanner else Assets.Meta.hintChip
+	local chipArt = if kit then "lvl_banner" else "ui_hint_chip"
+	local ink = if kit then Theme.Light.onGreen else C.ink
+	Art.preload({ chipArt })
 	local frame = Ui.new("Frame", { Name = "Hints", BackgroundTransparency = 1, Size = UDim2.fromOffset(width, height) })
 	-- Side padding is the manifest's (16 / 24 px). Its 12 / 18 px top and bottom do not fit
 	-- the reserved band (31 px on phones), so a single line is centred in the band instead.
 	local padX = if compact then 16 else 24
-	local textSize = if compact then 16 else 18
-	local keyTextSize = 16
-	local iconSize = if compact then 24 else 32
+	-- The line is the station's instruction, so on a wide screen it is as large as the band
+	-- holds (Lawson, 22 Dec 2026: the instructions "feel small"): 27 px in the 54 px band of a
+	-- 1920 x 1080 screen, never under 18, and no larger than keeps a long line on one row (an
+	-- iPad's narrower station stays at 18). A phone's 31 px band holds the 16 px floor.
+	local textSize = if compact then 16 else math.clamp(math.round(math.min(height * 0.5, width / 52)), 18, 28)
+	-- A phone's line is tried at 18 px first and keeps it wherever it still stands on one row
+	-- (Lawson, 23 Dec 2026: "check phone legibility"); a longer line falls back to the 16 px
+	-- floor, so nothing wraps that did not wrap before. The 31 px band holds either.
+	local sizes = if compact then { 18, textSize } else { textSize }
+	local keyTextSize = if compact then 16 else math.clamp(textSize - 6, 16, 20)
+	local iconSize = if compact then 24 else math.clamp(math.round(height * 0.7), 32, 40)
+	local pictureSize = if compact then 22 else math.clamp(math.round(height * 0.74), 30, 44)
 	local gap = if compact then 6 else 10
 	local keyGap = 3
 	local oneLineH = height - 4
+	-- The kit strip is as thick as its height allows; its lip (the darker foot) is left under
+	-- the line, so the words sit in the middle of the strip's face.
+	local function sliceScale(w: number, h: number): number
+		local s = math.min(w / meta.width, h / meta.height)
+		return math.max(if kit then math.min(s, 1 / meta.scale) else s, 0.01)
+	end
+	local lip = if kit then math.round(meta.lip * meta.scale * sliceScale(width, oneLineH)) else 0
 	local chip = Ui.new("ImageLabel", {
 		Name = "Chip",
 		BackgroundTransparency = 1,
@@ -1345,13 +1377,23 @@ function Widgets.hintStrip(width: number, height: number, compact: boolean): Hin
 			Padding = UDim.new(0, gap),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
+		Ui.new("UIPadding", { PaddingBottom = UDim.new(0, lip) }),
 	})
-	Art.apply(chip, "ui_hint_chip")
+	Art.apply(chip, chipArt)
+	local picture = Ui.new("ImageLabel", {
+		Name = "Picture",
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		Size = UDim2.fromOffset(pictureSize, pictureSize),
+		LayoutOrder = -1,
+		Visible = false,
+		Parent = chip,
+	})
 	local label = Ui.text({
 		FontFace = Theme.Font.display,
 		TextSize = textSize,
 		TextWrapped = true,
-		TextColor3 = C.ink,
+		TextColor3 = ink,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		Size = UDim2.fromOffset(0, oneLineH),
 		LayoutOrder = 0,
@@ -1359,6 +1401,8 @@ function Widgets.hintStrip(width: number, height: number, compact: boolean): Hin
 	})
 	local keys: { Frame } = {}
 	local shown = ""
+	local popped = ""
+	local pictured = ""
 	local function showKeys(entries: { { icon: string, text: string } })
 		for i, e in entries do
 			local key = keys[i]
@@ -1366,7 +1410,7 @@ function Widgets.hintStrip(width: number, height: number, compact: boolean): Hin
 				key = Ui.new("Frame", { BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, iconSize), LayoutOrder = i, Parent = chip }, {
 					Ui.new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, keyGap), SortOrder = Enum.SortOrder.LayoutOrder }),
 					Ui.new("ImageLabel", { Name = "Icon", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, Size = UDim2.fromOffset(iconSize, iconSize), LayoutOrder = 1 }),
-					Ui.text({ Name = "Text", FontFace = Theme.Font.bodyBold, TextSize = keyTextSize, TextColor3 = C.ink, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, iconSize), LayoutOrder = 2 }),
+					Ui.text({ Name = "Text", FontFace = Theme.Font.bodyBold, TextSize = keyTextSize, TextColor3 = ink, TextWrapped = false, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, iconSize), LayoutOrder = 2 }),
 				})
 				keys[i] = key
 			end
@@ -1382,43 +1426,69 @@ function Widgets.hintStrip(width: number, height: number, compact: boolean): Hin
 		end
 	end
 	-- Measures the line and keys (measuring can yield), then shows them on a chip sized to fit.
-	local function fit(signature: string, text: string, entries: { { icon: string, text: string } })
+	local function fit(signature: string, text: string, entries: { { icon: string, text: string } }, art: string?)
 		local items = #entries + (if text ~= "" then 1 else 0)
 		local contentW = math.max(items - 1, 0) * gap
 		for _, e in entries do
 			contentW += iconSize + keyGap + math.ceil(measure(e.text, Theme.Font.bodyBold, keyTextSize, 100000).X)
 		end
 		local textW, textH, lineH = 0, 0, 0
+		local size = textSize
+		local one = Vector2.zero
 		if text ~= "" then
-			local one = measure(text, Theme.Font.display, textSize, 100000)
+			for _, s in sizes do
+				size = s
+				one = measure(text, Theme.Font.display, s, 100000)
+				if contentW + one.X <= width - 8 - padX * 2 then
+					break
+				end
+			end
+		end
+		-- The picture, where the line and the keys still stand on one row beside it.
+		local withPicture = art ~= nil and Art.has(art) and contentW + one.X + pictureSize + gap <= width - 8 - padX * 2
+		if withPicture then
+			contentW += pictureSize + gap
+		end
+		if text ~= "" then
 			lineH = math.ceil(one.Y)
 			local room = math.floor(width - 8 - padX * 2 - contentW)
 			if one.X <= room then
 				textW, textH = math.ceil(one.X), lineH
 			else
-				textW, textH = room, math.ceil(measure(text, Theme.Font.display, textSize, room).Y)
+				textW, textH = room, math.ceil(measure(text, Theme.Font.display, size, room).Y)
 			end
 		end
 		if signature ~= shown then
 			return
 		end
 		label.Text = text
+		label.TextSize = size
 		label.Visible = text ~= ""
 		label.Size = UDim2.fromOffset(textW, textH)
+		picture.Visible = withPicture
+		if withPicture and art and art ~= pictured then
+			pictured = art
+			Art.apply(picture, art)
+		end
 		showKeys(entries)
 		local w = contentW + textW + padX * 2
 		local h = math.max(oneLineH, textH + (oneLineH - lineH))
 		chip.Size = UDim2.fromOffset(w, h)
-		chip.SliceScale = math.max(math.min(w / meta.width, h / meta.height), 0.01)
+		chip.SliceScale = sliceScale(w, h)
+		-- A new line pops once, so the eye finds it (never under reduced motion).
+		if text ~= "" and text ~= popped and not Motion.reduced() then
+			Motion.pop(Motion.scale(chip), 0.9, 1.06, 0.26)
+		end
+		popped = text
 		chip.Visible = true
 	end
 	local strip: HintStrip
 	strip = {
 		frame = frame,
-		set = function(_s: HintStrip, text: string?, legend: { { icon: string, text: string } }?)
+		set = function(_s: HintStrip, text: string?, legend: { { icon: string, text: string } }?, art: string?)
 			local entries = legend or {}
 			local line = text or ""
-			local parts = { line }
+			local parts = { line, art or "" }
 			for _, e in entries do
 				table.insert(parts, e.icon .. "=" .. e.text)
 			end
@@ -1429,8 +1499,9 @@ function Widgets.hintStrip(width: number, height: number, compact: boolean): Hin
 			shown = signature
 			if line == "" and #entries == 0 then
 				chip.Visible = false
+				popped = ""
 			else
-				task.spawn(fit, signature, line, entries)
+				task.spawn(fit, signature, line, entries, art)
 			end
 		end,
 	}

@@ -168,6 +168,113 @@ do
 	print(string.format("  1920: chef pill %d px with \"%s\" and \"%s\", %d px to spare", plan.chef.width, chef.levelText, chef.fraction, plan.spare))
 end
 
+-- The row on a tall wide screen (Lawson, 22 Dec 2026: the HUD "feels small compared with the
+-- level-up screen"): Roblox's own row up to about 770 px of height, then 7.5% of the screen up
+-- to 84 px, and every size in it grows with the pill. A phone never grows, and Roblox's 58 px
+-- row keeps every size it had.
+check("row: a phone keeps Roblox's row", HudPlan.rowHeight(56, 375, true), 56)
+check("row: an iPad keeps Roblox's row", HudPlan.rowHeight(58, 768, false), 58)
+check("row: 720 keeps Roblox's row", HudPlan.rowHeight(58, 720, false), 58)
+check("row: 1080 grows to 81", HudPlan.rowHeight(58, 1080, false), 81)
+check("row: capped at 84", HudPlan.rowHeight(58, 1440, false), 84)
+check("row: never under Roblox's own", HudPlan.rowHeight(96, 1080, false), 96)
+check("pill: 44 px in Roblox's row, as before", HudPlan.pillHeight(58, false), 44)
+check("pill: 40 px in a 44 px strip, as before", HudPlan.pillHeight(44, false), 40)
+check("pill: 62 px in the 81 px row", HudPlan.pillHeight(81, false), 62)
+check("pill: a phone's stays 36", HudPlan.pillHeight(56, true), 36)
+check("type: 22 px at 44, as before", HudPlan.textSize(44, false), 22)
+check("type: 31 px at 62", HudPlan.textSize(62, false), 31)
+check("type: a phone's stays 16", HudPlan.textSize(36, true), 16)
+check("fraction: 16 px at 44, as before", HudPlan.fractionSize(44), 16)
+check("fraction: 22 px at 62", HudPlan.fractionSize(62), 22)
+check("track: 18 px at 44, as before", HudPlan.trackHeight(44, false), 18)
+check("track: 25 px at 62", HudPlan.trackHeight(62, false), 25)
+check("track: a phone's stays 16", HudPlan.trackHeight(36, true), 16)
+check("oven word: 20 px on the 52 px ring, as before", HudPlan.ovenTextSize(52, false), 20)
+check("oven word: 30 px on the 75 px ring", HudPlan.ovenTextSize(75, false), 30)
+check("oven word: a phone's stays 16", HudPlan.ovenTextSize(28, true), 16)
+do
+	local function wide(width: number, hudH: number)
+		local pillH = HudPlan.pillHeight(hudH, false)
+		local size = HudPlan.textSize(pillH, false)
+		local ring = HudPlan.ovenRing(hudH, false)
+		local chef = HudPlan.chef(84, Progression.curve)
+		return HudPlan.fit({
+			width = width,
+			hudH = hudH,
+			compact = false,
+			dayW = HudPlan.textWidth("Day 12", size),
+			coinW = HudPlan.textWidth("1250 coins", size),
+			levelW = HudPlan.textWidth(chef.levelText, size),
+			shortLevelW = HudPlan.textWidth(chef.shortText, size),
+			fractionW = HudPlan.textWidth(chef.fraction, HudPlan.fractionSize(pillH)),
+			ovenWordW = HudPlan.ovenWordWidth(false, HudPlan.ovenTextSize(ring, false)),
+		}), pillH, ring
+	end
+	local plan, pillH, ring = wide(1920 - 340, 81)
+	check("tall row at 1920: nothing gives way", plan.tier, 1)
+	check("tall row at 1920: fits", plan.spare >= 0, true)
+	check("tall row: icons grow with the pill", plan.style.icon, math.round(32 * pillH / 44))
+	check("tall row: the portrait fills the pill", plan.chef.portrait, pillH - 4)
+	check("tall row: the words start after the portrait", plan.chef.x > 3 + plan.chef.portrait, true)
+	check("tall row: the chef pill ends after its words", plan.chef.width > plan.chef.x + plan.chef.textW, true)
+	local wordRoom = plan.ovenW - (ring + 2) - math.round(math.round(ring * 0.8) * 0.2)
+	check("tall row: the oven pill holds its countdown", wordRoom >= HudPlan.textWidth("Cooking 12s", HudPlan.ovenTextSize(ring, false)), true)
+	print(string.format("  1920 tall row: pills %d px, chef pill %d px, oven pills %d px, %d px to spare", pillH, plan.chef.width, plan.ovenW, plan.spare))
+	local old = wide(1920 - 340, 58)
+	check("Roblox's row at 1920: icon as before", old.style.icon, 32)
+	check("Roblox's row: padding as before", old.style.pad, 16)
+	check("Roblox's row: gap as before", old.style.gap, 10)
+	check("Roblox's row: group gap as before", old.groupGap, 12)
+	check("Roblox's row: oven pill as before", old.ovenW, 52 + 124)
+	check("Roblox's row: words start as before", old.chef.x, 3 + 40 + 6)
+	-- A tall window that is not wide gives way in the same order as a phone.
+	local lastTier = 1
+	for width = 1600, 500, -1 do
+		local narrow = wide(width, 81)
+		check("tall row narrowing at " .. width .. ": steps only forward", narrow.tier >= lastTier, true)
+		lastTier = narrow.tier
+		check("tall row narrowing at " .. width .. ": spare is honest", narrow.spare, width - narrow.used)
+		if narrow.tier < 5 then
+			check("tall row narrowing at " .. width .. ": fits before the last step", narrow.spare >= 0, true)
+		end
+	end
+end
+
+-- An oven calls out once for each state its pizza reaches after Cooking, and never for a
+-- pizza it sees for the first time (a rebuilt screen must not ring again).
+do
+	local said: string? = nil
+	local calls = {}
+	for _, step in {
+		{ 7, "cooking" },
+		{ 7, "cooking" },
+		{ 7, "ready" },
+		{ 7, "ready" },
+		{ 7, "overdone" },
+		{ 7, "burnt" },
+		{ 7, "burnt" },
+	} do
+		local call
+		said, call = HudPlan.ovenCall(said, step[1], step[2])
+		table.insert(calls, call or "-")
+	end
+	check("oven call: one call per state reached", table.concat(calls, " "), "- - ready - overdone burnt -")
+	local note, call = HudPlan.ovenCall(nil, 7, "ready")
+	check("oven call: a pizza first seen ready is noted", note, "7|ready")
+	check("oven call: and does not ring", call, nil)
+	note, call = HudPlan.ovenCall("7|burnt", 8, "cooking")
+	check("oven call: the next pizza is noted", note, "8|cooking")
+	check("oven call: and starts quiet", call, nil)
+	note, call = HudPlan.ovenCall("7|cooking", 71, "ready")
+	check("oven call: pizza 71 is not pizza 7", call, nil)
+	note, call = HudPlan.ovenCall("7|ready", nil, nil)
+	check("oven call: an empty oven notes nothing", note, nil)
+	check("oven call: an empty oven is quiet", call, nil)
+	note, call = HudPlan.ovenCall("7|ready", 7, "cooking")
+	check("oven call: Cooking is never a call", call, nil)
+end
+
 -- A HUD row that a layout rebuild has destroyed still gets late calls (Studio check of
 -- 5298f46: "attempt to index nil with 'PaddingLeft'" 12 times at start-up). A destroyed pill
 -- has lost its children: styling must change nothing, say so, and never error.

@@ -60,6 +60,11 @@ local SHADOW_H = 0.03
 local SHADOW_W = 0.98
 local SHADOW_DARKEST = 0.55
 -- The ovens never grow above the station's top edge; they shrink to stand on the worktop.
+-- On a wide screen they also leave the wall and its shelf in view above them (Lawson, 22 Dec
+-- 2026: "unsure about the bake screen and how the oven fits"; at 1920 x 1080 their gauges
+-- reached the top bar and hid the kitchen): no taller than this share of the way up from the
+-- worktop to the station's top. A phone keeps every pixel of height.
+local HEADROOM = 0.8
 ------------------------------------------------------------------------------------------
 
 local OVEN = Assets.Meta.oven
@@ -69,6 +74,9 @@ local BROKEN_TINT = Color3.fromRGB(146, 142, 138)
 local BROKEN_ART = "ar59_oven_broken"
 local OVEN_ART = "prop_oven"
 local WARM_UP = 0.9 -- seconds the switched-on oven takes to come back to colour
+local BROKEN_MUTE = Color3.fromRGB(196, 204, 210) -- a broken oven's picture, a little dimmer and cooler
+local ARRIVE = 0.3 -- seconds a pizza takes to slide onto the rack
+local ARRIVE_WITHIN = 2.5 -- only a pizza this fresh slides in (the player has just sent it)
 local GLOW_PULSE = TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 
 -- The gauge reads absolute bake time, the same scale on every ticket. Its art (v3) has five
@@ -196,6 +204,9 @@ function Bake.new(ctx: any, container: Frame)
 	if worktop then
 		local floor = area.Y + (if type(ctx.stationOverhang) == "number" then ctx.stationOverhang else 0)
 		local grounded = math.min(slotW / OVEN.aspect, (worktop - pad) / (OVEN_FOOT - BASE_SINK), (floor - pad) / OVEN_FOOT)
+		if not ctx.compact then
+			grounded = math.min(grounded, worktop * HEADROOM)
+		end
 		-- A worktop far up the screen would leave a toy oven: keep the old centring then.
 		if grounded >= ovenH * 0.6 then
 			ovenH = grounded
@@ -414,6 +425,11 @@ function Bake.new(ctx: any, container: Frame)
 			local pizza = slot.pizza
 			if pizza and not ctx.pending[pizza.id] then
 				ctx.pending[pizza.id] = true
+				-- The door: a soft rush of air and the oven gives a little.
+				Motion.hook("cue", "whoosh", 1.1, 0.4)
+				if not Motion.reduced() then
+					Motion.pop(Motion.scale(slot.oven), 1, 1.025, 0.22)
+				end
 				ctx.refresh()
 				ctx.send("takeOut", { pizzaId = pizza.id }, function(ok)
 					ctx.pending[pizza.id] = nil
@@ -445,7 +461,10 @@ function Bake.new(ctx: any, container: Frame)
 	-- already dark, so it is drawn untinted and without the Cold overlay: never darkened twice.
 	local function paint(slot: any, amount: number)
 		if slot.art == BROKEN_ART then
-			slot.oven.ImageColor3 = Color3.new(1, 1, 1)
+			-- Muted a little more than its own picture (Lawson, 23 Dec 2026: a broken oven keeps
+			-- its slot and size "but mute it and label it clearly as broken"): a light cool tint,
+			-- so the working oven beside it is the one that glows.
+			slot.oven.ImageColor3 = BROKEN_MUTE
 			slot.cold.Visible = false
 			return
 		end
@@ -467,6 +486,26 @@ function Bake.new(ctx: any, container: Frame)
 		end
 		paint(slot, if state == "working" then 1 else 0)
 		slot.button:setHighlighted(state == "switch")
+		-- BROKEN across the window's foot, in the pale house lettering (live text), built the
+		-- first time an oven is broken and shown only while it is.
+		if state == "broken" and not slot.brokenLabel then
+			local scratch = Widgets.scratch(slot.window)
+			local size = math.clamp(math.round(slot.window.AbsoluteSize.Y * 0.2), 18, 64)
+			local made = Widgets.lettering(scratch, "BROKEN", size, Theme.Lettering.pale, "BrokenLabel")
+			local room = slot.oven.Size.X.Offset * OVEN.window.w * 0.9
+			if made.w > room and size > 18 then
+				made.root:Destroy()
+				made = Widgets.lettering(scratch, "BROKEN", math.max(18, math.floor(size * room / made.w)), Theme.Lettering.pale, "BrokenLabel")
+			end
+			scratch:Destroy()
+			made.root.Position = UDim2.fromScale(0.5, 0.84)
+			made.root.ZIndex = 7
+			made.root.Parent = slot.window
+			slot.brokenLabel = made.root
+		end
+		if slot.brokenLabel then
+			slot.brokenLabel.Visible = state == "broken"
+		end
 	end
 	for _, slot in slots do
 		function slot.switchOn()
@@ -527,6 +566,7 @@ function Bake.new(ctx: any, container: Frame)
 				slot.button:setEnabled(standing.enabled)
 			end
 			if not pizza then
+				slot.arrived = nil
 				slot.reading.Text = standing.word
 				TweenService:Create(slot.pivot, NEEDLE_EASE, { Rotation = GAUGE.edges[1] }):Play()
 				if slot.pulse then
@@ -547,6 +587,21 @@ function Bake.new(ctx: any, container: Frame)
 				local customer = ctx.customer(ctx.snapshot, pizza.ticketId)
 				local seconds = now - pizza.bakeStart
 				local status = ctx.ovenStatus(customer.order.bake, seconds)
+				-- A pizza just sent over slides onto the rack from the Make side and the door shuts
+				-- with a knock (only while the station is looking, and only in its first moments).
+				if slot.arrived ~= pizza.id then
+					slot.arrived = pizza.id
+					if seconds < ARRIVE_WITHIN and not Motion.reduced() then
+						local rack = slot.view.frame
+						Motion.run(rack, ARRIVE, function(p: number)
+							rack.Position = UDim2.fromScale(0.5 - 1.2 * (1 - MotionPlan.easeOut(p)), StationLayout.OVEN.centreY)
+						end, function()
+							rack.Position = UDim2.fromScale(0.5, StationLayout.OVEN.centreY)
+							Motion.hook("cue", "thump", 1.2, 0.45)
+							Motion.pop(Motion.scale(slot.oven), 1, 1.02, 0.2)
+						end)
+					end
+				end
 				-- Phone plates are about 60 px wide: the word only; the HUD pill above adds the time.
 				slot.reading.Text = if ctx.compact then status.word else status.text
 				slot.pivot.Rotation = needleAngle(seconds)
@@ -561,6 +616,21 @@ function Bake.new(ctx: any, container: Frame)
 					slot.glow.ImageTransparency = 1 - 0.45 * math.clamp(status.progress, 0, 1)
 				end
 			end
+		end
+	end
+
+	-- An oven has called out (Main, HudPlan.ovenCall: the bell and the top bar's pill are
+	-- Main's): its plate pops, Take out hops when it is ready, and a burnt one flinches.
+	function station.called(i: number, call: string)
+		local slot = slots[i]
+		if not slot or Motion.reduced() then
+			return
+		end
+		Motion.pop(Motion.scale(slot.reading), 1, if call == "ready" then 1.3 else 1.18, 0.32)
+		if call == "ready" then
+			Motion.pop(slot.button.press, 1, 1.1, 0.3)
+		elseif call == "burnt" then
+			Motion.pop(Motion.scale(slot.oven), 1, 0.97, 0.26)
 		end
 	end
 

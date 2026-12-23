@@ -90,6 +90,12 @@ function HudPlan.ovenRing(hudH: number, compact: boolean): number
 	return if compact then math.clamp(math.round(hudH * 0.5), 27, hudH - 6) else hudH - 6
 end
 
+-- The oven's status word: 16 px on a phone; on a wide screen it grows with the ring (20 px in
+-- Roblox's own 58 px row, 30 px in the tall row of a 1080 px screen).
+function HudPlan.ovenTextSize(ring: number, compact: boolean): number
+	return if compact then 16 else math.clamp(math.floor(ring * 0.4), 16, 30)
+end
+
 -- Where the oven's status word sits in its pill (Widgets.ovenStatus): after the ring and 2 px,
 -- ending a fifth of the pill's height before its right end.
 local function ovenWidth(ring: number, word: number): number
@@ -109,11 +115,13 @@ export type Input = {
 	ovenWordW: number, -- the longest oven word that can show (HudPlan.ovenWordWidth)
 	bannerW: number?, -- the save warning's words, when it is showing
 }
+-- The chef pill as planned; `x` is where its words and bar start, after the portrait.
+export type Chefs = { mode: string, width: number, portrait: number, bar: number, textW: number, x: number }
 export type Plan = {
 	tier: number,
 	style: Style, -- day and wallet pills
 	groupGap: number,
-	chef: { mode: string, width: number, portrait: number, bar: number, textW: number },
+	chef: Chefs,
 	ovenW: number,
 	ovenGap: number,
 	fold: boolean,
@@ -228,40 +236,96 @@ function HudPlan.ovenSlot(snap: any, slot: number, fresh: boolean, base: number)
 	})
 end
 
+-- When an oven calls out (the UI plan's Bake moments: "Ready pops the plate with a bell"). An
+-- oven's pizza reaches Ready, then Overdone, then Burnt; each is called once, wherever the
+-- player is, so the top bar's pill can pop and ring. `said` is what was last noted for this
+-- oven (nil: nothing). A pizza seen for the first time never calls, whatever its state (the
+-- screen was rebuilt, or the player has just joined), and Cooking is never a call.
+-- Returns what to note now and the call, if any: "ready", "overdone" or "burnt".
+function HudPlan.ovenCall(said: string?, pizzaId: any, state: string?): (string?, string?)
+	if pizzaId == nil or state == nil then
+		return nil, nil
+	end
+	local id = tostring(pizzaId)
+	local now = id .. "|" .. state
+	if said == now then
+		return now, nil
+	end
+	local same = said ~= nil and string.sub(said, 1, #id + 1) == id .. "|"
+	if same and state ~= "cooking" then
+		return now, state
+	end
+	return now, nil
+end
+
 -- A ticket's number as the rail writes it ("#01", Widgets' ticket and rail tabs).
 function HudPlan.ticketText(id: number): string
 	return string.format("#%02d", id)
 end
 
+-- The row's height (Lawson, 22 Dec 2026: the HUD "feels small compared with the level-up
+-- screen"). A phone and any screen up to about 770 px tall keep Roblox's own top bar row
+-- (`insetH`); a taller wide screen grows the row with the screen, 81 px at 1080, so the day,
+-- the wallet, the chef and the ovens are read at the size of the tab bar and the rail. The part
+-- below Roblox's row is taken from the stations (Main's `top`).
+HudPlan.ROW_SHARE = 0.075
+HudPlan.ROW_MAX = 84
+function HudPlan.rowHeight(insetH: number, screenH: number, compact: boolean): number
+	if compact then
+		return insetH
+	end
+	return math.clamp(math.round(screenH * HudPlan.ROW_SHARE), insetH, math.max(insetH, HudPlan.ROW_MAX))
+end
+
+-- 36 px on a phone; 44 px in Roblox's 58 px row and about three quarters of a taller one.
 function HudPlan.pillHeight(hudH: number, compact: boolean): number
-	return math.min(if compact then 36 else 44, hudH - 4)
+	return math.min(if compact then 36 else math.max(44, math.round(hudH * 0.76)), hudH - 4)
+end
+
+-- The pills' display type: 16 px on a phone, half the pill on a wide screen (22 px at 44).
+function HudPlan.textSize(pillH: number, compact: boolean): number
+	return if compact then 16 else math.clamp(math.round(pillH * 0.5), 22, 32)
+end
+
+-- The exact fraction beside the level ("24 / 100 XP") and the XP track under it, wide screens.
+function HudPlan.fractionSize(pillH: number): number
+	return math.clamp(math.round(pillH * 0.36), 16, 22)
+end
+function HudPlan.trackHeight(pillH: number, compact: boolean): number
+	return if compact then 16 else math.max(18, math.round(pillH * 18 / 44))
 end
 
 function HudPlan.fit(i: Input): Plan
 	local compact = i.compact
 	local pillH = HudPlan.pillHeight(i.hudH, compact)
 	local ring = HudPlan.ovenRing(i.hudH, compact)
-	local roomy: Style = if compact then { pad = 12, icon = 28, gap = 8 } else { pad = 16, icon = 32, gap = 10 }
+	-- A wide screen's pills are drawn for a 44 px pill and grow with a taller one (`k`); a
+	-- phone's sizes are fixed.
+	local k = if compact then 1 else pillH / 44
+	local function grown(n: number): number
+		return math.round(n * k)
+	end
+	local roomy: Style = if compact then { pad = 12, icon = 28, gap = 8 } else { pad = grown(16), icon = grown(32), gap = grown(10) }
 	local tight: Style = { pad = 7, icon = 18, gap = 4 }
 	local portrait = pillH - 4
-	local chefPadL, chefGap, chefPadR = 3, 6, if compact then 8 else 14
-	local function chefOf(mode: string): { mode: string, width: number, portrait: number, bar: number, textW: number }
+	local chefPadL, chefGap, chefPadR = 3, grown(6), if compact then 8 else grown(14)
+	local function chefOf(mode: string): Chefs
 		local textW: number
 		if mode == "wide" then
 			-- Level and the exact fraction on one line, the bar under both.
-			textW = math.max(i.levelW + 12 + i.fractionW, 120)
+			textW = math.max(i.levelW + grown(12) + i.fractionW, grown(120))
 		elseif mode == "bar" then
-			textW = math.max(i.levelW, if compact then HudPlan.BAR_MIN else 96)
+			textW = math.max(i.levelW, if compact then HudPlan.BAR_MIN else grown(96))
 		else
 			textW = math.max(i.shortLevelW, HudPlan.BAR_MINI)
 		end
-		return { mode = mode, width = chefPadL + portrait + chefGap + textW + chefPadR, portrait = portrait, bar = textW, textW = textW }
+		return { mode = mode, width = chefPadL + portrait + chefGap + textW + chefPadR, portrait = portrait, bar = textW, textW = textW, x = chefPadL + portrait + chefGap }
 	end
-	local ovenRoomy = ring + (if compact then 82 else 124)
+	local ovenRoomy = ring + (if compact then 82 else math.max(124, math.round(124 * ring / 52)))
 	local ovenNarrow = math.min(ovenRoomy, ovenWidth(ring, i.ovenWordW))
 	local full = if compact then "bar" else "wide"
 	local steps = {
-		{ style = roomy, groupGap = if compact then 8 else 12, chef = full, oven = ovenRoomy, fold = false },
+		{ style = roomy, groupGap = if compact then 8 else grown(12), chef = full, oven = ovenRoomy, fold = false },
 		{ style = tight, groupGap = 4, chef = full, oven = ovenRoomy, fold = false },
 		{ style = tight, groupGap = 4, chef = full, oven = ovenNarrow, fold = false },
 		{ style = tight, groupGap = 4, chef = "mini", oven = ovenNarrow, fold = false },

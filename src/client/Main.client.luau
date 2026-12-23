@@ -18,6 +18,7 @@ local Goals = require(Shared.Goals)
 local MakeCheese = require(Shared.MakeCheese)
 local Progression = require(Shared.Progression)
 local Scoring = require(Shared.Scoring)
+local AvatarFace = require(script.Parent.AvatarFace)
 local CheeseAdvice = require(script.Parent.CheeseAdvice)
 local LevelUpCard = require(script.Parent.LevelUpCard)
 local Remote = require(script.Parent.Remote)
@@ -39,6 +40,8 @@ local ChefPill = require(script.Parent.ChefPill)
 local PaperCard = require(script.Parent.PaperCard)
 local HudPlan = require(script.Parent.HudPlan)
 local TabFx = require(script.Parent.TabFx)
+local GradeCard = require(script.Parent.GradeCard)
+local GradePlan = require(script.Parent.GradePlan)
 local Shine = require(script.Parent.Shine)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
@@ -52,6 +55,8 @@ local Stations = {
 	Cut = require(script.Parent.Stations.Cut),
 }
 local STATION_ORDER = { "Order", "Topping", "Bake", "Cut" }
+-- What an oven sounds like when it calls out: voice, pitch, gain (Sounds' cue voices).
+local OVEN_CUE: { [string]: { any } } = { ready = { "bell", 1.5, 0.55 }, overdone = { "note", 0.75, 0.5 }, burnt = { "thump", 0.8, 0.6 } }
 -- Tab labels players read, where they differ from the station key.
 local STATION_LABEL = { Topping = "Make" }
 
@@ -199,6 +204,8 @@ local ctx: any = {
 	-- The summary card's running reward presentation (SummaryCard.show) and what it was
 	-- built for; outlives layout rebuilds so a rebuild can end it first.
 	summaryShow = nil :: any,
+	-- The shift whose XP has landed on the top bar's pill (the summary has shown it).
+	xpLanded = nil :: any,
 	summaryShape = nil :: string?,
 	summarySnap = nil :: any,
 	-- The result card that has the rail's ticket area to itself while it shows (showResult).
@@ -218,6 +225,12 @@ local ctx: any = {
 	openShop = nil :: (() -> ())?,
 	-- The level-up card on screen (LevelUpCard), if any.
 	levelCard = nil :: any,
+	-- The grade card playing over the Order room after a serve (GradeCard), or waiting for the
+	-- guest's reaction to pass; nil when none. The shift summary and "View receipt" wait for it.
+	gradeCard = nil :: any,
+	-- Coins of that order still on their way to the wallet: the top bar counts them in as they
+	-- land, so it shows the total less these.
+	coinsOwed = 0,
 	-- The last level a level-up handed to the top bar's level pill (its reward reached it).
 	levelShown = nil :: number?,
 	-- The coin shop on screen (Shop), if any.
@@ -386,6 +399,28 @@ end
 
 local ui: any = nil
 
+-- While the shop is up, the summary's own card and the glow round it wait out of sight (its hat
+-- stood above the shop's panel); Back brings them back as the shop fades. Only what this hid
+-- is shown again: the level-up hides the same card for its own reasons.
+function ctx.underShop()
+	if not ui then
+		return
+	end
+	local open = ctx.shop ~= nil and ctx.shop.root.Parent ~= nil and ctx.shop.root:GetAttribute("Closing") ~= true
+	for _, name in { "Card", "EdgeGlow" } do
+		local piece = ui.summary:FindFirstChild(name)
+		if piece and piece:IsA("GuiObject") then
+			if open and piece.Visible then
+				piece.Visible = false
+				piece:SetAttribute("UnderShop", true)
+			elseif not open and piece:GetAttribute("UnderShop") then
+				piece:SetAttribute("UnderShop", nil)
+				piece.Visible = true
+			end
+		end
+	end
+end
+
 -- The summary's Shop: opens the coin shop over the settled summary (Astra Reply 24). Back
 -- returns to that same summary; only Next Day starts the next shift.
 ctx.openShop = function(page: number?)
@@ -394,7 +429,7 @@ ctx.openShop = function(page: number?)
 		return
 	end
 	local k = ui.cardScale
-	ctx.shop = Shop.open(ui.summary, ui.root.AbsoluteSize, ctx.compact, snap, function(id: string, done: (boolean) -> ())
+	ctx.shop = Shop.open(ui.summary, ui.root.AbsoluteSize - Vector2.new(0, ui.cardTop), ctx.compact, snap, function(id: string, done: (boolean) -> ())
 		ctx.send("buyUpgrade", { id = id }, function(ok: boolean)
 			if ok and id == "secondOven" then
 				ctx.freshOven = true
@@ -406,6 +441,7 @@ ctx.openShop = function(page: number?)
 		end)
 	end, function()
 		ctx.shop = nil
+		ctx.underShop()
 	end, page)
 	-- The summary layer draws its cards larger on a tall screen; the shop already fills one.
 	if k ~= 1 then
@@ -413,6 +449,8 @@ ctx.openShop = function(page: number?)
 		Ui.new("UIScale", { Scale = 1 / k, Parent = root })
 		root.Size = UDim2.new(root.Size.X.Scale * k, root.Size.X.Offset, root.Size.Y.Scale * k, root.Size.Y.Offset)
 	end
+	ctx.shop.root:GetAttributeChangedSignal("Closing"):Connect(ctx.underShop)
+	ctx.underShop()
 end
 
 -- The card over everything. Built in a layer of its own that draws larger on a tall screen, as
@@ -426,7 +464,7 @@ local function showPaper(kind: string, fresh: boolean?, after: (() -> ())?)
 		ctx.paper.root.Parent:Destroy()
 	end
 	local k = ui.cardScale
-	local layer = Ui.new("Frame", { Name = "PaperLayer", BackgroundTransparency = 1, Size = UDim2.fromScale(1 / k, 1 / k), ZIndex = 60, Parent = ui.root }, { Ui.new("UIScale", { Scale = k }) })
+	local layer = Ui.new("Frame", { Name = "PaperLayer", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, ui.cardTop), Size = UDim2.new(1 / k, 0, 1 / k, -ui.cardTop / k), ZIndex = 60, Parent = ui.root }, { Ui.new("UIScale", { Scale = k }) })
 	local spec = if kind == "note" then PaperCard.NOTE elseif kind == "day" then PaperCard.day(snap) else nil
 	ctx.paperAs = { kind = kind, fresh = fresh, after = after }
 	ctx.paper = PaperCard.show(layer, ui.cardArea, ctx.compact, spec or PaperCard.goals(snap, fresh), function()
@@ -455,6 +493,11 @@ end
 local backdropFill = backdrop:FindFirstChild("Fill") :: Frame
 
 local function destroyLayout()
+	-- A grade card on a layout that is about to go ends first, so its coins are counted and its
+	-- blur is gone (a resize mid-card left both to an unseen card).
+	if ctx.dropGrade then
+		ctx.dropGrade()
+	end
 	if ui then
 		-- A change between screens cut short by a rebuild still happens: the new layout opens
 		-- on the screen it was heading to. The tab pictures' animations stop with their tabs.
@@ -493,7 +536,9 @@ local function badge(parent: GuiObject, size: number): ImageLabel
 		Visible = false,
 		Parent = parent,
 	})
-	Art.apply(b, "ui_badge_alert")
+	-- A count is teal; red is kept for a burnt pizza (Lawson, 23 Dec 2026: "reserve red for
+	-- Burnt"). Supplied art both: a gold dot for Ready is asked of Astra.
+	Art.apply(b, "ui_badge_info")
 	Ui.text({
 		Name = "Count",
 		Text = "",
@@ -565,8 +610,10 @@ local function buildLayout()
 	-- The HUD uses the free part of Roblox's top bar row; without one it takes a strip of
 	-- the main area instead.
 	local hudInTopbar = inset.Height >= 32 and inset.Width >= 300
-	local hudH = if hudInTopbar then inset.Height else 44
-	local top = if hudInTopbar then 0 else hudH
+	-- On a tall wide screen the row is taller than Roblox's own (HudPlan.rowHeight): the part
+	-- below Roblox's row comes off the stations, as the whole row does without a top bar.
+	local hudH = if hudInTopbar then HudPlan.rowHeight(inset.Height, size.Y, compact) else 44
+	local top = if hudInTopbar then hudH - inset.Height else hudH
 	-- The drawn bar fills 136 of its 144 px, so phones need a 74 px row (68 px bar) for the
 	-- visible bar to meet the 64 px nav floor.
 	local navH = if compact then 74 else math.clamp(math.round(size.Y * 0.11), 74, 120)
@@ -609,7 +656,7 @@ local function buildLayout()
 		Name = "Hud",
 		BackgroundTransparency = 1,
 		Position = if hudInTopbar then UDim2.fromOffset(inset.Min.X, inset.Min.Y) else UDim2.fromOffset(0, 0),
-		Size = if hudInTopbar then UDim2.fromOffset(inset.Width, inset.Height) else UDim2.new(1, 0, 0, hudH),
+		Size = if hudInTopbar then UDim2.fromOffset(inset.Width, hudH) else UDim2.new(1, 0, 0, hudH),
 		Parent = if hudInTopbar then topGui else root,
 	})
 	-- Astra's coral HUD strip runs the full width of the top row, behind Roblox's buttons too,
@@ -633,8 +680,8 @@ local function buildLayout()
 	-- sized from its text, so icon and value read as one object (QA-009).
 	local pillH = HudPlan.pillHeight(hudH, compact)
 	local pillScale = pillH / Assets.Meta.hudPill.height
-	local pillText = if compact then 16 else 22
-	local pillIcon = if compact then 28 else 32
+	local pillText = HudPlan.textSize(pillH, compact)
+	local pillIcon = if compact then 28 else math.round(32 * pillH / 44)
 	local left = Ui.new("Frame", { Name = "Left", BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 0), Size = UDim2.fromScale(0, 1), AutomaticSize = Enum.AutomaticSize.X, Parent = hud })
 	Ui.new("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal,
@@ -795,7 +842,7 @@ local function buildLayout()
 			levelW = widthOf(chef.level, chefShown.levelText),
 			shortLevelW = widthOf(chef.level, chefShown.shortText),
 			fractionW = widthOf(chef.fraction, chefShown.fraction),
-			ovenWordW = HudPlan.ovenWordWidth(compact, if compact then 16 else math.clamp(math.floor(ringSize * 0.4), 16, 22)),
+			ovenWordW = HudPlan.ovenWordWidth(compact, HudPlan.ovenTextSize(ringSize, compact)),
 			bannerW = if banner.Visible then widthOf(bannerText) else nil,
 		})
 		-- All three pills or none (HudPlan.stylePills): a pill missing a part means the row is
@@ -821,12 +868,16 @@ local function buildLayout()
 		ctx.connect(label:GetPropertyChangedSignal("TextBounds"), fitHud)
 	end
 	ctx.connect(banner:GetPropertyChangedSignal("Visible"), fitHud)
-	local function setChef(c: HudPlan.Chef)
+	-- `land`: XP just won lands on the pill (never on the first value after a rebuild).
+	local chefSet = false
+	local function setChef(c: HudPlan.Chef, land: boolean?)
 		if c.level == chefShown.level and c.into == chefShown.into and c.span == chefShown.span then
 			return
 		end
+		local grew = c.level > chefShown.level or (c.level == chefShown.level and c.into > chefShown.into)
 		chefShown = c
-		chef:set(c)
+		chef:set(c, land == true and grew and chefSet)
+		chefSet = true
 		fitHud()
 	end
 	chef:set(chefShown)
@@ -912,7 +963,9 @@ local function buildLayout()
 		ticketH = math.min(ticketH, math.round((railW - pad * 2) * 600 / 420))
 	end
 	local ticket = Widgets.railTicket(Vector2.new(railW - pad * 2, ticketH), compact)
-	ticket.frame.Position = UDim2.fromOffset(pad, pad + drop)
+	-- Hung by the middle of its top edge, so its settle (ctx.ticketFlight) swings from the clips.
+	ticket.frame.AnchorPoint = Vector2.new(0.5, 0)
+	ticket.frame.Position = UDim2.fromOffset(railW / 2, pad + drop)
 	ticket.frame.Parent = rail
 	local clipRail = Ui.new("ImageLabel", {
 		Name = "ClipRail",
@@ -1150,9 +1203,13 @@ local function buildLayout()
 	})
 	-- A tall screen draws the summary and level-up cards larger. The scale sits on the layer, so
 	-- everything the cards measure and move is in the same units (ui.cardArea).
-	local cardScale = if compact then 1 else ScreenArea.cardScale(size.Y)
+	-- Where the top bar's row reaches into the root (a tall screen, HudPlan.rowHeight) the card
+	-- layers start under it, so a card is centred in the room it can be seen in.
+	local cardTop = if hudInTopbar then top else 0
+	local cardScale = if compact then 1 else ScreenArea.cardScale(size.Y - cardTop)
+	summary.Position = UDim2.fromOffset(0, cardTop)
+	summary.Size = UDim2.new(1 / cardScale, 0, 1 / cardScale, -cardTop / cardScale)
 	if cardScale ~= 1 then
-		summary.Size = UDim2.fromScale(1 / cardScale, 1 / cardScale)
 		Ui.new("UIScale", { Name = "CardScale", Scale = cardScale, Parent = summary })
 	end
 	-- A tap anywhere on the summary skips its reward motion to the final values (Astra r15
@@ -1216,8 +1273,9 @@ local function buildLayout()
 		navTop = size.Y - navH,
 		summary = summary,
 		cardScale = cardScale,
+		cardTop = cardTop,
 		-- The summary layer's size in its own units.
-		cardArea = size / cardScale,
+		cardArea = Vector2.new(size.X, size.Y - cardTop) / cardScale,
 		summaryShift = nil,
 	}
 	-- The card that was up before the rebuild comes back (its old layer went with the old root).
@@ -1318,6 +1376,9 @@ function ctx.switchTo(name: string, how: (boolean | string)?)
 	-- and sounds between screens. Off, everything below the next block is skipped and a
 	-- switch is what it was before.
 	local between = moving and prototype("RestaurantariaScreenChange", NavPlan.SCREEN_CHANGE)
+	if changed and ctx.dropGrade then
+		ctx.dropGrade()
+	end
 	showTabs(name, instant, changed, if between then NAV_TRAVEL else NAV_SLIDE)
 	if not between then
 		ctx.station = name
@@ -1376,6 +1437,82 @@ end
 function ctx.selectTicket(id: number?)
 	ctx.selectedTicket = id
 	ctx.refresh()
+end
+
+-- An order just taken: its ticket flies from the guest to the rail (the UI plan: the ticket
+-- "flies from the guest to the rail when the order is taken"). A small paper with the order's
+-- number leaves the guest's head, grows along a low arc and lands where the ticket hangs; the
+-- ticket then settles on its clips with a soft knock. With no guest on screen the ticket only
+-- settles; with reduced motion it simply appears, as before. Supplied art: the ticket's paper.
+function ctx.ticketFlight(id: number, from: Vector2?)
+	if not ui then
+		return
+	end
+	if Motion.reduced() then
+		-- Nothing moves, but the order still has its sound (the standard keeps cues).
+		Motion.hook("cue", "thump", 1.5, 0.3)
+		return
+	end
+	local FLIGHT = 0.34
+	local ticket = ui.ticket.frame
+	if not ticket.Visible then
+		return
+	end
+	local hang = Motion.scale(ticket)
+	local function settle()
+		if ticket.Parent then
+			Motion.hook("cue", "thump", 1.5, 0.3)
+			Motion.pop(hang, 0.9, 1.04, 0.24)
+		end
+	end
+	if not from then
+		settle()
+		return
+	end
+	local root = ui.root
+	local rootAt = root.AbsolutePosition
+	local size = ticket.AbsoluteSize
+	local w = size.X
+	local h = math.round(w * 0.62)
+	local start = from - rootAt
+	local to = ticket.AbsolutePosition - rootAt + Vector2.new(w / 2, h / 2)
+	local paper = Ui.new("Frame", {
+		Name = "TicketFlight",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(start.X, start.Y),
+		Size = UDim2.fromOffset(w, h),
+		ZIndex = 15,
+		Parent = root,
+	})
+	Widgets.ticketBody(paper, w, h)
+	Ui.text({
+		Name = "Number",
+		Text = HudPlan.ticketText(id),
+		FontFace = Theme.Font.display,
+		TextSize = math.round(h * 0.36),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextWrapped = false,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 2,
+		Parent = paper,
+	})
+	local grow = Ui.new("UIScale", { Scale = 0.16, Parent = paper })
+	-- The ticket itself waits out of sight until the paper lands on it.
+	hang.Scale = 0.001
+	Motion.hook("cue", "whoosh", 1.3, 0.35)
+	local lift = math.max(36, math.abs(to.X - start.X) * 0.12)
+	Motion.run(paper, FLIGHT, function(p: number)
+		local e = p * p * (3 - 2 * p) -- ease in and out
+		local at = start:Lerp(to, e)
+		paper.Position = UDim2.fromOffset(at.X, at.Y - lift * math.sin(math.pi * p))
+		grow.Scale = 0.16 + 0.84 * e
+		paper.Rotation = -10 * (1 - e)
+	end, function()
+		paper:Destroy()
+		hang.Scale = 1
+		settle()
+	end)
 end
 
 local function refreshRail(snap: any)
@@ -1481,7 +1618,7 @@ local function levelStage(snap: any): SummaryLines.Stage
 	return { hold = hold, shown = ctx.levelShown }
 end
 
-local function refreshHud(snap: any)
+local function refreshHud(snap: any, land: boolean?)
 	local profile = snap.profile or {}
 	-- While the summary is open the HUD keeps the day just completed (QA-013): the save
 	-- counting the shift must not move it to the next day before the next shift starts.
@@ -1489,18 +1626,24 @@ local function refreshHud(snap: any)
 	ui.day.Text = HudPlan.dayText(day, ctx.compact)
 	-- The tutorial bonus is counted with the shift's coins until the save records both.
 	local total = (profile.tips or 0) + (if snap.recorded then 0 else snap.tips + (snap.tutorialBonus or 0))
-	ui.coins.Text = HudPlan.coinText(total, ctx.compact)
+	ui.coins.Text = HudPlan.coinText(math.max(total - ctx.coinsOwed, 0), ctx.compact)
 	-- The chef pill reads the saved XP alone, on the curve the shift summary uses: the shift's
 	-- own XP joins it when the save has counted the shift, as the summary's solid bar does.
 	-- A level changes at its level-up: while one is owed, or up and not yet handed over, the pill
 	-- keeps the level before it (full of XP), so the bar never names a level the player has not
 	-- been given yet.
 	local xp = profile.xp
+	-- The shift's own XP lands on the pill once the summary has shown it (its sequence over or
+	-- skipped): until then the pill keeps the XP the shift began with.
+	local landed = ctx.xpLanded == snap.shiftId
+	if snap.finished == true and snap.recorded == true and not landed and type(xp) == "number" then
+		xp = math.max(xp - (snap.xp or 0), 0)
+	end
 	local hold = levelStage(snap).hold
 	if hold and type(xp) == "number" then
 		xp = math.min(xp, Progression.levelStart(hold) - 1)
 	end
-	ui.setChef(HudPlan.chef(xp, Progression.curve))
+	ui.setChef(HudPlan.chef(xp, Progression.curve), land == true or (snap.finished == true and landed))
 end
 
 local function refreshBadges(snap: any)
@@ -1528,8 +1671,9 @@ end
 -- View receipt shows while the newest served order's receipt is filed (not on screen).
 local function refreshViewReceipt(snap: any)
 	local b = ui.viewReceipt
+	GradeCard.warm(ui.root)
 	local customer = if ctx.lastServed then ctx.customer(snap, ctx.lastServed) else nil
-	local open = ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil
+	local open = ctx.gradeCard ~= nil or (ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil)
 	-- Not while a serve is in flight either: its receipt is about to play.
 	local show = customer ~= nil and customer.result ~= nil and not open and not snap.finished and ctx.serving == 0
 	if show ~= b.frame.Visible then
@@ -1545,9 +1689,24 @@ local function refreshSummary(snap: any)
 	local summary = ui.summary
 	-- The last order's result stays in front until it is closed, then the summary shows
 	-- (Astra Reply 23); closing it refreshes, which lands here again.
-	local waiting = snap.finished == true and (ctx.serving > 0 or (ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil))
+	local waiting = snap.finished == true and (ctx.serving > 0 or ctx.gradeCard ~= nil or (ctx.resultCard ~= nil and ctx.resultCard.Parent ~= nil))
 	summary.Visible = snap.finished == true and not waiting
+	-- The rail's own "Shift complete" note would show round the card's edge (cut off by it on a
+	-- phone); the card says it.
+	if summary.Visible then
+		ui.railNote.frame.Visible = false
+	end
 	ui.hudScrim.Visible = (snap.finished == true and not waiting) or ctx.paper ~= nil
+	-- Over the summary or a paper card the top bar is warmed like the room behind the card,
+	-- never darkened.
+	local band = ui.hudScrim
+	local warmBand = summary.Visible or ctx.paper ~= nil
+	if warmBand ~= (band:GetAttribute("Warm") == true) then
+		band:SetAttribute("Warm", warmBand)
+		band.ImageTransparency = if warmBand then 1 else Motion.T.scrim
+		band.BackgroundColor3 = Theme.Light.warmRoom
+		band.BackgroundTransparency = if warmBand then 1 - Theme.Light.warmRoomStrength else 1
+	end
 	if waiting then
 		return
 	end
@@ -1593,23 +1752,41 @@ local function refreshSummary(snap: any)
 		ctx.summaryShow = nil
 	end
 	Ui.clear(summary)
-	local scrim = Ui.new("ImageLabel", {
-		Name = "Scrim",
-		BackgroundTransparency = 1,
-		ScaleType = Enum.ScaleType.Stretch,
-		ImageTransparency = 1,
-		ZIndex = 20,
-		Parent = summary,
-	})
+	-- The room behind is warmed and blurred, never darkened (Lawson, 22 Dec 2026: the level-up's
+	-- look for this screen). A blur only reaches the 3D room, so over a 2D station the warmth
+	-- is stronger. The level-up fades this room into its own and back (LevelUpCard).
+	local Lighting = game:GetService("Lighting")
+	local scrim = Ui.new("Frame", { Name = "Scrim", BackgroundColor3 = Theme.Light.warmRoom, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 20, Parent = summary })
 	ScreenArea.coverSides(scrim)
-	Art.apply(scrim, "ui_scrim")
+	local stale = Lighting:FindFirstChild("SummaryBlur")
+	if stale then
+		stale:Destroy()
+	end
+	local blur = Instance.new("BlurEffect")
+	blur.Name = "SummaryBlur"
+	blur.Size = 0
+	blur.Enabled = summary.Visible
+	blur.Parent = Lighting
+	local shown = summary:GetPropertyChangedSignal("Visible"):Connect(function()
+		blur.Enabled = summary.Visible
+	end)
+	scrim.Destroying:Connect(function()
+		shown:Disconnect()
+		blur:Destroy()
+	end)
+	local warmth = if ctx.station == "Order" then Theme.Light.warmRoomStrength else 0.55
+	local function room(p: number)
+		scrim.BackgroundTransparency = 1 - warmth * p
+		blur.Size = Theme.Light.blur * p
+		if band:GetAttribute("Warm") == true then
+			band.BackgroundTransparency = 1 - Theme.Light.warmRoomStrength * p
+		end
+	end
 	if cue.revealEarnings and not Motion.reduced() then
-		-- On the motion clock with the panel's entry, to the backdrop's resting depth.
-		Motion.run(Motion.keyOf(scrim, "fade"), Motion.T.panelEnter, function(p)
-			scrim.ImageTransparency = 1 - (1 - Motion.T.scrim) * p
-		end)
+		-- On the motion clock with the panel's entry.
+		Motion.run(Motion.keyOf(scrim, "fade"), Motion.T.panelEnter, room)
 	else
-		scrim.ImageTransparency = Motion.T.scrim
+		room(1)
 	end
 	ctx.summarySnap = snap
 	local view = SummaryCard.build(summary, area, ctx.compact, model, function()
@@ -1658,9 +1835,20 @@ local function refreshSummary(snap: any)
 				ctx.openShop()
 			end
 		end
-		else nil)
+		else nil, function(slot: GuiObject, px: number, guest: any): boolean
+		-- A guest's face on the card: the avatar the room showed for them (or their look's own).
+		local order = ui.stations.Order
+		return AvatarFace.fill(slot, px, guest.look, if order.avatarOf then order.avatarOf(guest) else nil)
+	end)
 	ctx.summaryShape = shape
-	ctx.summaryShow = SummaryCard.show(view, model, cue)
+	ctx.summaryShow = SummaryCard.show(view, model, cue, function()
+		-- The card has shown the shift's XP: it lands on the top bar's pill.
+		if ctx.xpLanded ~= snap.shiftId then
+			ctx.xpLanded = snap.shiftId
+			local latest = ctx.snapshot
+			refreshHud(if latest and latest.shiftId == snap.shiftId then latest else snap, true)
+		end
+	end)
 end
 
 -- The level-up card: over the summary once the shift's XP is saved and a perk choice is owed,
@@ -1708,7 +1896,7 @@ local function refreshLevelUp(snap: any)
 			bar = if ctx.summaryShow then ctx.summaryShow.view.track else nil,
 			flip = function(level: number)
 				ctx.levelShown = level
-				refreshHud(ctx.snapshot)
+				refreshHud(ctx.snapshot, true)
 				Shine.sheen(nil, ui.chefFrame, { life = 0.5, z = 6, peak = 0.35, corner = UDim.new(1, 0) })
 				-- The summary's bar starts the new level and fills to where the XP stands. From the
 				-- newest snapshot: the summary's own is not renewed by a perk choice.
@@ -1749,6 +1937,22 @@ local function refreshPaper(snap: any)
 	elseif snap.card and not snap.finished and ctx.dayCardShift ~= snap.shiftId then
 		ctx.dayCardShift = snap.shiftId
 		showPaper("day")
+	end
+end
+
+-- The grade card leaves at once (the player moved to another station, or served again): coins
+-- still in the air are counted in.
+function ctx.dropGrade()
+	local card = ctx.gradeCard
+	ctx.gradeCard = nil
+	if card then
+		card:destroy()
+	end
+	if ctx.coinsOwed ~= 0 then
+		ctx.coinsOwed = 0
+		if ui and ctx.snapshot then
+			refreshHud(ctx.snapshot)
+		end
 	end
 end
 
@@ -2068,7 +2272,16 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 		local order = ui.stations.Order
 		if order.react then
 			local rect: Rect
-			if receipt and receiptSize then
+			if GradeCard.available() then
+				-- The grade card will land in the middle of the room: the guest's words keep
+				-- clear of its badge, or are read first where they cannot (ServeReaction's own
+				-- wait). Before, the bubble avoided the old receipt's place on the right and the
+				-- badge covered it (the handoff review of 23 Dec 2026).
+				local rootAt, rootSize = ui.root.AbsolutePosition, ui.root.AbsoluteSize
+				local railX = ui.toastHolder.AbsolutePosition.X - rootAt.X
+				local x0, y0, x1, y1 = GradePlan.badgeBox(Vector2.new(math.max(railX, rootSize.X * 0.5) / 2, ui.navTop * 0.42), rootSize.Y)
+				rect = Rect.new(rootAt.X + x0, rootAt.Y + y0, rootAt.X + x1, rootAt.Y + y1)
+			elseif receipt and receiptSize then
 				local right = ui.root.AbsolutePosition.X + ui.root.AbsoluteSize.X - 17
 				local top = ui.toastHolder.AbsolutePosition.Y
 				rect = Rect.new(right - receiptSize.X, top, right, top + receiptSize.Y)
@@ -2150,6 +2363,49 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 			if not Motion.reduced() then
 				Motion.settle(toast, 6, ServeSequence.T.reducedFade + 0.04)
 			end
+		elseif ctx.station == "Order" and GradeCard.available() then
+			-- Lawson, 22 Dec 2026: the grade gets the level-up's burst, impact and lettering.
+			-- It plays in the middle of the room once the guest has reacted; the receipt is
+			-- filed at once and waits behind "View receipt". A new serve replaces it.
+			toast.Visible = false
+			leave()
+			ctx.dropGrade()
+			local pending = { destroy = function() end }
+			local paid: number = model.coins or 0
+			ctx.gradeCard = pending
+			ctx.coinsOwed = paid
+			refreshHud(ctx.snapshot)
+			Motion.after(Motion.keyOf(ui.root, "grade"), lead, function()
+				if ctx.gradeCard ~= pending then
+					return
+				end
+				local rootAt, rootSize = ui.root.AbsolutePosition, ui.root.AbsoluteSize
+				local railX = ui.toastHolder.AbsolutePosition.X - rootAt.X
+				local pill = ui.coins.Parent :: GuiObject
+				local shown: any
+				shown = GradeCard.show(ui.root, rootSize, compact, model, {
+					from = ui.stations.Order.headPoint(customer.id),
+					centre = Vector2.new(math.max(railX, rootSize.X * 0.5) / 2, ui.navTop * 0.42),
+					floor = ui.navTop,
+					wallet = pill,
+					receipt = ui.viewReceipt.frame,
+					landed = function(n: number, of: number)
+						ctx.coinsOwed = paid - GradePlan.counted(0, paid, n, of)
+						refreshHud(ctx.snapshot)
+						if not Motion.reduced() then
+							Motion.pop(Motion.scale(pill), 1, 1.16, 0.16)
+						end
+					end,
+					gone = function()
+						if ctx.gradeCard == shown then
+							ctx.gradeCard = nil
+							ctx.coinsOwed = 0
+							ctx.refresh()
+						end
+					end,
+				})
+				ctx.gradeCard = shown
+			end)
 		else
 			receipt:play(tl)
 		end
@@ -2280,6 +2536,7 @@ function ctx.refresh()
 			ctx.shop:refresh(snap)
 		end
 	end
+	ctx.underShop()
 end
 
 Remote.onSnapshot = function(snap: any)
@@ -2353,13 +2610,41 @@ RunService.RenderStepped:Connect(function()
 		if pizza then
 			local customer = ctx.customer(snap, pizza.ticketId)
 			baking = ctx.ovenStatus(customer.order.bake, now - pizza.bakeStart)
-			alert = alert or baking.alert
+			alert = alert or baking.burnt == true
 		end
 		if slot:setOven(snap, i, ctx.freshOven, Config.Oven.startWorking, baking).consumesFresh then
 			ctx.freshOven = false
 		end
+		-- An oven that reaches Ready, Overdone or Burnt calls out wherever the player is
+		-- (HudPlan.ovenCall, once per state): its pill pops and it rings, a bell for Ready, a
+		-- low note past it, a knock when burnt; the Bake station answers with its own plate.
+		ctx.ovenSaid = ctx.ovenSaid or {}
+		local said, call = HudPlan.ovenCall(ctx.ovenSaid[i], pizza and pizza.id, baking and baking.state)
+		ctx.ovenSaid[i] = said
+		if call and not snap.finished then
+			local cue = OVEN_CUE[call]
+			if cue then
+				Motion.hook("cue", cue[1], cue[2], cue[3])
+			end
+			if not Motion.reduced() then
+				Motion.pop(Motion.scale(slot.frame), 1, if call == "ready" then 1.16 else 1.1, 0.3)
+			end
+			local bake = ui.stations.Bake
+			if bake and bake.called then
+				bake.called(i, call)
+			end
+			-- The Bake tab answers too: its count hops, and the tab itself when the player is
+			-- somewhere else and a pizza is ready.
+			if not Motion.reduced() then
+				Motion.pop(Motion.scale(ui.tabs.Bake.badge), 1, 1.3, 0.3)
+			end
+			if call == "ready" then
+				ctx.nudge("Bake")
+			end
+		end
 	end
-	-- Bake's count is teal while pizzas just bake, red once one needs taking out.
+	-- Bake's count is teal while pizzas bake and when one is ready (the oven's call, the bell and
+	-- the top bar's pill say so); red only once a pizza is burnt.
 	if alert ~= ui.bakeAlert then
 		ui.bakeAlert = alert
 		Art.apply(ui.tabs.Bake.badge, if alert then "ui_badge_alert" else "ui_badge_info")
@@ -2381,10 +2666,17 @@ RunService.RenderStepped:Connect(function()
 	-- reason (why its action is unavailable and what to do next).
 	local status = if current and current.status and not snap.finished then current.status(snap, now) else nil
 	local line = if hint and hint.text ~= "" then hint else status
-	if ctx.railEmpty then
+	-- Not under the grade card either: its chips and advice lie over the strip while it plays.
+	if ctx.railEmpty or (ctx.gradeCard and ctx.gradeCard.holder) then
 		line = nil
 	end
-	ui.hintStrip:set(line and line.text, line and line.legend)
+	-- The picture before the line: the step's own where the station names one (Make), else the
+	-- station's tab picture.
+	local picture: string? = nil
+	if line and current then
+		picture = line.icon or (if current.picture then current.picture(snap) else nil) or NavPlan.tabPicture(ctx.station, false)
+	end
+	ui.hintStrip:set(line and line.text, line and line.legend, picture)
 	-- Anything shown again (the strip, the summary, a station) gets back art freed while hidden.
 	Art.restore(Players.LocalPlayer.PlayerGui)
 	ui.stations.Order.tick(now)

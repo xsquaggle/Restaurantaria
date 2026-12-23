@@ -266,7 +266,9 @@ end
 -- The line under the banner. The perk a player picks counts from the next day's shift
 -- (ShiftService applies choices between shifts).
 LevelUpPlan.CHOOSE = "Choose 1 perk!"
-LevelUpPlan.CHOOSE_NOTE = "Starts next day"
+-- When a perk starts and how long it lasts (Lawson, 22 Dec 2026: "says when the perk starts,
+-- but not how long it lasts"). A perk is kept for as long as the business is run.
+LevelUpPlan.CHOOSE_NOTE = "Starts next day, stays with your pizzeria"
 LevelUpPlan.UNLOCKED = "UNLOCKED!"
 LevelUpPlan.SAVE_FAILED = "Couldn't save your choice. Try again."
 
@@ -445,11 +447,24 @@ LevelUpPlan.STAGE = {
 	-- The deal: px of travel and each card's tilt as it arrives.
 	dealTravel = 100,
 	dealTilt = { -10, 7, 11 },
-	-- Your turn: the cards take turns hopping.
-	hopEvery = 2.8,
-	hop = 9,
+	-- Your turn (Lawson, 22 Dec 2026: "more movement while the choices are on screen"): the
+	-- cards never quite rest (a slow float and sway, each out of step), take turns hopping with
+	-- a wiggle, their pictures rock, light sweeps them, sparkles come and go round the panel,
+	-- and the hat, the title marks, the gold one of the question and the topping take turns.
+	floatPx = 3,
+	floatEvery = 3.2,
+	swayDeg = 0.8,
+	swayEvery = 4.1,
+	hopEvery = 2.4,
+	hop = 12,
+	hopWiggle = 2.4,
 	sheenEvery = 3.6,
 	hatEvery = 4.4,
+	marksEvery = 3.1,
+	oneEvery = 3.3,
+	toppingEvery = 4.7,
+	twinkleEvery = 2.3,
+	twinkle = 0.7,
 }
 
 -- The pick and what follows it, seconds from the press being let go.
@@ -461,10 +476,14 @@ LevelUpPlan.PICK = {
 	chosenRest = 1.08,
 	chosenPeak = 1.122,
 	chosenLift = 6,
-	othersDrop = 30,
-	othersTip = 7,
-	othersFade = 0.62,
-	othersTo = 0.92,
+	-- The cards not picked drop, tip and are gone (Lawson, 22 Dec 2026: they "sit there looking
+	-- dead"): they fade away as they fall, and the chosen card takes the middle of the row.
+	othersDrop = 46,
+	othersTip = 9,
+	othersFadeAt = 0.12,
+	othersFade = 0.3,
+	othersTo = 0.9,
+	centreAt = 0.42,
 	-- The check stamps down inside the corner from checkPeak times its size.
 	checkAt = 0.2,
 	checkIn = 0.12,
@@ -473,7 +492,7 @@ LevelUpPlan.PICK = {
 	-- The reward goes home `hold` after the pick at the earliest (and not before the save has
 	-- the choice): the perk's picture pulls back and flies to the level pill, the topping to
 	-- the Make tab; the level-up leaves as one piece; the summary comes back.
-	hold = 1.15,
+	hold = 1.6,
 	pull = 0.12,
 	fly = 0.44,
 	toppingAt = 0.18,
@@ -488,7 +507,7 @@ LevelUpPlan.PICK = {
 	-- A refused save: the card shakes its head and everything comes back.
 	shake = 0.34,
 	shakePx = 7,
-	restore = 0.2,
+	restore = 0.3,
 }
 
 -- The chosen card's check: its diameter and how far its centre lies inside the card's upper
