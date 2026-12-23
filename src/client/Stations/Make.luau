@@ -638,35 +638,61 @@ function Make.new(ctx: any, container: Frame)
 		local gaugeH = gaugeW * meta.height / meta.width
 		local textSize = if compact then 14 else math.clamp(math.round(gaugeW / 8), 18, 24)
 		local blockH = textSize + 4 + gaugeH
+		-- Where the cell has the room (not beside Undo on a phone) the word and the bar stand on
+		-- the house kit's card, as the Order room's name tags do, and the word is in the display
+		-- face (Lawson, 23 Dec 2026: the "Running low" text and yellow bar "feel plain and
+		-- don't match the rest of the UI").
+		local plated = not compact and Art.has("lvl_card")
+		local plateX, plateY = if plated then 16 else 0, if plated then 10 else 0
+		local plateLip = if plated then math.round(Assets.Meta.levelCard.lip * 0.5) else 0
 		gauge = Ui.new("Frame", {
 			Name = "CheeseLeft",
 			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(x + (cellW - gaugeW) / 2, y + (cellH - blockH) / 2),
-			Size = UDim2.fromOffset(gaugeW, blockH),
+			Position = UDim2.fromOffset(x + (cellW - gaugeW) / 2 - plateX, y + (cellH - blockH) / 2 - plateY),
+			Size = UDim2.fromOffset(gaugeW + 2 * plateX, blockH + 2 * plateY + plateLip),
 			ZIndex = 5,
 			Visible = false,
 			Parent = dough,
 		})
+		if plated then
+			Widgets.piece("Plate", "lvl_card", Assets.Meta.levelCard, 0.5, { Size = UDim2.fromScale(1, 1), ZIndex = 5, Parent = gauge })
+		end
 		gaugeLabel = Ui.text({
 			Name = "Count",
 			Text = "",
-			FontFace = Theme.Font.bodySemi,
+			FontFace = if plated then Theme.Font.display else Theme.Font.bodySemi,
 			TextSize = textSize,
 			TextColor3 = C.ink,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			Size = UDim2.new(1, 0, 0, textSize + 2),
+			Position = UDim2.fromOffset(plateX, plateY),
+			Size = UDim2.fromOffset(gaugeW, textSize + 2),
 			ZIndex = 6,
 			Parent = gauge,
 		})
 		local track = Ui.new("ImageLabel", {
 			Name = "Track",
 			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(0, textSize + 4),
+			Position = UDim2.fromOffset(plateX, plateY + textSize + 4),
 			Size = UDim2.fromOffset(gaugeW, gaugeH),
 			ZIndex = 6,
 			Parent = gauge,
 		})
 		Art.apply(track, "ui_cheese_remaining_track")
+		-- Running low: a warm glow breathes round the bar (fx_oven_glow in its own colours, as
+		-- the patience bar's red one says "nearly out"); it stops when the shaker is empty. It
+		-- lies behind the track (over the track's dark channel it turned olive).
+		cz.lowGlow = Ui.new("ImageLabel", {
+			Name = "Low",
+			BackgroundTransparency = 1,
+			ImageTransparency = 1,
+			ScaleType = Enum.ScaleType.Stretch,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(plateX + gaugeW / 2, plateY + textSize + 4 + gaugeH / 2),
+			Size = UDim2.fromOffset(gaugeW * 1.16, gaugeH * 2.1),
+			ZIndex = 5,
+			Parent = gauge,
+		})
+		Art.apply(cz.lowGlow, "fx_oven_glow")
 		local k = gaugeW / meta.width
 		gaugeClip = Ui.new("Frame", {
 			Name = "Clip",
@@ -1563,6 +1589,11 @@ function Make.new(ctx: any, container: Frame)
 	end
 
 	local function hold(kind: string, input: InputObject): any
+		-- A hand on the tools takes the work back: "Excellent" clears off it, and the step no
+		-- longer moves on by itself (cz.pressed, set where the wait is kept).
+		if cz.pressed then
+			cz.pressed()
+		end
 		return { kind = kind, input = input, mouse = isMouseButton(input), button = input.UserInputType, began = os.clock() }
 	end
 
@@ -2029,6 +2060,16 @@ function Make.new(ctx: any, container: Frame)
 		if isPress(input) then
 			dropStale(input)
 		end
+		if isPress(input) and not live and current and shown(current).step == "sauce" and cz.goNext then
+			-- The bowl is the next step's tool (Lawson, 23 Dec 2026: "clicking the visible cheese
+			-- bowl during sauce could take the player straight to cheese instead of requiring
+			-- Next: cheese"): with enough sauce on, a press on it moves on as Next would, and the
+			-- same press picks the shaker up. Without, nothing happens: the bowl is still dim
+			-- and the strip says what the sauce needs.
+			if not cz.goNext() or shown(current).step ~= "cheese" then
+				return
+			end
+		end
 		if isPress(input) and not live and current and shown(current).step == "cheese" then
 			if shakerOn then
 				-- A second tap puts the shaker back.
@@ -2238,9 +2279,17 @@ function Make.new(ctx: any, container: Frame)
 		worthyMemo = { sig = sig, worthy = w }
 		return w
 	end
-	local function showPraise()
+	-- `landing`: the word comes down on the pizza first (Praise.land) and its chip then waits in
+	-- the slot until the step moves on; without it (a step left by Next, or praised again after
+	-- the hand came back) the chip alone, for `stay` seconds when given.
+	local function showPraise(landing: boolean?, stay: number?)
 		local slotY = if gaugeInline then stepsY + cellH / 2 else stepsY + stripH + (cellH - stripH) / 2
-		Praise.show(frame, Vector2.new(stepsX + gridW / 2, slotY), compact, gridW)
+		local rest = Vector2.new(stepsX + gridW / 2, slotY)
+		if landing then
+			Praise.land(frame, { at = Vector2.new(cx, cy), span = mat, rest = rest, restW = gridW, compact = compact, stay = stay or Praise.AUTO })
+		else
+			Praise.show(frame, rest, compact, gridW, stay)
+		end
 	end
 	-- The step whose chip already showed by itself (pizza id | step), so Next never shows it twice.
 	local praisedKey: string? = nil
@@ -2262,6 +2311,7 @@ function Make.new(ctx: any, container: Frame)
 		end
 		return true
 	end
+	cz.goNext = goNext
 	-- "Send to oven" straight from the cheese step, for a pizza with no toppings to add (Lawson
 	-- 2026-12-02 asked for the shortcut as a second option on hover; 2026-12-22: that option
 	-- "doesn't fit very well and seems to pop up too quickly"). So there is one button in one
@@ -2274,12 +2324,19 @@ function Make.new(ctx: any, container: Frame)
 	local directPulsed: number? = nil -- the pizza whose button has hopped
 	local coverCheck = { id = nil :: number?, count = -1, value = false } -- the "cheese all over" answer and what it is for
 	local nextButton = Widgets.button("Next: sauce", function()
+		-- The step before this one moved on by itself a moment ago: a press this soon was meant
+		-- for it (its Next stood here), so it is not this step's Next or Send. The next one counts.
+		if ctx.justMoved and ctx.justMoved() and cz.nextButton then
+			cz.nextButton:forgive()
+			return
+		end
 		local id = if current then current.id else nil
 		local toOven = direct
 		if goNext() and toOven then
 			ovenAfter = id
 		end
 	end)
+	cz.nextButton = nextButton
 	nextButton.frame.Size = UDim2.fromScale(1, 1)
 	nextButton.frame.Visible = false
 	nextButton.frame.Parent = ctx.actionHost("Topping")
@@ -2298,6 +2355,7 @@ function Make.new(ctx: any, container: Frame)
 			endLive(false)
 			putShakerBack()
 			cue:clear()
+			Praise.clear(frame)
 		end
 		current = focus
 		-- The board shows the dough, sauce and cheese steps; the toppings step is the Topping
@@ -2386,7 +2444,14 @@ function Make.new(ctx: any, container: Frame)
 				direct = toOven
 				nextButton:setIcon(if direct then "icon_oven_white" else nil)
 			end
-			nextButton:setLabel(if busy then (if direct then "Sending..." else "Adding...") elseif direct then "Send to oven" elseif compact then "Next" else nextLabel)
+			-- The label, and on it the count of the wait before an Excellent step moves on (cz.countNext).
+			cz.nextBase = if busy then (if direct then "Sending..." else "Adding...") elseif direct then "Send to oven" elseif compact then "Next" else nextLabel
+			cz.nextCount = nil
+			if cz.countNext then
+				cz.countNext()
+			else
+				nextButton:setLabel(cz.nextBase)
+			end
 			-- One hop when the cheese is all over, the tutorial's own check (enough pinches on the
 			-- pizza, spread evenly, no bare-patch advice), looked at once per pinch count and
 			-- never while a pour is held, so it answers the release. Once a pizza, never under
@@ -2410,7 +2475,9 @@ function Make.new(ctx: any, container: Frame)
 			crock.ImageTransparency = if flourAllowed() then 0 else 0.45
 			tub.ImageTransparency = if phase == "dough" then 0 else 0.45
 			pot.ImageTransparency = if step == "sauce" then 0 else 0.45
-			bowl.ImageTransparency = if step == "cheese" then 0 else 0.45
+			-- The bowl is lit on its own step, and on the sauce step once the sauce is enough:
+			-- a press on it then moves on to the cheese (the bowl's handler).
+			bowl.ImageTransparency = if step == "cheese" or (step == "sauce" and canFinish(m)) then 0 else 0.45
 			redraw()
 		end
 	end
@@ -2452,9 +2519,14 @@ function Make.new(ctx: any, container: Frame)
 			return
 		end
 		praisedKey = key
-		showPraise()
+		-- The word lands on the pizza the first time a step earns it; praised again after the
+		-- hand came back, the chip alone says so. Either way the step waits Praise.AUTO
+		-- seconds, counted on Next, before it moves on by itself.
+		showPraise(cz.landed ~= key, Praise.AUTO)
+		cz.landed = key
 		autoPending = key
-		Motion.after(autoKey, Praise.ENTER + Praise.HOLD, function()
+		cz.autoUntil = os.clock() + Praise.AUTO
+		Motion.after(autoKey, Praise.AUTO, function()
 			autoPending = nil
 			local now = if current then shown(current) else nil
 			if live or not now or current.id .. "|" .. now.step ~= key or not stepWorthy(now) or not canFinish(now) then
@@ -2464,8 +2536,19 @@ function Make.new(ctx: any, container: Frame)
 				end
 				return
 			end
+			ctx.stepMovedAt = os.clock()
 			goNext()
 		end)
+	end
+	-- A press on the tools while the step waits: the wait is over and the work is clear. Once
+	-- the hand is off and the step is still Excellent, it is praised and waits again.
+	function cz.pressed()
+		Praise.clear(frame)
+		if autoPending then
+			Motion.stop(autoKey)
+			autoPending = nil
+			praisedKey = nil
+		end
 	end
 	-- "Excellent" is showing and the step is about to move on by itself: no "tap Next" (or any
 	-- other step line) under it. A fresh press, another ticket or the step moving on ends this.
@@ -2474,6 +2557,22 @@ function Make.new(ctx: any, container: Frame)
 			return false
 		end
 		return autoPending == current.id .. "|" .. shown(current).step
+	end
+	-- The wait counts down on the button that skips it: "Next: sauce  3", then 2, then 1, with
+	-- a small hop on each count. Not on "Send to oven": nothing sends a pizza by itself.
+	function cz.countNext()
+		local left = 0
+		if quietForExcellent() and not direct and cz.autoUntil then
+			left = math.clamp(math.ceil(cz.autoUntil - os.clock()), 1, math.ceil(Praise.AUTO))
+		end
+		if left ~= cz.nextCount then
+			local first = cz.nextCount == nil
+			cz.nextCount = left
+			nextButton:setLabel(if left > 0 then cz.nextBase .. "  " .. left else cz.nextBase)
+			if left > 0 and not first and not Motion.reduced() then
+				Motion.pop(nextScale, 1, 1.05, 0.2)
+			end
+		end
 	end
 
 	function station.tick(now: number)
@@ -2485,6 +2584,7 @@ function Make.new(ctx: any, container: Frame)
 		end
 		readyPulse()
 		autoExcellent()
+		cz.countNext()
 		-- A base key drawn before its picture loaded: draw again once it has (drawDough).
 		if waitKey and waitKey.IsLoaded then
 			waitKey = nil
@@ -2528,6 +2628,10 @@ function Make.new(ctx: any, container: Frame)
 			end
 		end
 		-- The supply bars drain toward the true share.
+		if cz.lowGlow then
+			local low = cz.gaugeState == "low" and gauge.Visible
+			cz.lowGlow.ImageTransparency = if not low then 1 elseif Motion.reduced() then 0.55 else 1 - 0.55 * (0.5 + 0.5 * math.sin(os.clock() * math.pi * 2 / Widgets.MOOD.pulse))
+		end
 		if cz.shareShown ~= nil and cz.shareTarget ~= nil and cz.shareShown ~= cz.shareTarget then
 			cz.applyShare(CheeseCoach.ease(cz.shareShown, cz.shareTarget, dt, CheeseCoach.SUPPLY_EASE))
 		end

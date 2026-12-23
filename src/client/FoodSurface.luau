@@ -24,6 +24,15 @@
 -- arrives); `image` gives material tiles sampling a map that covers the dough-local square
 -- -span..span (ImageRect), so neighbouring tiles show one continuous material. Tints and
 -- transparency are set on every tile (no group).
+--
+-- Except a surface that fades in or out over what is under it (`group`; 23 Dec 2026). On a
+-- dough rolled at an angle the tiles overlap by `pad`, and while such a surface was partly
+-- clear every overlap showed twice as solid: a grid of fine lines across the pizza as the
+-- sauce cooked and the cheese melted (Lawson: "I noticed small lines appearing in the cheese";
+-- reproduced with an oval in the oven). A grouped surface draws its tiles solid into one
+-- CanvasGroup and fades the group, so an overlap is drawn once. Where the engine draws a
+-- CanvasGroup as plain frames (low memory) the surface shows solid as soon as it starts to
+-- appear: a step instead of a fade, and no lines.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -66,6 +75,7 @@ export type Options = {
 	imagePx: number?, -- the material map's size in px
 	span: number?, -- the material map's half width, dough-local
 	pad: number?, -- px each tile reaches past its square on a turned view (default PAD)
+	group: boolean?, -- fades as one picture (see the header)
 }
 
 export type Surface = {
@@ -76,11 +86,12 @@ export type Surface = {
 	setImage: (Surface, name: string) -> (),
 	clear: (Surface) -> (),
 	count: (Surface) -> number,
-	folder: Frame,
+	folder: GuiObject,
 }
 
 function FoodSurface.new(parent: GuiObject, zIndex: number, name: string, options: Options): Surface
-	local folder = Instance.new("Frame")
+	local grouped = options.group == true
+	local folder: GuiObject = if grouped then Instance.new("CanvasGroup") else Instance.new("Frame")
 	folder.Name = name
 	folder.BackgroundTransparency = 1
 	folder.Size = UDim2.fromScale(1, 1)
@@ -129,10 +140,10 @@ function FoodSurface.new(parent: GuiObject, zIndex: number, name: string, option
 		if useImage then
 			local img = el :: ImageLabel
 			img.ImageColor3 = c
-			img.ImageTransparency = lookTransparency
+			img.ImageTransparency = if grouped then 0 else lookTransparency
 		else
 			el.BackgroundColor3 = c
-			el.BackgroundTransparency = lookTransparency
+			el.BackgroundTransparency = if grouped then 0 else lookTransparency
 		end
 	end
 
@@ -253,8 +264,15 @@ function FoodSurface.new(parent: GuiObject, zIndex: number, name: string, option
 		if color == lookColor and transparency == lookTransparency then
 			return
 		end
+		local recolour = color ~= lookColor
 		lookColor, lookTransparency = color, transparency
 		folder.Visible = transparency < 1
+		if grouped then
+			(folder :: CanvasGroup).GroupTransparency = transparency
+			if not recolour then
+				return
+			end
+		end
 		for i = 1, shown do
 			paint(pool[i], tints[i])
 		end

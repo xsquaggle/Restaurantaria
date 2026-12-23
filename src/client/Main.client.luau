@@ -219,6 +219,8 @@ local ctx: any = {
 	serving = 0,
 	-- When the game last took the player back to Order by itself (after a serve).
 	autoReturnAt = -math.huge,
+	-- When a Make step last moved on by itself (an Excellent step, after its wait).
+	stepMovedAt = -math.huge,
 	-- The coin shop's entry, set by the shop once it exists: the shift summary then offers
 	-- Shop beside Next Day. Nil until then, so the summary never shows a Shop that leads
 	-- nowhere (no dead buttons).
@@ -292,6 +294,13 @@ end
 -- in the same place on the rail, so a press this soon was meant for Serve.
 function ctx.justReturned(): boolean
 	return os.clock() - ctx.autoReturnAt < ServeSequence.T.takeGuard
+end
+
+-- True just after a Make step moved on by itself: the next step's button stands in the same
+-- place on the rail, so a press this soon was meant for the step before (Lawson, 23 Dec 2026:
+-- "the automatic step change can coincide with a click on Next").
+function ctx.justMoved(): boolean
+	return os.clock() - ctx.stepMovedAt < ServeSequence.T.takeGuard
 end
 
 function ctx.connect(signal: RBXScriptSignal, fn: (...any) -> ())

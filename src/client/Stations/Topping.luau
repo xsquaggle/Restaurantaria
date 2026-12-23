@@ -389,7 +389,16 @@ function Topping.new(ctx: any, container: Frame)
 			end)
 		end
 	end
-	local send = Widgets.button("Send to oven", sendNow)
+	local send: Widgets.Button
+	send = Widgets.button("Send to oven", function()
+		-- Brought here a moment ago by a step that moved on by itself: Next stood in this same
+		-- place, so a press this soon was meant for it, not for the oven. The next one counts.
+		if ctx.justMoved and ctx.justMoved() then
+			send:forgive()
+			return
+		end
+		sendNow()
+	end)
 	send:setIcon("icon_oven_white")
 	send.frame.Size = UDim2.fromScale(1, 1)
 	send.frame.Parent = ctx.actionHost("Topping")

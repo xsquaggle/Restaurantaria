@@ -453,9 +453,9 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 	-- of the next state fading in over it (BASE_STATES), and the piles are heap stamps.
 	local strictSurface = FoodSurface.new(cheeseLayer, -3, "Strict", { color = CHEESE_RAW })
 	local baseSurface = if batch1
-		then FoodSurface.new(cheeseLayer, -3, "Base", { image = baseArt("even", "melted"), imagePx = BASE_PX, span = 1 })
+		then FoodSurface.new(cheeseLayer, -3, "Base", { image = baseArt("even", "melted"), imagePx = BASE_PX, span = 1, group = true })
 		else FoodSurface.new(cheeseLayer, -3, "Base", { color = CHEESE_COLORS[1].color })
-	local baseUpper = if batch1 then FoodSurface.new(cheeseLayer, -2, "BaseUpper", { image = baseArt("even", "golden"), imagePx = BASE_PX, span = 1 }) else nil
+	local baseUpper = if batch1 then FoodSurface.new(cheeseLayer, -2, "BaseUpper", { image = baseArt("even", "golden"), imagePx = BASE_PX, span = 1, group = true }) else nil
 	local pileSurface = FoodSurface.new(cheeseLayer, -1, "Piles", { color = CHEESE_COLORS[1].color })
 	local pileLayer = Ui.new("Frame", { Name = "PileStamps", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = -1, Parent = cheeseLayer })
 	-- Slice 8a sauce surfaces ("surface" mode): the raw material, the cooked one fading in over
@@ -465,7 +465,7 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 	local sauceSurfaces = if surfaceMode
 		then {
 			raw = FoodSurface.new(sauceLayer, if batch1 then -4 else -2, "SurfaceRaw", { image = "sauce_material_raw_v2", imagePx = MATERIAL_PX, span = SauceCover.SPAN }),
-			cooked = FoodSurface.new(sauceLayer, if batch1 then -2 else -1, "SurfaceCooked", { image = "sauce_material_cooked_v2", imagePx = MATERIAL_PX, span = SauceCover.SPAN }),
+			cooked = FoodSurface.new(sauceLayer, if batch1 then -2 else -1, "SurfaceCooked", { image = "sauce_material_cooked_v2", imagePx = MATERIAL_PX, span = SauceCover.SPAN, group = true }),
 			bands = {} :: { FoodSurface.Surface },
 			cookedBands = {} :: { FoodSurface.Surface },
 		}
@@ -1143,7 +1143,11 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 					img:SetAttribute("Look", art)
 					Art.apply(img, art)
 				end
-				img.ImageTransparency = if fall then 1 else fadeOut
+				-- The shreds fade out as one picture (their group), not each by itself: the
+				-- pinches of a pile lie over one another, and fading each alone drew every
+				-- overlap and soft edge as a grey outline on the melted base (the "small lines"
+				-- of Lawson's playthrough, 23 Dec 2026, with FoodSurface's tile lines).
+				img.ImageTransparency = if fall then 1 else 0
 				img.Visible = fadeOut < 1
 			end
 			if fall then
@@ -1163,6 +1167,7 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 			pinches[j][1].Visible = false
 			pinches[j][2].Visible = false
 		end
+		cheeseLower.GroupTransparency = fadeOut
 		-- Pinches taken away (Undo, another pizza) stop falling.
 		for k, fall in falls do
 			if k > n then
@@ -1340,7 +1345,11 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 			return
 		end
 		cheeseKey = k
-		drawShreds(if showShreds then list else {}, i, if cheeseView == "base" then math.clamp((melt - MELT_BASE) / (1 - MELT_BASE), 0, 1) else 0)
+		-- The shreds go quickly at first and slowly at the end (1 - (1 - q)^2): over the solid
+		-- base only their soft edges still show, as grey outlines, so most of them is gone in
+		-- the first third of their fade (23 Dec 2026; the fade still ends with the melt).
+		local leaving = if cheeseView == "base" then math.clamp((melt - MELT_BASE) / (1 - MELT_BASE), 0, 1) else 0
+		drawShreds(if showShreds then list else {}, i, leaving * (2 - leaving))
 	end
 
 	function layers.sauceInfo(_self: Layers): SauceInfo
