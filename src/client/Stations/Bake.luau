@@ -32,6 +32,7 @@ local HudPlan = require(Parent.HudPlan)
 local Motion = require(Parent.Motion)
 local MotionPlan = require(Parent.MotionPlan)
 local ScreenArea = require(Parent.ScreenArea)
+local Shine = require(Parent.Shine)
 local StationLayout = require(Parent.StationLayout)
 local Theme = require(Parent.Theme)
 local Ui = require(Parent.Ui)
@@ -105,6 +106,10 @@ local function needleAngle(seconds: number): number
 end
 Bake.needleAngle = needleAngle
 Bake.gaugeSeconds = GAUGE.seconds
+
+-- The lettering of the plate's word in each state that has one (see slot.say).
+local WORD_STYLE: { [string]: Theme.LetterStyle } = { ready = Theme.Lettering.stamp, overdone = Theme.Lettering.number, burnt = Theme.Lettering.fault }
+local WORD = { ready = "Ready", overdone = "Overdone", burnt = "Burnt" }
 
 local function rect(parent: GuiObject, r: any, props: { [string]: any }?): any
 	local p = props or {}
@@ -453,6 +458,39 @@ function Bake.new(ctx: any, container: Frame)
 		button:setWaiting(true)
 
 		slot.view, slot.button, slot.glow, slot.pivot, slot.reading, slot.number, slot.goal = view, button, glow, pivot, reading, number, goal
+		-- The plate's word in its state's own lettering (Lawson, 23 Dec 2026: the oven timer's
+		-- design "felt pretty subpar and could use an overhaul"): Ready in the kit's green stamp,
+		-- Overdone in its gold, Burnt in the fault's red, each built the first time it shows and
+		-- kept; "Cooking 10s", Empty and a broken oven's words stay the plain live text. The
+		-- words themselves are the binding list's. The mark on the dial breathes while the
+		-- pizza is exactly right (goalScale).
+		slot.words = {} :: { [string]: Frame }
+		slot.goalScale = Ui.new("UIScale", { Parent = goal })
+		slot.say = function(state: string, text: string)
+			reading.Text = text
+			slot.said = state
+			local style = WORD_STYLE[state]
+			reading.TextTransparency = if style then 1 else 0
+			if style and not slot.words[state] then
+				local scratch = Widgets.scratch(oven)
+				local size = reading.TextSize
+				local room = if ctx.compact then math.huge else ovenW * OVEN.plate.w * 0.94
+				local letters = Widgets.lettering(scratch, text, size, style, "Word")
+				while letters.w > room and size > 14 do
+					letters.root:Destroy()
+					size -= 1
+					letters = Widgets.lettering(scratch, text, size, style, "Word")
+				end
+				scratch:Destroy()
+				letters.root.Position = reading.Position
+				letters.root.ZIndex = 5
+				letters.root.Parent = oven
+				slot.words[state] = letters.root
+			end
+			for name, root in slot.words do
+				root.Visible = name == state
+			end
+		end
 		slots[i] = slot
 	end
 
@@ -554,7 +592,9 @@ function Bake.new(ctx: any, container: Frame)
 			end
 		end
 		-- Phone plates are about 60 px wide: the word only; the HUD pill above adds the time.
-		slot.reading.Text = if ctx.compact then status.word else status.text
+		slot.say(status.state, if ctx.compact then status.word else status.text)
+		-- Exactly right: the dial's mark breathes, so "take it out now" shows on the timer too.
+		slot.goalScale.Scale = if status.state == "ready" and not Motion.reduced() then 1 + 0.07 * (0.5 + 0.5 * math.sin(os.clock() * math.pi * 2 / 0.9)) else 1
 		slot.pivot.Rotation = needleAngle(seconds)
 		slot.view:set(pizza, Widgets.doneness(seconds), status.burnt)
 		slot.drawn = pizza.id
@@ -625,7 +665,8 @@ function Bake.new(ctx: any, container: Frame)
 			if not pizza then
 				slot.arrived = nil
 				slot.drawn = nil
-				slot.reading.Text = standing.word
+				slot.say("idle", standing.word)
+				slot.goalScale.Scale = 1
 				TweenService:Create(slot.pivot, NEEDLE_EASE, { Rotation = GAUGE.edges[1] }):Play()
 				if slot.pulse then
 					slot.pulse:Cancel()
@@ -653,8 +694,17 @@ function Bake.new(ctx: any, container: Frame)
 		if not slot or Motion.reduced() then
 			return
 		end
-		Motion.pop(Motion.scale(slot.reading), 1, if call == "ready" then 1.3 else 1.18, 0.32)
+		-- The word of the state it calls (built now if this is its first frame), or the one showing.
+		if WORD[call] and slot.pizza then
+			slot.say(call, WORD[call])
+		end
+		local word = slot.words[call] or slot.words[slot.said] or slot.reading
+		Motion.pop(Motion.scale(word), 1, if call == "ready" then 1.3 else 1.18, 0.32)
 		if call == "ready" then
+			-- Ready lands like a small stamp: a ring of light and a few sparkles off the plate.
+			local h = slot.reading.TextSize
+			Shine.ring(nil, slot.oven, { at = slot.reading.Position, from = h * 1.5, to = h * 6, life = 0.4, colour = Shine.MINT, z = 5 })
+			Shine.burst(nil, slot.oven, { at = slot.reading.Position, count = 8, from = h * 1.2, to = h * 3.4, size = math.max(8, h * 0.55), colours = { Shine.MINT, Shine.WARM, Shine.GOLD }, z = 6, seed = 3, life = 0.5 })
 			Motion.pop(slot.button.press, 1, 1.1, 0.3)
 		elseif call == "burnt" then
 			Motion.pop(Motion.scale(slot.oven), 1, 0.97, 0.26)

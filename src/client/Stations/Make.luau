@@ -332,6 +332,7 @@ function Make.new(ctx: any, container: Frame)
 		Parent = hand,
 	})
 	Art.apply(shaker, "tool_cheese_bowl")
+	shaker:SetAttribute("BowlArt", "tool_cheese_bowl")
 	local shakerScale = Motion.scale(shaker)
 	-- While it pours: Lawson's Batch 1 tilted bowl and falling strands
 	-- (tool_cheese_bowl_tilted, fx_cheese_falling_strands) once they are uploaded to the place;
@@ -388,8 +389,43 @@ function Make.new(ctx: any, container: Frame)
 			end
 		end
 	end
-	function cz.shakerArt()
-		Art.apply(shaker, CheeseCoach.bowlArt(cz.bowlLevel, pourShown and tiltedArt, Art.has))
+	-- The cheese in the bowl sinks instead of switching (Lawson, 23 Dec 2026: the bowl "does
+	-- visibly drain and looks good, though the depletion animation could be smoother"): at a
+	-- change of level the picture of the level before stays over the new one and clears in
+	-- BOWL_SINK s. The pictures of one pose share their bounds exactly, so only the cheese is
+	-- seen to change. Not across a change of pose (upright to tipped), on a dimmed bowl, or
+	-- under reduced motion: there the picture simply changes.
+	cz.BOWL_SINK = 0.35
+	function cz.sink(image: ImageLabel, art: string, blend: boolean)
+		local before = image:GetAttribute("BowlArt")
+		if before == art then
+			return
+		end
+		image:SetAttribute("BowlArt", art)
+		local ghost = image:FindFirstChild("Before") :: ImageLabel?
+		if blend and type(before) == "string" and image.ImageTransparency == 0 and not Motion.reduced() then
+			local over = ghost
+			if not over then
+				over = Ui.new("ImageLabel", { Name = "Before", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ScaleType = image.ScaleType, ZIndex = image.ZIndex, Parent = image })
+				over:SetAttribute("AuditSkip", true)
+			end
+			local old = over :: ImageLabel
+			Art.apply(old, before)
+			old.ImageTransparency = 0
+			Motion.run(old, cz.BOWL_SINK, function(p: number)
+				old.ImageTransparency = MotionPlan.easeInOut(p)
+			end, function()
+				old.ImageTransparency = 1
+			end)
+		elseif ghost then
+			Motion.stop(ghost)
+			ghost.ImageTransparency = 1
+		end
+		Art.apply(image, art)
+	end
+	-- `sinking`: the level changed (the pose did not), so the change is blended.
+	function cz.shakerArt(sinking: boolean?)
+		cz.sink(shaker, CheeseCoach.bowlArt(cz.bowlLevel, pourShown and tiltedArt, Art.has), sinking == true)
 	end
 	-- cz.flow, 0 to 1: how strongly cheese is falling this instant. The strands fade with it and
 	-- the shake swings with it (the tick eases it, CheeseCoach.ease), so neither switches on or
@@ -572,6 +608,7 @@ function Make.new(ctx: any, container: Frame)
 	-- The sauce and cheese steps' tools take the same two cells.
 	local pot = toolButton("SaucePot", "tool_sauce_pot", 0, 1)
 	local bowl = toolButton("CheeseBowl", "tool_cheese_bowl", 1, 1)
+	bowl:SetAttribute("BowlArt", "tool_cheese_bowl")
 	-- The resting pin (Lawson 2026-12-02: click and grab it to pick it up, like every other tool;
 	-- true to size). It appears once the dough is on the board, where the crock and tub were
 	-- (row 1, which the roll no longer needs), lying level with its right end at the tool
@@ -759,8 +796,8 @@ function Make.new(ctx: any, container: Frame)
 		local level = CheeseCoach.bowlLevel(remaining, Assets.Meta.cheeseGauge.capacity)
 		if level ~= cz.bowlLevel then
 			cz.bowlLevel = level
-			cz.shakerArt()
-			Art.apply(bowl, CheeseCoach.bowlArt(level, false, Art.has))
+			cz.shakerArt(true)
+			cz.sink(bowl, CheeseCoach.bowlArt(level, false, Art.has), true)
 		end
 	end
 
