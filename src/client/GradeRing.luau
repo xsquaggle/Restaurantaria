@@ -8,6 +8,12 @@
 -- arc as the same stroke shown in two clipped halves, each cut by a hard-edged UIGradient
 -- turned to the arc's end (the oven ring's method, on a stroke as the save spinner draws
 -- its arc). Check in Studio: the stroke's gradient and the halves' clipping.
+--
+-- Since 23 Dec 2026 the ring has some depth (Lawson: "The grade ring/bar feels flat next to
+-- the dimensional result medallion and needs to fit the rest of the result better"), still
+-- as plain UI strokes, DECLARED as UI marks and not art: the track lies in a soft dark seat,
+-- the arc is three strokes (its colour, a darker outer rim, a lighter band inside), and a
+-- small bead with a glint rides the arc's leading end. A drawn ring would be Astra's.
 
 local ServeSequence = require(script.Parent.ServeSequence)
 local Theme = require(script.Parent.Theme)
@@ -55,28 +61,39 @@ function GradeRing.new(diameter: number, thickness: number, numeralSize: number,
 		Size = UDim2.fromScale(1, 1),
 		Parent = frame,
 	})
-	-- A stroke is drawn outside its frame, so each circle is the ring's size less the stroke.
-	local function circle(parent: Instance, x: number, colour: Color3, z: number): (Frame, UIStroke)
+	-- A stroke is drawn outside its frame. `inset`: px its outer edge lies inside the ring's own;
+	-- `width`: its thickness; `clear`: its transparency.
+	local function circle(parent: Instance, x: number, colour: Color3, z: number, inset: number?, width: number?, clear: number?): (Frame, UIStroke)
+		local o, w = inset or 0, width or t
 		local c = Ui.new("Frame", {
 			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(x + t, t),
-			Size = UDim2.fromOffset(d - t * 2, d - t * 2),
+			Position = UDim2.fromOffset(x + o + w, o + w),
+			Size = UDim2.fromOffset(d - (o + w) * 2, d - (o + w) * 2),
 			ZIndex = z,
 			Parent = parent,
 		}, {
 			Ui.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }),
 		})
 		local s = Ui.new("UIStroke", {
-			Thickness = t,
+			Thickness = w,
 			Color = colour,
+			Transparency = clear or 0,
 			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 			Parent = c,
 		})
 		return c, s
 	end
+	-- The track in its seat: a soft dark ring a pixel wider all round, the track, and a thin
+	-- shade along its outer lip.
+	local rim = math.max(2, math.round(t * 0.24))
+	local band = math.max(2, math.round(t * 0.26))
+	circle(body, 0, Theme.Colour.ink, 1, -1, t + 2, 0.8)
 	circle(body, 0, Color3.fromRGB(table.unpack(ServeSequence.TRACK)), 1)
-	local strokes: { UIStroke } = {}
-	local cuts: { [string]: UIGradient } = {}
+	circle(body, 0, Theme.Colour.ink, 1, 0, math.max(1, math.round(t * 0.14)), 0.86)
+	-- The arc's three strokes, each in two clipped halves: the colour, the darker rim, the light band.
+	local LAYERS = { { inset = 0, width = t, shade = 0 }, { inset = 0, width = rim, shade = -0.26 }, { inset = math.round(t * 0.48), width = band, shade = 0.42 } }
+	local strokes: { { stroke: UIStroke, shade: number } } = {}
+	local cuts: { [string]: { UIGradient } } = { right = {}, left = {} }
 	local halves: { Frame } = {}
 	for _, side in { "right", "left" } do
 		local clip = Ui.new("Frame", {
@@ -89,11 +106,37 @@ function GradeRing.new(diameter: number, thickness: number, numeralSize: number,
 			Visible = false,
 			Parent = body,
 		})
-		local _, s = circle(clip, if side == "right" then -d / 2 else 0, Color3.new(1, 1, 1), 2)
-		cuts[side] = Ui.new("UIGradient", { Transparency = HALF, Parent = s })
-		table.insert(strokes, s)
+		for _, layer in LAYERS do
+			local _, s = circle(clip, if side == "right" then -d / 2 else 0, Color3.new(1, 1, 1), 2, layer.inset, layer.width)
+			table.insert(cuts[side], Ui.new("UIGradient", { Transparency = HALF, Parent = s }))
+			table.insert(strokes, { stroke = s, shade = layer.shade })
+		end
 		table.insert(halves, clip)
 	end
+	-- The bead on the arc's leading end, with its glint.
+	local beadD = math.max(6, math.round(t * 1.3))
+	local bead = Ui.new("Frame", {
+		Name = "Bead",
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Size = UDim2.fromOffset(beadD, beadD),
+		ZIndex = 3,
+		Visible = false,
+		Parent = body,
+	}, {
+		Ui.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }),
+		Ui.new("Frame", {
+			Name = "Glint",
+			BackgroundColor3 = Theme.Colour.white,
+			BackgroundTransparency = 0.25,
+			BorderSizePixel = 0,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.36, 0.34),
+			Size = UDim2.fromScale(0.32, 0.32),
+			ZIndex = 3,
+		}, { Ui.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }) }),
+	})
+	local beadEdge = Ui.new("UIStroke", { Thickness = math.max(1, math.round(t * 0.14)), ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = bead })
 	-- The number and "Grade" stacked in the middle.
 	local words = Ui.new("Frame", {
 		Name = "Words",
@@ -145,14 +188,26 @@ function GradeRing.new(diameter: number, thickness: number, numeralSize: number,
 			end
 			r.shown = v
 			local angle = ServeSequence.angle(v)
-			cuts.right.Rotation = math.clamp(angle, 0, 180)
-			cuts.left.Rotation = math.clamp(angle, 180, 360)
+			for _, cut in cuts.right do
+				cut.Rotation = math.clamp(angle, 0, 180)
+			end
+			for _, cut in cuts.left do
+				cut.Rotation = math.clamp(angle, 180, 360)
+			end
 			halves[1].Visible = v > 0
 			halves[2].Visible = angle > 180
 			local colour = rgb(ServeSequence.hue(v))
+			local white, dark = Theme.Colour.white, Theme.Colour.ink
 			for _, s in strokes do
-				s.Color = colour
+				s.stroke.Color = if s.shade > 0 then colour:Lerp(white, s.shade) elseif s.shade < 0 then colour:Lerp(dark, -s.shade) else colour
 			end
+			-- The bead rides the arc's end on the ring's middle line; a full ring needs none.
+			bead.Visible = v > 0 and v < 100
+			local turn = math.rad(angle)
+			local reach = d / 2 - t / 2
+			bead.Position = UDim2.fromOffset(d / 2 + math.sin(turn) * reach, d / 2 - math.cos(turn) * reach)
+			bead.BackgroundColor3 = colour:Lerp(white, 0.3)
+			beadEdge.Color = colour:Lerp(dark, 0.3)
 			numeral.Text = string.format("%d%%", v)
 			numeral.TextColor3 = rgb(ServeSequence.ink(v))
 		end,
