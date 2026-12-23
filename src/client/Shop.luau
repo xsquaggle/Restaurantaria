@@ -11,7 +11,8 @@
 -- title and the page number in it; a card that opens at a later level says which.
 --
 -- Supplied art: ui_panel_summary, ui_scrim, ui_hud_pill, icon_coin, ui_button_primary_* (Buy),
--- ui_button_secondary_* (Back and the unavailable price), icon_save_check_mark (Owned).
+-- ui_button_secondary_* (Back), ui_button_primary_waiting (the unavailable price),
+-- icon_save_check_mark (Owned).
 -- Card pictures: shop_tip_jar, shop_waiting_bench and shop_striped_awning (crops of Lawson's
 -- prop sheets); the second oven shows ar64_repair_oven and the portion cups ar65_tool_cups
 -- (audit v49 AR-64/65, ShopLines.PICTURES), falling back to the delivered oven and tray art
@@ -372,10 +373,13 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		buy.frame.Size = UDim2.fromScale(1, 1)
 		buy.frame.Parent = footer
 		priceContent(buy, "Buy", C.label, tostring(upgrade.price))
-		-- The neutral cream control for a price that can't be paid yet (short or locked).
-		local price = Widgets.button("", function() end, "secondary")
+		-- A price that can't be paid yet (short or locked) wears the primary button's waiting
+		-- skin (Astra's handoff of 23 Dec 2026; the cream secondary control until then), with
+		-- its coin and full-ink price.
+		local price = Widgets.button("", function() end)
 		price.frame.Size = UDim2.fromScale(1, 1)
 		price.frame.Parent = footer
+		price:setWaiting(true)
 		price:setEnabled(false)
 		-- Full ink on the quiet button: the muted price was hard to read (Astra response 27).
 		priceContent(price, nil, C.ink, tostring(upgrade.price))
