@@ -712,6 +712,9 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 	meter.frame.AnchorPoint = Vector2.new(1, 0)
 	meter.frame.Position = UDim2.fromOffset(padX + inner.X, padTop + headerH * 0.1)
 	meter.frame.Size = UDim2.fromOffset(meterW, headerH * 0.8)
+	-- A chunkier bar than the meter's own (Lawson, 3 Dec 2026: the ticket's happiness bar is
+	-- thin): 0.62 of the meter's height instead of 0.42, the name tag's weight.
+	meter.track.Size = UDim2.new(0.75, -2, 0.62, 0)
 	meter.frame.Parent = frame
 	local body = Ui.new("Frame", {
 		BackgroundTransparency = 1,
