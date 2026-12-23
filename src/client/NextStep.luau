@@ -10,7 +10,8 @@ local NextStep = {}
 
 export type Oven = {
 	ticket: number,
-	-- ctx.ovenStatus's state: "cooking", "ready", "overdone" or "burnt".
+	-- ctx.ovenStatus's state: "cooking", "ready", "overdone" or "burnt"; "burning" for an
+	-- overdone one in its last seconds before it burns (the status's burnIn).
 	state: string,
 }
 
@@ -27,10 +28,11 @@ local function tag(ticket: number): string
 	return string.format("#%02d", ticket)
 end
 
--- The most pressing oven: one past its window before one inside it, and a burnt one last (it
--- is lost already; the others can still be saved).
-local URGENCY = { overdone = 1, ready = 2, burnt = 3 }
+-- The most pressing oven: one about to burn first, then one past its window before one inside
+-- it, and a burnt one last (it is lost already; the others can still be saved).
+local URGENCY = { burning = 0, overdone = 1, ready = 2, burnt = 3 }
 local OVEN_LINE = {
+	burning = "%s is about to burn! Take it out now.",
 	overdone = "%s is overdone. Take it out now.",
 	ready = "%s is ready. Take it out of the oven.",
 	burnt = "%s has burnt. Take it out of the oven.",

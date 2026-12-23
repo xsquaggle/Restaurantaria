@@ -701,7 +701,8 @@ function Order.new(ctx: any, container: Frame)
 				for _, p in snap.pizzas do
 					local customer = if p.id == pizzaId then ctx.customer(snap, p.ticketId) else nil
 					if customer and p.bakeStart then
-						table.insert(ovens, { ticket = p.ticketId, state = ctx.ovenStatus(customer.order.bake, at - p.bakeStart).state })
+						local status = ctx.ovenStatus(customer.order.bake, at - p.bakeStart)
+						table.insert(ovens, { ticket = p.ticketId, state = if status.burnIn then "burning" else status.state })
 					end
 				end
 			end

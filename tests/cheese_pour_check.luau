@@ -15,6 +15,11 @@ local PrepFood = require(Shared.PrepFood)
 local MakeCheese = require(Shared.MakeCheese)
 local MakeDough = require(Shared.MakeDough)
 
+-- These checks were worked by hand at the plan's weights (coverage credit = coverage), so they
+-- hold Config.Cheese.coverageFull at 1; the game's default is 0.8 since 23 Dec 2026 (Lawson,
+-- 2026-12-20), which sauce_cheese_check's last section checks.
+require(game:GetService("ReplicatedStorage").Shared.Config).Cheese.coverageFull = 1
+
 local failures = {}
 local passed = 0
 local report = {}

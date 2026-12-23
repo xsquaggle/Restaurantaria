@@ -40,6 +40,7 @@ check("make before watching", NextStep.line(room({ ovens = { { ticket = 1, state
 -- An oven that needs emptying comes first.
 check("ready oven first", NextStep.line(room({ ovens = { { ticket = 1, state = "ready" } }, making = { 2 }, cutting = { 3 } })), "#01 is ready. Take it out of the oven.")
 check("overdone before ready", NextStep.line(room({ ovens = { { ticket = 1, state = "ready" }, { ticket = 2, state = "overdone" } } })), "#02 is overdone. Take it out now.")
+check("about to burn before overdone", NextStep.line(room({ ovens = { { ticket = 1, state = "overdone" }, { ticket = 2, state = "burning" } } })), "#02 is about to burn! Take it out now.")
 check("ready before burnt", NextStep.line(room({ ovens = { { ticket = 1, state = "burnt" }, { ticket = 2, state = "ready" } } })), "#02 is ready. Take it out of the oven.")
 check("burnt alone", NextStep.line(room({ ovens = { { ticket = 4, state = "burnt" } }, arriving = true })), "#04 has burnt. Take it out of the oven.")
 check("cooking beside ready", NextStep.line(room({ ovens = { { ticket = 1, state = "cooking" }, { ticket = 2, state = "ready" } } })), "#02 is ready. Take it out of the oven.")

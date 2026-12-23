@@ -64,6 +64,7 @@ local COVER_ONLY = { completeness = false }
 -- centroids, real coverage 0.699) keeps Cheese 100 and the hand-worked values below. Restored at
 -- the end.
 local coverageFullBefore = Config.Cheese.coverageFull
+check("default: full cheese coverage credit at 80% (Lawson, 2026-12-20)", coverageFullBefore, 0.8)
 Config.Cheese.coverageFull = 0.69
 
 -- 2. The staged cases (the same records as sauce_cheese_check and the captures).
@@ -514,9 +515,15 @@ check("server topping: drawn on the dough", math.abs(PrepGeometry.toPizza(MakeDo
 local oven = Config.Oven
 -- The hold is off by default (slice 7b-1); this section checks the opt-in curve, so it turns
 -- it on and puts the default back at the end of the section.
+-- Since 23 Dec 2026 the hold is on by default at 50 (Lawson, 2026-12-20: "Cap at 50 for the
+-- initial playtest"). This section still works the curve by hand at the first proposal's 35,
+-- so it sets 35 here; 10c below checks the default itself.
 local capDefault = oven.foodCapOn
-check("default: the food-state hold is off", capDefault, false)
+local capValueDefault = oven.foodCap
+check("default: the food-state hold is on", capDefault, true)
+check("default: Lawson's cap for the initial playtest", capValueDefault, 50)
 oven.foodCapOn = true
+oven.foodCap = 35
 check("proposal: burnt at 36", oven.burntAt, 36)
 check("proposal: hold 35", oven.foodCap, 35)
 check("proposal: raw until 8", oven.rawUntil, 8)
@@ -636,9 +643,10 @@ local br = bSession.shift.customers[1].result
 check("serve burnt: grade 35", br.overall, 35)
 check("serve burnt: hold on Bake's notes", br.bake.notes[1], "Burnt: grade held to 35")
 check("serve burnt: Make's notes untouched", br.make.notes[1] ~= "Burnt: grade held to 35", true)
-oven.foodCapOn = capDefault
+-- 10b works the rule with the hold off (the default until 23 Dec 2026), so it stays off here.
+oven.foodCapOn = false
 
--- 10b. The default (slice 7b-1, hold off; Astra r16 probe list): just before, at and after 8,
+-- 10b. The hold off (slice 7b-1, the default until 23 Dec 2026; Astra r16 probe list): just before, at and after 8,
 -- 12, 32 and 36 s, and 34 s, for light, regular and well. Bake is the distance from the asked
 -- doneness until 36 s and 0 strictly after it; nothing holds the grade; the grade is the
 -- weighted join (Make 100, Cut 100, Wait 100 here).
@@ -687,6 +695,20 @@ check("default serve burnt: not held", dr.held, nil)
 check("default serve burnt: note", dr.bake.notes[1], "Burnt")
 check("default serve burnt: grade = weighted", dr.overall, dr.weighted)
 note(string.format("default serve, well asked, 40 s: Make %d, Bake %d, Cut %d -> grade %d (not held)", dr.make.score, dr.bake.score, dr.cut.score, dr.overall))
+oven.foodCapOn = capDefault
+oven.foodCap = capValueDefault
+
+-- 10c. The default since 23 Dec 2026: the hold on at 50. Burnt food holds a perfect order to
+-- 50, raw food the same; in the scorching span the hold falls evenly from 100 at 32 s to 50
+-- at 36 s (34 s: 75), and a pizza inside any perfect window is never held.
+check("cap 50: on by default", oven.foodCapOn, true)
+check("cap 50: burnt well (40 s), all else perfect: grade 50", Scoring.order(grade(100), grade(100), Scoring.bake("well", 40), grade(100)).grade, 50)
+check("cap 50: raw (0 s), all else perfect: grade 50", Scoring.order(grade(100), grade(100), Scoring.bake("regular", 0), grade(100)).grade, 50)
+check("cap 50: the hold at 34 s is 75", (Scoring.bake("regular", 34)).detail.cap, 75)
+check("cap 50: the hold at 32 s is none", (Scoring.bake("well", 32)).detail.cap, 100)
+for _, bakeId in { "light", "regular", "well" } do
+	check("cap 50: " .. bakeId .. " at its target is not held", Scoring.order(grade(100), grade(100), Scoring.bake(bakeId, oven.targets[bakeId]), grade(100)).held, nil)
+end
 
 -- 11. Slice 1: Service is a 0.85-1.00 pay modifier before integer rounding. The final coin cut
 -- can exceed 15 % on small payouts. Low-payout cases (Wait 100 against Wait 40, Service's floor):

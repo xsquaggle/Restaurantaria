@@ -20,6 +20,11 @@ local Recipes = require(Shared.Recipes)
 local Scoring = require(Shared.Scoring)
 local ShiftService = require(game:GetService("ServerScriptService").Server.ShiftService)
 
+-- These checks were worked by hand at the plan's weights (coverage credit = coverage), so they
+-- hold Config.Cheese.coverageFull at 1; the game's default is 0.8 since 23 Dec 2026 (Lawson,
+-- 2026-12-20), which sauce_cheese_check's last section checks.
+require(game:GetService("ReplicatedStorage").Shared.Config).Cheese.coverageFull = 1
+
 local failures = {}
 local passed = 0
 local report = {}
@@ -669,6 +674,33 @@ check("notes: heavy sauce + clustered cheese gives only the weaker step's notes"
 check("notes: clean make has only the patchy cheese note", table.concat(gClean.notes, "|"), "Cheese patchy, with bare parts")
 Config.Cheese.coverageFull = coverageFullBefore
 note(string.format("notes: heavy sauce %d + clustered cheese %d -> %s", 68, cheeseGrades.clustered.score, table.concat(gHeavyBunch.notes, " / ")))
+
+-- The game's default since 23 Dec 2026 (Lawson, 2026-12-20: "Award full coverage credit at 80%
+-- of the intended cheese area, excluding the crust. Keep excessive quantity as a separate
+-- consideration."): the credit is full from 0.8 of the edible area and in proportion below it;
+-- too many pinches still cost marks through the count's own term.
+Config.Cheese.coverageFull = 0.8
+check("80%: full credit at 0.8", MakeCheese.credit(0.8), 1)
+check("80%: full credit above it", MakeCheese.credit(0.95), 1)
+check("80%: 0.6 earns three quarters", math.abs(MakeCheese.credit(0.6) - 0.75) < 1e-9, true)
+check("80%: nothing for nothing", MakeCheese.credit(0), 0)
+do
+	-- 24 pinches, one on each sauce cell's centre, and 48 of them: the same coverage credit,
+	-- the second marked down for its quantity alone.
+	local one, two = {}, {}
+	for i = 1, PrepFood.SAUCE_CELLS do
+		local c = PrepFood.centroids[i]
+		table.insert(one, { x = c.x, y = c.y })
+		table.insert(two, { x = c.x, y = c.y })
+		table.insert(two, { x = c.x, y = c.y })
+	end
+	local s1, _, cover1 = MakeCheese.score(one)
+	local s2, _, cover2 = MakeCheese.score(two)
+	check("80%: the same places twice cover the same", cover2, cover1)
+	check("80%: twice the cheese scores lower (quantity is its own matter)", s2 < s1, true)
+	check("80%: 24 centres score by hand", s1, math.floor(100 * (0.6 + 0.4 * math.min(1, cover1 / 0.8)) + 0.5))
+end
+Config.Cheese.coverageFull = 1
 
 for k, v in gradeDefaults do
 	Config.Grade[k] = v

@@ -53,11 +53,16 @@ Config.Oven = {
 	-- window's end (well 30 + 2), so no pizza baked inside its window is ever held. The Bake score
 	-- itself is only the distance from the asked doneness (it no longer drops to 0 past burntAt).
 	-- Every value is a proposal, NOT approved (the 35 cap and the 36 s burn time are Lawson's).
-	-- OFF by default (decided, Astra r16 option (a); built in slice 7b-1): the rule is Bake 0
-	-- past burntAt (burnt strictly after 36 s) and no hold. The hold is an opt-in test config:
-	-- set foodCapOn = true (or the Studio debug command foodCap true) to compare it.
-	foodCapOn = false,
-	foodCap = 35,
+	-- Off until 23 Dec 2026 (Astra r16 option (a); built in slice 7b-1): the rule was Bake 0
+	-- past burntAt (burnt strictly after 36 s) and no hold, and a burnt pizza with everything
+	-- else perfect graded 70.
+	-- ON at 50 since then (Lawson, 2026-12-20: "Cap at 50 for the initial playtest. I agree that
+	-- 70 is too generous for a fully burnt pizza, but 35 feels overly punitive for our youngest
+	-- players. Ensure there's a clear warning before burning begins."). The cap is for the
+	-- initial playtest and his to revisit; the Studio debug command foodCap false compares the
+	-- old rule. The warning is the client's, from scorchFrom to burntAt (ctx.ovenStatus).
+	foodCapOn = true,
+	foodCap = 50,
 	rawUntil = 8,
 	cookedFrom = 12,
 	scorchFrom = 32,
@@ -198,9 +203,11 @@ Config.Cheese = {
 	-- Since slice 8a the Cheese score reads the real coverage of the edible area (CheeseMap,
 	-- Lawson 2026-10-29). Coverage credit is min(1, coverage / coverageFull), used by the score's
 	-- coverage part and the severe-coverage ceiling; the coverage shown is always the real one.
-	-- 1 = the plan's weights unchanged (full credit only at full coverage). Lawson is choosing
-	-- between 1, 0.8 and 0.7 (2026-11-01); until he does, 1.
-	coverageFull = 1,
+	-- 1 = the plan's weights unchanged (full credit only at full coverage), which made a perfect
+	-- cheese score impossible. 0.8 since 23 Dec 2026 (Lawson, 2026-12-20: "80%. Award full
+	-- coverage credit at 80% of the intended cheese area, excluding the crust. Keep excessive
+	-- quantity as a separate consideration."): the count's own term still marks too much down.
+	coverageFull = 0.8,
 }
 
 Config.Topping = {

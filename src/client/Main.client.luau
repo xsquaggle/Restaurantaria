@@ -381,8 +381,12 @@ function ctx.ovenStatus(bakeId: string, seconds: number): any
 	elseif state == "perfect" then
 		return { progress = progress, state = "ready", word = "Ready", text = "Ready", ready = true, alert = true }
 	elseif state == "over" then
-		-- Astra's warning-orange ring and badge; the word carries the meaning.
-		return { progress = 1, state = "overdone", word = "Overdone", text = "Overdone", ready = true, alert = true, over = true }
+		-- Astra's warning-orange ring and badge; the word carries the meaning. In the last
+		-- seconds before it burns (from Config.Oven.scorchFrom, where the grade begins to be
+		-- held) burnIn counts them down for the warning (Lawson, 2026-12-20: "Ensure there's a
+		-- clear warning before burning begins").
+		local burnIn = if seconds > Config.Oven.scorchFrom then math.max(1, math.ceil(Config.Oven.burntAt - seconds)) else nil
+		return { progress = 1, state = "overdone", word = "Overdone", text = "Overdone", ready = true, alert = true, over = true, burnIn = burnIn }
 	end
 	-- Red is kept for burnt (and errors) only.
 	return { progress = 1, state = "burnt", word = "Burnt", text = "Burnt", ready = true, alert = true, burnt = true }
@@ -2638,6 +2642,31 @@ RunService.RenderStepped:Connect(function()
 		end
 		if slot:setOven(snap, i, ctx.freshOven, Config.Oven.startWorking, baking).consumesFresh then
 			ctx.freshOven = false
+		end
+		-- The warning before burning: a double tick each second of the oven's last seconds,
+		-- stepping up, wherever the player is, with the pill, the Bake count and the oven's
+		-- own plate giving a start each time. The ticks play under reduced motion too.
+		ctx.ovenWarn = ctx.ovenWarn or {}
+		ctx.ovenWarnKey = ctx.ovenWarnKey or {}
+		ctx.ovenWarnKey[i] = ctx.ovenWarnKey[i] or {}
+		local burnIn = baking and baking.burnIn
+		if burnIn ~= ctx.ovenWarn[i] then
+			ctx.ovenWarn[i] = burnIn
+			if burnIn and not snap.finished then
+				local pitch = 1 + math.max(0, 4 - burnIn) * 0.12
+				Motion.hook("cue", "tick", pitch, 1)
+				Motion.after(ctx.ovenWarnKey[i], 0.09, function()
+					Motion.hook("cue", "tick", pitch, 1)
+				end)
+				if not Motion.reduced() then
+					Motion.pop(Motion.scale(slot.frame), 1, 1.12, 0.22)
+					Motion.pop(Motion.scale(ui.tabs.Bake.badge), 1, 1.25, 0.22)
+				end
+				local station = ui.stations.Bake
+				if station and station.called then
+					station.called(i, "warn")
+				end
+			end
 		end
 		-- An oven that reaches Ready, Overdone or Burnt calls out wherever the player is
 		-- (HudPlan.ovenCall, once per state): its pill pops and it rings, a bell for Ready, a
