@@ -123,6 +123,9 @@ local Assets = {
 	icon_undo = "rbxassetid://78261471309314",
 	ui_badge_alert = "rbxassetid://72328643440159",
 	ui_badge_info = "rbxassetid://125176631276872",
+	-- Astra's handoff of 23 Dec 2026 (uploaded byte-exact with Lawson's OK of that day): the gold
+	-- count, with the outline of ui_badge_info. Work waiting, and an oven at Ready or Overdone.
+	ui_badge_gold = "rbxassetid://70434233291842",
 	ui_button_secondary_disabled = "rbxassetid://105327834078706",
 	ui_button_secondary_idle = "rbxassetid://137808224917951",
 	ui_button_secondary_pressed = "rbxassetid://123154939620952",
@@ -191,6 +194,9 @@ local Assets = {
 	ui_oven_badge_overdone = "rbxassetid://85347697967002",
 	ui_ring_fill_overdone = "rbxassetid://102194194928020",
 	ui_button_primary_standby = "rbxassetid://123279775014466",
+	-- The waiting skin of an unavailable primary button (handoff of 23 Dec 2026; 896 x 240, the
+	-- outline and slice of ui_button_primary_idle). Cocoa label, never dimmed.
+	ui_button_primary_waiting = "rbxassetid://119560277551196",
 	ui_hint_chip = "rbxassetid://118093426619889",
 	ui_speech_bubble = "rbxassetid://102241835390356",
 	ui_speech_tail = "rbxassetid://109572663907288",
@@ -227,6 +233,12 @@ local Assets = {
 	food_sauce_raw = "rbxassetid://99141428549445",
 	food_sauce_dollop = "rbxassetid://121541372225849",
 	tool_cheese_bowl = "rbxassetid://72993269606607",
+	-- AR-76, the bowl by supply (handoff of 23 Dec 2026; 512 x 512, the full bowl's bounds): by
+	-- pinches left of 48, 25-36, 13-24, 1-12 and none. The full bowl above is 37-48.
+	tool_cheese_bowl_75 = "rbxassetid://109310652175468",
+	tool_cheese_bowl_50 = "rbxassetid://101374426956034",
+	tool_cheese_bowl_low = "rbxassetid://136018765792460",
+	tool_cheese_bowl_empty = "rbxassetid://113171568169270",
 	food_cheese_raw = "rbxassetid://83704168156179",
 	-- The same kit, uploaded 2026-10-27 byte-exact (manifest sha256): the baked states that carry
 	-- the player's own pizza through Bake, Cut and the result (P13 bare crusts, P15, P14).
@@ -311,6 +323,11 @@ local Assets = {
 	-- Batch 1 pouring art: the tilted bowl framed as tool_cheese_bowl (512 px, bowl 0.93); the strands
 	-- column on a square canvas (512 px, column 0.98 high), as the code shows it in a square box.
 	tool_cheese_bowl_tilted = "rbxassetid://102991276834727",
+	-- AR-76, the pouring pose by supply (as the upright set).
+	tool_cheese_bowl_tilted_75 = "rbxassetid://137107855085013",
+	tool_cheese_bowl_tilted_50 = "rbxassetid://98512470637122",
+	tool_cheese_bowl_tilted_low = "rbxassetid://121325583984359",
+	tool_cheese_bowl_tilted_empty = "rbxassetid://121453203963749",
 	fx_cheese_falling_strands = "rbxassetid://90236132213659",
 	-- Tab animations (TabFx, 2026-12-03). NOT UPLOADED YET: an empty id shows the declared
 	-- stand-in. Smoke: eight frames cut from the delivered fx_smoke_puff_sheet (batch-03-31-45),
@@ -407,6 +424,8 @@ local Assets = {
 	fx_sparkle = "rbxassetid://103349442064427",
 	fx_panel_edge_glow_summary = "rbxassetid://82253909639800",
 	fx_flour_puff_sheet = "rbxassetid://109717514468118",
+	-- Crumbs for an accepted cut (handoff of 23 Dec 2026): one row of eight 128 px cells.
+	fx_cut_crumb_puff_sheet = "rbxassetid://88754002328349",
 	fx_contact_shadow = "rbxassetid://70865113879430",
 }
 
@@ -550,6 +569,8 @@ Assets.Meta = {
 	fxSparkle = { painted = 0.65 },
 	fxEdgeGlow = { slice = Rect.new(160, 133, 864, 549), line = Vector2.new(109.5, 84), corner = 23.5 },
 	fxPuff = { cols = 4, rows = 2, frames = 8, width = 1024, height = 683, ground = 0.84, frame = 0.055 },
+	-- The cut's crumbs: its first puff is centred near (64, 77) of its cell.
+	fxCrumbs = { cols = 8, rows = 1, frames = 8, width = 1024, height = 128, frame = 0.03, centre = Vector2.new(64, 77) },
 	fxShadow = { aspect = 1.5, wide = 0.65, tall = 0.288 },
 }
 

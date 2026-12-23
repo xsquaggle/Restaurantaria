@@ -1,0 +1,245 @@
+{
+  "title": "Pete's Pizzeria | UI art",
+  "date": "2026-12-23",
+  "base": "v77 / 08317c0",
+  "status": "Offline art for review. No Roblox uploads.",
+  "format": "RGBA PNG, 8 bits per channel, straight alpha",
+  "rangesDescending": [
+    {
+      "remaining": [
+        37,
+        48
+      ],
+      "suffix": "",
+      "source": "existing"
+    },
+    {
+      "remaining": [
+        25,
+        36
+      ],
+      "suffix": "_75"
+    },
+    {
+      "remaining": [
+        13,
+        24
+      ],
+      "suffix": "_50"
+    },
+    {
+      "remaining": [
+        1,
+        12
+      ],
+      "suffix": "_low"
+    },
+    {
+      "remaining": [
+        0,
+        0
+      ],
+      "suffix": "_empty"
+    }
+  ],
+  "assets": [
+    {
+      "key": "fx_cut_crumb_puff_sheet",
+      "file": "Art/fx_cut_crumb_puff_sheet.png",
+      "size": [
+        1024,
+        128
+      ],
+      "sha256": "612d1586c841b7fc1738dbd1f2e98e9bb3a21a76756f5b780e2d970d73f73753",
+      "frameCount": 8,
+      "frameSize": [
+        128,
+        128
+      ],
+      "recommendedFrameMs": 30,
+      "loop": false,
+      "rectOffsets": [
+        [
+          0,
+          0
+        ],
+        [
+          128,
+          0
+        ],
+        [
+          256,
+          0
+        ],
+        [
+          384,
+          0
+        ],
+        [
+          512,
+          0
+        ],
+        [
+          640,
+          0
+        ],
+        [
+          768,
+          0
+        ],
+        [
+          896,
+          0
+        ]
+      ]
+    },
+    {
+      "key": "tool_cheese_bowl_50",
+      "file": "Art/tool_cheese_bowl_50.png",
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "dd04365cfc177784287a61971cb9da6d5974f27157860b1c2f8219413f59fb08",
+      "pose": "upright",
+      "scaleType": "Fit",
+      "remaining": [
+        13,
+        24
+      ]
+    },
+    {
+      "key": "tool_cheese_bowl_75",
+      "file": "Art/tool_cheese_bowl_75.png",
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "93d3f60eef1137bf97a3bdd2205c6155363c7fa25c3c2247d3a7fda8838eb9a7",
+      "pose": "upright",
+      "scaleType": "Fit",
+      "remaining": [
+        25,
+        36
+      ]
+    },
+    {
+      "key": "tool_cheese_bowl_empty",
+      "file": "Art/tool_cheese_bowl_empty.png",
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "1d5e6c43c30a31d20dc5ad3dc30a86400e8ef02cb81de454df31b205ed037fa2",
+      "pose": "upright",
+      "scaleType": "Fit",
+      "remaining": [
+        0,
+        0
+      ]
+    },
+    {
+      "key": "tool_cheese_bowl_low",
+      "file": "Art/tool_cheese_bowl_low.png",
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "d743361bbc8476d4124bb7a11d66985cb49d639bdcca9655bce592f20c6d8433",
+      "pose": "upright",
+      "scaleType": "Fit",
+      "remaining": [
+        1,
+        12
+      ]
+    },
+    {
+      "key": "tool_cheese_bowl_tilted_50",
+      "file": "Art/tool_cheese_bowl_tilted_50.png",
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "7a1ef8d8da084514ce9b2034327b415de705238e88aa96a2055bccd5460f6648",
+      "pose": "tilted",
+      "scaleType": "Fit",
+      "remaining": [
+        13,
+        24
+      ]
+    },
+    {
+      "key": "tool_cheese_bowl_tilted_75",
+      "file": "Art/tool_cheese_bowl_tilted_75.png",
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "23e97f39a39af81f522fb689edf7c6e544ed98ae2ea7c8e18e7ef1fa20841140",
+      "pose": "tilted",
+      "scaleType": "Fit",
+      "remaining": [
+        25,
+        36
+      ]
+    },
+    {
+      "key": "tool_cheese_bowl_tilted_empty",
+      "file": "Art/tool_cheese_bowl_tilted_empty.png",
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "afb23f7c52882cd000c4c3a78bf34822c0a86b3231e34db57cea72d1b72e308b",
+      "pose": "tilted",
+      "scaleType": "Fit",
+      "remaining": [
+        0,
+        0
+      ]
+    },
+    {
+      "key": "tool_cheese_bowl_tilted_low",
+      "file": "Art/tool_cheese_bowl_tilted_low.png",
+      "size": [
+        512,
+        512
+      ],
+      "sha256": "21f95bf6281a4691ed3a8230dc7667ebbab7297a718abda172c9b080aacd096e",
+      "pose": "tilted",
+      "scaleType": "Fit",
+      "remaining": [
+        1,
+        12
+      ]
+    },
+    {
+      "key": "ui_badge_gold",
+      "file": "Art/ui_badge_gold.png",
+      "size": [
+        96,
+        96
+      ],
+      "sha256": "424187b9d11cb56288b27854d6b934057b0574efd79163875335be40ecafa45e",
+      "scaleType": "Fit",
+      "textHex": "#482C24"
+    },
+    {
+      "key": "ui_button_primary_waiting",
+      "file": "Art/ui_button_primary_waiting.png",
+      "size": [
+        896,
+        240
+      ],
+      "sha256": "8b83891f7d2087215700ea65cce7541c747f2a1095a9f15818c18267b4895493",
+      "scaleType": "Slice",
+      "textHex": "#482C24",
+      "sliceCenter": [
+        128,
+        112,
+        768,
+        128
+      ]
+    }
+  ]
+}
