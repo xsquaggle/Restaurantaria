@@ -1660,10 +1660,10 @@ local function refreshSummary(snap: any)
 		ui.railNote.frame.Visible = false
 	end
 	ui.hudScrim.Visible = (snap.finished == true and not waiting) or ctx.paper ~= nil
-	-- Over the summary the top bar is warmed like the room behind the card, never darkened; a
-	-- paper keeps its own dark veil.
+	-- Over the summary or a paper card the top bar is warmed like the room behind the card,
+	-- never darkened.
 	local band = ui.hudScrim
-	local warmBand = summary.Visible and ctx.paper == nil
+	local warmBand = summary.Visible or ctx.paper ~= nil
 	if warmBand ~= (band:GetAttribute("Warm") == true) then
 		band:SetAttribute("Warm", warmBand)
 		band.ImageTransparency = if warmBand then 1 else Motion.T.scrim

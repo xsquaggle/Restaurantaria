@@ -5,9 +5,13 @@
 -- content and never taller than the screen; the rows tighten on the shortest phones and every
 -- word keeps the type floors. Takes all input until its button closes it.
 --
--- Supplied art: ui_panel_summary (the card), ui_scrim, ui_button_primary_* (the button),
+-- Supplied art: ui_panel_summary (the card), ui_button_primary_* (the button),
 -- icon_xp_star (the stars), icon_save_check_mark (a met goal). The open ring of an unmet goal
 -- is an interface mark.
+-- The house look (Lawson, 22 Dec 2026: the level-up's look for every screen; the UI plan's
+-- "one house panel, title and button" for these cards): the room behind is warmed and blurred,
+-- never darkened; the plain card's title is the house lettering; and a star just earned lands
+-- on its plaque with a burst and a bell after the ones before it have popped in.
 -- Astra's v49 art, each used only once it is in the game (Art.has), so a missing upload leaves
 -- today's look: ar62_pete_letter (NOTE-01: the note drawn on her letter sheet, which carries the
 -- key and Pete's one signature, so the card's written "Pete" is left off), ar63_plaque_base and
@@ -23,6 +27,7 @@ local DayCards = require(Shared.DayCards)
 local Goals = require(Shared.Goals)
 local Motion = require(script.Parent.Motion)
 local ScreenArea = require(script.Parent.ScreenArea)
+local Shine = require(script.Parent.Shine)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
 local Widgets = require(script.Parent.Widgets)
@@ -34,6 +39,12 @@ local PaperCard = {}
 -- Pete's note (NOTE-01, the copy in Astra's v49 ART-MAP). The button only puts the note away
 -- (to the Order screen): "Open the shop" read like the coin shop. sign: shown only on the plain
 -- card; the letter sheet has Pete's signature drawn on it.
+-- How warm the room behind a card is (a share of Theme.Light.warmRoom).
+PaperCard.WARM = 0.45
+-- A star just earned: the stars pop onto the plaque this far apart, after the card has landed.
+PaperCard.STAR_LEAD = 0.3
+PaperCard.STAR_GAP = 0.12
+
 PaperCard.NOTE = {
 	title = "The keys are yours",
 	lines = { "One oven's broken, but the dough is good. Make your first pizza. We'll fix this place together." },
@@ -48,6 +59,7 @@ export type Spec = {
 	centred: boolean?, -- the lines under the middle of the title (a single short one)
 	sign: string?,
 	stars: number?, -- the star row: how many are earned
+	fresh: boolean?, -- the last of them has just been earned (it lands with its moment)
 	goals: { Goals.Line }?,
 	foot: string?, -- one quiet line under the goals
 	button: string,
@@ -214,7 +226,8 @@ PaperCard.PLAQUE = {
 	star = 174 / 1024,
 }
 
-local function plaque(parent: GuiObject, width: number, stars: number): ImageLabel
+local function plaque(parent: GuiObject, width: number, stars: number): (ImageLabel, { ImageLabel })
+	local made: { ImageLabel } = {}
 	local base = Ui.new("ImageLabel", {
 		Name = "Plaque",
 		BackgroundTransparency = 1,
@@ -240,8 +253,45 @@ local function plaque(parent: GuiObject, width: number, stars: number): ImageLab
 			Parent = base,
 		})
 		Art.apply(star, "ar63_plaque_star")
+		table.insert(made, star)
 	end
-	return base
+	return base, made
+end
+
+-- A star just earned: the stars already there pop onto the plaque one after another, each a
+-- note higher; the new one lands last and larger, with a gold burst and a bell. Nothing moves
+-- with reduced motion (the stars are simply there).
+local function starMoment(stars: { ImageLabel }, px: number)
+	if #stars == 0 or Motion.reduced() then
+		return
+	end
+	for i, star in stars do
+		local scale = Motion.scale(star)
+		scale.Scale = 0.001
+		local last = i == #stars
+		Motion.after(star, PaperCard.STAR_LEAD + (i - 1) * PaperCard.STAR_GAP + (if last then 0.1 else 0), function()
+			if not star.Parent then
+				return
+			end
+			if last then
+				Motion.hook("cue", "bell", 1.5, 0.6)
+				Motion.pop(scale, 0.4, 1.35, 0.36)
+				Shine.burst(nil, star, {
+					at = UDim2.fromScale(0.5, 0.5),
+					count = 8,
+					from = px * 0.3,
+					to = px * 1.1,
+					size = px * 0.34,
+					colours = { Shine.GOLD, Shine.WARM },
+					z = 64,
+					seed = 7,
+				})
+			else
+				Motion.hook("cue", "note", 1 + 0.12 * i, 0.4)
+				Motion.pop(scale, 0.5, 1.18, 0.24)
+			end
+		end)
+	end
 end
 
 -- The day card's picture: 56 px on a phone under 400 px high, 72 on a taller phone, 112 elsewhere.
@@ -252,9 +302,37 @@ end
 -- parent: a layer that fills the game's area; area: its size in its own px.
 function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec: Spec, onClose: () -> ()): View
 	local root = Ui.new("TextButton", { Name = "Paper", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 60, Parent = parent })
-	local scrim = Ui.new("ImageLabel", { Name = "Scrim", BackgroundTransparency = 1, ImageTransparency = Motion.T.scrim, ScaleType = Enum.ScaleType.Stretch, ZIndex = 60, Parent = root })
+	-- The room behind: warmed and (the 3D room) blurred, never darkened. The blur is the game's
+	-- own while it runs; a layout check in Studio's edit mode leaves Lighting alone.
+	local scrim = Ui.new("Frame", { Name = "Scrim", BackgroundColor3 = Theme.Light.warmRoom, BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 60, Parent = root })
 	ScreenArea.coverSides(scrim)
-	Art.apply(scrim, "ui_scrim")
+	local blur: BlurEffect? = nil
+	if game:GetService("RunService"):IsRunning() then
+		local Lighting = game:GetService("Lighting")
+		local stale = Lighting:FindFirstChild("PaperBlur")
+		if stale then
+			stale:Destroy()
+		end
+		local made = Instance.new("BlurEffect")
+		made.Name = "PaperBlur"
+		made.Size = 0
+		made.Parent = Lighting
+		blur = made
+		root.Destroying:Connect(function()
+			made:Destroy()
+		end)
+	end
+	local function room(p: number)
+		scrim.BackgroundTransparency = 1 - PaperCard.WARM * p
+		if blur then
+			blur.Size = Theme.Light.blur * p
+		end
+	end
+	if Motion.reduced() then
+		room(1)
+	else
+		Motion.run(scrim, 0.2, room)
+	end
 
 	local closed = false
 	local view: View = {
@@ -312,6 +390,30 @@ function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec:
 
 	-- Headings keep 18 px on phones (the compact floor) and the card's usual 16 elsewhere.
 	local titleMin = if compact then 18 else 16
+	-- The title in the house lettering, as large as its room holds; nil where even the floor
+	-- size is too wide for one row (the caller then writes it as plain wrapping text).
+	local scratch = Widgets.scratch(panel)
+	local function lettered(parent: GuiObject, roomW: number, centred: boolean): number?
+		local size = titleSize
+		local made = Widgets.lettering(scratch, spec.title, size, Theme.Lettering.word, "Title")
+		if made.w > roomW then
+			made.root:Destroy()
+			size = math.floor(size * roomW / made.w)
+			if size < titleMin then
+				return nil
+			end
+			made = Widgets.lettering(scratch, spec.title, size, Theme.Lettering.word, "Title")
+			if made.w > roomW then
+				made.root:Destroy()
+				return nil
+			end
+		end
+		made.root.Position = if centred then UDim2.fromScale(0.5, 0.5) else UDim2.new(0, made.w / 2, 0.5, 0)
+		made.root.ZIndex = 62
+		made.root.Parent = parent
+		return made.h
+	end
+	local letterH = math.ceil(titleSize * 1.3) + 4
 	-- The day card with its picture: the picture at the left, the title and lines beside it.
 	-- Both are top-aligned so neither follows the other's measured height.
 	local picture = if spec.picture and Art.has(spec.picture) then spec.picture else nil
@@ -333,18 +435,21 @@ function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec:
 		}, {
 			Ui.new("UIListLayout", { Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder }),
 		})
-		local title = Ui.text({
-			Name = "Title",
-			Text = spec.title,
-			FontFace = Theme.Font.display,
-			TextScaled = true,
-			TextWrapped = false,
-			Size = UDim2.new(1, 0, 0, titleSize + 6),
-			LayoutOrder = 1,
-			ZIndex = 62,
-			Parent = words,
-		})
-		Ui.new("UITextSizeConstraint", { MinTextSize = titleMin, MaxTextSize = titleSize, Parent = title })
+		local titleRow = Ui.new("Frame", { Name = "TitleRow", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, letterH), LayoutOrder = 1, ZIndex = 62, Parent = words })
+		if not lettered(titleRow, innerW - side - gapX, false) then
+			titleRow.Size = UDim2.new(1, 0, 0, titleSize + 6)
+			local title = Ui.text({
+				Name = "Title",
+				Text = spec.title,
+				FontFace = Theme.Font.display,
+				TextScaled = true,
+				TextWrapped = false,
+				Size = UDim2.fromScale(1, 1),
+				ZIndex = 62,
+				Parent = titleRow,
+			})
+			Ui.new("UITextSizeConstraint", { MinTextSize = titleMin, MaxTextSize = titleSize, Parent = title })
+		end
 		for i, line in spec.lines or {} do
 			Ui.text({ Name = "Line" .. i, Text = line, FontFace = Theme.Font.bodySemi, TextSize = textSize, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 1 + i, ZIndex = 62, Parent = words })
 		end
@@ -355,26 +460,32 @@ function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec:
 	local starSize = if compact then 24 else 34
 	local plaqueW = if short then 160 elseif compact then 176 else 256
 	local usePlaque = spec.stars ~= nil and Art.has("ar63_plaque_base") and Art.has("ar63_plaque_star")
-	local headH = if usePlaque then math.max(titleSize + 6, plaqueW / 4) else titleSize + 6
+	local headH = math.max(letterH, if usePlaque then plaqueW / 4 else 0)
 	local head = if picture then nil else Ui.new("Frame", { Name = "Head", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, headH), LayoutOrder = 1, ZIndex = 62, Parent = content })
 	if head then
 		local starsW = if usePlaque then plaqueW + 8 elseif spec.stars then Goals.MAX * (starSize + 2) + 8 else 0
-		local title = Ui.text({
-			Name = "Title",
-			Text = spec.title,
-			FontFace = Theme.Font.display,
-			TextSize = titleSize,
-			TextScaled = true,
-			TextWrapped = usePlaque,
-			TextXAlignment = if spec.stars then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center,
-			Size = UDim2.new(1, -starsW, 1, 0),
-			ZIndex = 62,
-			Parent = head,
-		})
-		Ui.new("UITextSizeConstraint", { MinTextSize = titleMin, MaxTextSize = titleSize, Parent = title })
+		local titleBox = Ui.new("Frame", { Name = "TitleRow", BackgroundTransparency = 1, Size = UDim2.new(1, -starsW, 1, 0), ZIndex = 62, Parent = head })
+		if not lettered(titleBox, innerW - starsW, spec.stars == nil) then
+			local title = Ui.text({
+				Name = "Title",
+				Text = spec.title,
+				FontFace = Theme.Font.display,
+				TextSize = titleSize,
+				TextScaled = true,
+				TextWrapped = usePlaque,
+				TextXAlignment = if spec.stars then Enum.TextXAlignment.Left else Enum.TextXAlignment.Center,
+				Size = UDim2.fromScale(1, 1),
+				ZIndex = 62,
+				Parent = titleBox,
+			})
+			Ui.new("UITextSizeConstraint", { MinTextSize = titleMin, MaxTextSize = titleSize, Parent = title })
+		end
 	end
 	if head and usePlaque then
-		plaque(head, plaqueW, spec.stars :: number)
+		local _, earned = plaque(head, plaqueW, spec.stars :: number)
+		if spec.fresh then
+			starMoment(earned, plaqueW * PaperCard.PLAQUE.star)
+		end
 	elseif head and spec.stars then
 		for i = 1, Goals.MAX do
 			local earned = i <= spec.stars
@@ -477,6 +588,7 @@ function PaperCard.goals(snap: any, fresh: boolean?): Spec
 		return {
 			title = string.format("Star %d: %s!", p.stars, Goals.Stars[p.stars].name),
 			stars = p.stars,
+			fresh = true,
 			lines = { if nextStar then string.format("You earned a star. Next: %s.", nextStar.name) else "You earned a star. More are on the way." },
 			goals = if nextStar then nextStar.lines else nil,
 			button = "Great!",
