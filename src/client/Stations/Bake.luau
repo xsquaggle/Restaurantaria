@@ -532,6 +532,43 @@ function Bake.new(ctx: any, container: Frame)
 		end
 	end
 
+	-- One oven's pizza as it is at `now`: its place on the rack, its look, the plate's reading
+	-- and needle, and the glow.
+	local function bake(slot: any, pizza: any, snap: any, now: number)
+		local customer = ctx.customer(snap, pizza.ticketId)
+		local seconds = now - pizza.bakeStart
+		local status = ctx.ovenStatus(customer.order.bake, seconds)
+		-- A pizza just sent over slides onto the rack from the Make side and the door shuts
+		-- with a knock (only while the station is looking, and only in its first moments).
+		if slot.arrived ~= pizza.id then
+			slot.arrived = pizza.id
+			if seconds < ARRIVE_WITHIN and not Motion.reduced() then
+				local rack = slot.view.frame
+				Motion.run(rack, ARRIVE, function(p: number)
+					rack.Position = UDim2.fromScale(0.5 - 1.2 * (1 - MotionPlan.easeOut(p)), StationLayout.OVEN.centreY)
+				end, function()
+					rack.Position = UDim2.fromScale(0.5, StationLayout.OVEN.centreY)
+					Motion.hook("cue", "thump", 1.2, 0.45)
+					Motion.pop(Motion.scale(slot.oven), 1, 1.02, 0.2)
+				end)
+			end
+		end
+		-- Phone plates are about 60 px wide: the word only; the HUD pill above adds the time.
+		slot.reading.Text = if ctx.compact then status.word else status.text
+		slot.pivot.Rotation = needleAngle(seconds)
+		slot.view:set(pizza, Widgets.doneness(seconds), status.burnt)
+		slot.drawn = pizza.id
+		slot.button:setHighlighted(status.ready)
+		-- The glow warms up while baking and pulses once the pizza is ready.
+		if status.ready and not slot.pulse then
+			slot.glow.ImageTransparency = 0.15
+			slot.pulse = TweenService:Create(slot.glow, GLOW_PULSE, { ImageTransparency = 0.5 })
+			slot.pulse:Play()
+		elseif not status.ready then
+			slot.glow.ImageTransparency = 1 - 0.45 * math.clamp(status.progress, 0, 1)
+		end
+	end
+
 	function station.refresh(snap: any)
 		for i, slot in slots do
 			local pizzaId = snap.ovens[i]
@@ -552,6 +589,23 @@ function Bake.new(ctx: any, container: Frame)
 				end
 			end
 			local pizza = slot.pizza
+			-- The picture in the window is the pizza in the oven from the step that shows it:
+			-- the rack keeps its last drawing, and left to the next frame's tick, the pizza
+			-- before this one (a burnt one, say) showed in the window for a moment before the
+			-- new one slid in (Lawson's playthrough of 23 Dec; measured: two frames). Looking
+			-- at the ovens, it is brought fully up to date, its slide in included; from another
+			-- screen only the picture is, once per pizza.
+			if pizza and pizza.bakeStart then
+				local now = workspace:GetServerTimeNow()
+				if ctx.station == "Bake" then
+					bake(slot, pizza, snap, now)
+				elseif slot.drawn ~= pizza.id then
+					local customer = ctx.customer(snap, pizza.ticketId)
+					local seconds = now - pizza.bakeStart
+					slot.view:set(pizza, Widgets.doneness(seconds), ctx.ovenStatus(customer.order.bake, seconds).burnt)
+					slot.drawn = pizza.id
+				end
+			end
 			slot.view.frame.Visible = pizza ~= nil
 			-- The number of the ticket whose pizza is in this slot, from the snapshot alone, so it
 			-- follows the pizza and not the selected ticket.
@@ -570,6 +624,7 @@ function Bake.new(ctx: any, container: Frame)
 			end
 			if not pizza then
 				slot.arrived = nil
+				slot.drawn = nil
 				slot.reading.Text = standing.word
 				TweenService:Create(slot.pivot, NEEDLE_EASE, { Rotation = GAUGE.edges[1] }):Play()
 				if slot.pulse then
@@ -585,39 +640,8 @@ function Bake.new(ctx: any, container: Frame)
 
 	function station.tick(now: number)
 		for _, slot in slots do
-			local pizza = slot.pizza
-			if pizza then
-				local customer = ctx.customer(ctx.snapshot, pizza.ticketId)
-				local seconds = now - pizza.bakeStart
-				local status = ctx.ovenStatus(customer.order.bake, seconds)
-				-- A pizza just sent over slides onto the rack from the Make side and the door shuts
-				-- with a knock (only while the station is looking, and only in its first moments).
-				if slot.arrived ~= pizza.id then
-					slot.arrived = pizza.id
-					if seconds < ARRIVE_WITHIN and not Motion.reduced() then
-						local rack = slot.view.frame
-						Motion.run(rack, ARRIVE, function(p: number)
-							rack.Position = UDim2.fromScale(0.5 - 1.2 * (1 - MotionPlan.easeOut(p)), StationLayout.OVEN.centreY)
-						end, function()
-							rack.Position = UDim2.fromScale(0.5, StationLayout.OVEN.centreY)
-							Motion.hook("cue", "thump", 1.2, 0.45)
-							Motion.pop(Motion.scale(slot.oven), 1, 1.02, 0.2)
-						end)
-					end
-				end
-				-- Phone plates are about 60 px wide: the word only; the HUD pill above adds the time.
-				slot.reading.Text = if ctx.compact then status.word else status.text
-				slot.pivot.Rotation = needleAngle(seconds)
-				slot.view:set(pizza, Widgets.doneness(seconds), status.burnt)
-				slot.button:setHighlighted(status.ready)
-				-- The glow warms up while baking and pulses once the pizza is ready.
-				if status.ready and not slot.pulse then
-					slot.glow.ImageTransparency = 0.15
-					slot.pulse = TweenService:Create(slot.glow, GLOW_PULSE, { ImageTransparency = 0.5 })
-					slot.pulse:Play()
-				elseif not status.ready then
-					slot.glow.ImageTransparency = 1 - 0.45 * math.clamp(status.progress, 0, 1)
-				end
+			if slot.pizza then
+				bake(slot, slot.pizza, ctx.snapshot, now)
 			end
 		end
 	end

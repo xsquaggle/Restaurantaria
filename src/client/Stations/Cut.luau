@@ -10,6 +10,7 @@ local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Scoring = require(Shared.Scoring)
 local CutStroke = require(Shared.CutStroke)
+local PrepGeometry = require(Shared.PrepGeometry)
 local Art = require(Shared.Art)
 local Assets = require(Shared.Assets)
 local Parent = script.Parent.Parent
@@ -348,19 +349,23 @@ function Cut.new(ctx: any, container: Frame)
 			holder:Destroy()
 		end
 	end
-	function redo.show(pizzaAt: Vector2, pizzaPx: number)
-		redo.hide()
-		local h = math.clamp(math.floor(pizzaPx * 0.12), 38, 64)
+	-- A few words in the fault's lettering on Astra's cream chip, centred on a point of the
+	-- station and kept whole inside it: "Incomplete, redo", and the name of a cut's red flash.
+	function redo.chip(name: string, words: string, at: Vector2, h: number): CanvasGroup
 		local scratch = Widgets.scratch(frame)
-		local letters = Widgets.lettering(scratch, "Incomplete, redo", math.max(16, math.floor(h * 0.5)), Theme.Lettering.fault, "Redo")
+		local letters = Widgets.lettering(scratch, words, math.max(16, math.floor(h * 0.5)), Theme.Lettering.fault, "Words")
 		scratch:Destroy()
 		local meta = Assets.Meta.hintChip
+		local w = letters.w + 2 * math.floor(h * 0.4)
 		local holder = Ui.new("CanvasGroup", {
-			Name = "Incomplete",
+			Name = name,
 			BackgroundTransparency = 1,
 			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = UDim2.fromOffset(pizzaAt.X, pizzaAt.Y),
-			Size = UDim2.fromOffset(letters.w + 2 * math.floor(h * 0.4), h),
+			Position = UDim2.fromOffset(
+				math.clamp(at.X, w / 2 + 2, math.max(w / 2 + 2, area.X - w / 2 - 2)),
+				math.clamp(at.Y, h / 2 + 2, math.max(h / 2 + 2, area.Y - h / 2 - 2))
+			),
+			Size = UDim2.fromOffset(w, h),
 			ZIndex = 6,
 			Parent = frame,
 		})
@@ -377,6 +382,11 @@ function Cut.new(ctx: any, container: Frame)
 		letters.root.Position = UDim2.fromScale(0.5, 0.5)
 		letters.root.ZIndex = 2
 		letters.root.Parent = holder
+		return holder
+	end
+	function redo.show(pizzaAt: Vector2, pizzaPx: number)
+		redo.hide()
+		local holder = redo.chip("Incomplete", "Incomplete, redo", pizzaAt, math.clamp(math.floor(pizzaPx * 0.12), 38, 64))
 		redo.holder = holder
 		if not Motion.reduced() then
 			Motion.pop(Motion.scale(holder), 0.9, 1.08, 0.22)
@@ -463,6 +473,11 @@ function Cut.new(ctx: any, container: Frame)
 		assist: boolean, -- the shift's cutting assist when the stroke began
 		stream: CutStroke.Stream,
 		view: { Vector2 }, -- the pizza's screen position and size when the stroke began
+		inverse: any, -- the dough's inverse: a pizza-frame point in the dough's own measure (edge 1)
+		touched: boolean, -- the cutter has been on the dough in this stroke
+		again: boolean, -- a later stroke of the same drag (cross, below)
+		entry: Vector2?, -- where it came onto the dough, in the dough's measure
+		depth: number, -- the furthest it has been from there while on the dough
 	}
 	local stroke: Stroke? = nil
 	local assistOn = false
@@ -564,6 +579,136 @@ function Cut.new(ctx: any, container: Frame)
 		return st.input.UserInputState == Enum.UserInputState.End or st.input.UserInputState == Enum.UserInputState.Cancel
 	end
 
+	-- A finished stroke becomes a cut or says why not: at the release, and each time the held
+	-- cutter leaves the far side of the pizza (cross, below). Exactly the recorded samples go
+	-- out; the server's own grading of them on the same footprint runs first, so a refusal is
+	-- explained instead of sent. `sending` counts the cuts on their way, so a pizza with every
+	-- cut it can take refuses another here, in words, before the server does.
+	local sending: { [number]: number } = {}
+	local function judge(st: Stroke, input: InputObject)
+		if not current or current.id ~= st.pizzaId then
+			trace("dropped: pizza changed")
+			return
+		end
+		local path = st.stream.points
+		local id = st.pizzaId
+		if #current.cuts + (sending[id] or 0) >= Config.Cut.maxLines then
+			trace(string.format("refused locally: no cuts left (%d + %d on their way) points=%d", #current.cuts, sending[id] or 0, #path))
+			refuse("full")
+			return
+		end
+		local cut, reason = CutStroke.grade(path, st.dough, st.assist)
+		-- Lawson's rule of 23 Dec 2026 is about how far the cut goes across the pizza ("Cuts
+		-- shorter than half the pizza"). A stroke that goes in and comes back out the way it came
+		-- has the path length of a cut and the reach of none: "Incomplete, redo" as well, not a
+		-- cut that covers a third of its line.
+		if cut and (cut.completeness :: number) < Config.Cut.minDragShare then
+			cut, reason = nil, string.format("covers %.2f of its line", cut.completeness :: number)
+		end
+		if not cut then
+			trace(string.format("refused locally: %s length=%.3f points=%d", tostring(reason), pathLength(path), #path))
+			refuse("refused")
+			return
+		end
+		local first, last = path[1], path[#path]
+		trace(string.format("send %s screen=%.0f,%.0f points=%d from=%.4f,%.4f to=%.4f,%.4f length=%.3f angle=%.1f straight=%.3f dev=%.4f complete=%.3f assist=%s%s pizza=%d",
+			input.UserInputType.Name, input.Position.X, input.Position.Y, #path, first.x, first.y, last.x, last.y, pathLength(path),
+			math.deg(math.atan2(cut.y2 - cut.y1, cut.x2 - cut.x1)), cut.straightness :: number, cut.deviation, cut.completeness :: number,
+			tostring(st.assist) .. (if st.assist and not cut.assisted then " kept-raw" else ""),
+			if st.stream.filter.reason then " off:" .. st.stream.filter.reason else "", id))
+		-- The sent samples themselves, so a recorded stroke can be replayed in the offline checks.
+		local pts = table.create(#path)
+		for i, q in path do
+			pts[i] = string.format("%.4f,%.4f", q.x, q.y)
+		end
+		trace("path " .. table.concat(pts, " "))
+		if st.assist then
+			-- And their outputs, which the live groove showed and the server stores (unless the
+			-- guard kept the raw path: "kept-raw" above).
+			for i, q in st.stream.out do
+				pts[i] = string.format("%.4f,%.4f", q.x, q.y)
+			end
+			trace("out " .. table.concat(pts, " "))
+		end
+		-- The groove stays where it was cut until the cut itself lands (the reply's snapshot
+		-- draws it), so a drag that goes on to the next cut leaves no gap behind it.
+		local landing = Ui.new("Frame", { Name = "Landing", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = view.frame })
+		Widgets.drawCut(landing, { path = table.clone(st.stream.out) }, 0.3, st.dough)
+		sending[id] = (sending[id] or 0) + 1
+		ctx.send("cut", { pizzaId = id, path = path }, function(ok, why)
+			sending[id] = math.max(0, (sending[id] or 1) - 1)
+			landing:Destroy()
+			trace(string.format("reply ok=%s %s", tostring(ok), tostring(why)))
+			-- The server's own refusal is shown too (a cut sent while the one before was on
+			-- its way can be one too many).
+			if not ok then
+				refuse(if type(why) == "string" and string.find(why, "already cut", 1, true) then "full" else "refused")
+			end
+		end)
+	end
+
+	-- One drag, many cuts (Lawson, 23 Dec 2026: "Please make completed cuts register without
+	-- needing to let go between them"; two crossings in one drag had counted as one cut, and the
+	-- stroke then ran out of samples and lifted the cutter in the middle of the pizza). Each
+	-- time the held cutter leaves the dough after crossing it, the path so far is judged as a
+	-- release there would be, and the drag goes on as a new stroke that begins where the cutter
+	-- next comes onto the pizza. The server sees what it always saw: one cut, one path.
+	-- EXIT: how far past the dough's edge the cutter must be before the crossing is over, in
+	-- the dough's own measure (edge 1): about 14 px on a 1080p pizza, 3 px on a small phone's.
+	-- SKIM: a dip onto the pizza that never gets this far from where it came on (a quarter of
+	-- the way across), made while turning round, is not an attempt: dropped without a word.
+	-- Both are proposals.
+	local cross: any = { EXIT = 0.04, SKIM = 0.5 }
+	function cross.reach(st: Stroke, p: Vector2): (number, number, number)
+		local m = st.inverse
+		local u, v = m.a * p.X + m.b * p.Y, m.c * p.X + m.d * p.Y
+		return math.sqrt(u * u + v * v), u, v
+	end
+	-- Follows the pointer (a pizza-frame point) through the drag; returns the stroke that goes on.
+	function cross.move(st: Stroke, input: InputObject, p: Vector2): Stroke
+		local r, u, v = cross.reach(st, p)
+		if not st.touched and r >= 1 and (st.again or CutStroke.stopped(st.stream)) then
+			-- Off the pizza between cuts (or a first approach long enough to use the stroke up):
+			-- the stroke starts over from here, so it begins where the cutter comes onto the pizza.
+			st.stream = CutStroke.stream(st.dough, st.assist, { x = p.X, y = p.Y })
+			return st
+		end
+		CutStroke.record(st.stream, { x = p.X, y = p.Y })
+		if r < 1 then
+			local here = Vector2.new(u, v)
+			if not st.touched then
+				st.touched, st.entry = true, here
+				if st.again then
+					-- As a new press does: the last stroke's correction gives way to this one.
+					refusedUntil = 0
+					redo.hide()
+					paintGuide()
+				end
+			end
+			st.depth = math.max(st.depth, (here - (st.entry :: Vector2)).Magnitude)
+			return st
+		end
+		if not st.touched or r < 1 + cross.EXIT then
+			return st
+		end
+		-- Off the far side: this crossing is over, and the path ends here as at a release.
+		CutStroke.record(st.stream, { x = p.X, y = p.Y }, true)
+		Ui.clear(preview)
+		land()
+		if st.depth >= cross.SKIM then
+			trace(string.format("crossed depth=%.2f points=%d", st.depth, #st.stream.points))
+			judge(st, input)
+		else
+			trace(string.format("skim dropped depth=%.2f points=%d", st.depth, #st.stream.points))
+		end
+		local nextStroke: Stroke = table.clone(st) :: any
+		nextStroke.assist = assistOn
+		nextStroke.stream = CutStroke.stream(st.dough, assistOn, { x = p.X, y = p.Y })
+		nextStroke.touched, nextStroke.again, nextStroke.entry, nextStroke.depth = false, true, nil, 0
+		stroke = nextStroke
+		return nextStroke
+	end
+
 	-- A press anywhere on the work surface starts a stroke (slice 3): on a phone the board leaves
 	-- only a few pixels around the crust, so a stroke may begin on the worktop beside the board
 	-- and still reach across the pizza. Undo keeps its own presses.
@@ -607,7 +752,16 @@ function Cut.new(ctx: any, container: Frame)
 			assist = assistOn,
 			stream = CutStroke.stream(dough, assistOn, { x = p.X, y = p.Y }),
 			view = frozen,
+			inverse = PrepGeometry.inverse(dough),
+			touched = false,
+			again = false,
+			entry = nil,
+			depth = 0,
 		}
+		local r, u, v = cross.reach(st, p)
+		if r < 1 then
+			st.touched, st.entry = true, Vector2.new(u, v)
+		end
 		stroke = st
 		-- A new attempt ends the refusal's correction.
 		refusedUntil = 0
@@ -638,8 +792,7 @@ function Cut.new(ctx: any, container: Frame)
 			return
 		end
 		if (st.mouse and input.UserInputType == Enum.UserInputType.MouseMovement) or (not st.mouse and input == st.input) then
-			local p = rawLocal(input.Position, st.view)
-			CutStroke.record(st.stream, { x = p.X, y = p.Y })
+			st = cross.move(st, input, rawLocal(input.Position, st.view))
 			if CutStroke.stopped(st.stream) then
 				lift(st)
 			end
@@ -657,53 +810,12 @@ function Cut.new(ctx: any, container: Frame)
 		local p = rawLocal(input.Position, st.view)
 		CutStroke.record(st.stream, { x = p.X, y = p.Y }, true)
 		endStroke()
-		if not current or current.id ~= st.pizzaId then
-			trace("dropped: pizza changed")
+		-- Let go between cuts, or after no more than a dip back onto the pizza: nothing to judge.
+		if st.again and (not st.touched or st.depth < cross.SKIM) then
+			trace(string.format("released between cuts touched=%s depth=%.2f", tostring(st.touched), st.depth))
 			return
 		end
-		-- Exactly the recorded samples; the server's own grading of them on the same footprint
-		-- runs first so a refusal is explained instead of sent.
-		local path = st.stream.points
-		-- A pizza with every cut it can take refuses another here, in words, before the server does.
-		if #current.cuts >= Config.Cut.maxLines then
-			trace(string.format("refused locally: no cuts left (%d) points=%d", #current.cuts, #path))
-			refuse("full")
-			return
-		end
-		local cut, reason = CutStroke.grade(path, st.dough, st.assist)
-		if cut then
-			local first, last = path[1], path[#path]
-			trace(string.format("send %s screen=%.0f,%.0f points=%d from=%.4f,%.4f to=%.4f,%.4f length=%.3f angle=%.1f straight=%.3f dev=%.4f complete=%.3f assist=%s%s pizza=%d",
-				input.UserInputType.Name, input.Position.X, input.Position.Y, #path, first.x, first.y, last.x, last.y, pathLength(path),
-				math.deg(math.atan2(cut.y2 - cut.y1, cut.x2 - cut.x1)), cut.straightness :: number, cut.deviation, cut.completeness :: number,
-				tostring(st.assist) .. (if st.assist and not cut.assisted then " kept-raw" else ""),
-				if st.stream.filter.reason then " off:" .. st.stream.filter.reason else "", st.pizzaId))
-			-- The sent samples themselves, so a recorded stroke can be replayed in the offline checks.
-			local pts = table.create(#path)
-			for i, q in path do
-				pts[i] = string.format("%.4f,%.4f", q.x, q.y)
-			end
-			trace("path " .. table.concat(pts, " "))
-			if st.assist then
-				-- And their outputs, which the live groove showed and the server stores (unless the
-				-- guard kept the raw path: "kept-raw" above).
-				for i, q in st.stream.out do
-					pts[i] = string.format("%.4f,%.4f", q.x, q.y)
-				end
-				trace("out " .. table.concat(pts, " "))
-			end
-			ctx.send("cut", { pizzaId = st.pizzaId, path = path }, function(ok, why)
-				trace(string.format("reply ok=%s %s", tostring(ok), tostring(why)))
-				-- The server's own refusal is shown too (a cut sent while the one before was on
-				-- its way can be one too many).
-				if not ok then
-					refuse(if type(why) == "string" and string.find(why, "already cut", 1, true) then "full" else "refused")
-				end
-			end)
-		else
-			trace(string.format("refused locally: %s length=%.3f points=%d", tostring(reason), pathLength(path), #path))
-			refuse("refused")
-		end
+		judge(st, input)
 	end)
 
 	local sendServe: (number, number) -> ()
@@ -822,10 +934,62 @@ function Cut.new(ctx: any, container: Frame)
 	-- length (the groove art is too dark to turn red by itself; the glow is fx_oven_glow,
 	-- tinted). The measure is the grade's: a cut flashes exactly when its length costs marks
 	-- (below Config.Cut.completeFull).
-	local short: any = { key = {} }
+	local short: any = { key = {}, tagKey = {}, tag = nil, sayUntil = 0, HOLD = 1.6 }
 	short.layer = Ui.new("Frame", { Name = "ShortCut", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 5, Parent = view.frame })
+	function short.clear()
+		Motion.stop(short.tagKey)
+		if short.tag then
+			short.tag:Destroy()
+			short.tag = nil
+		end
+		short.sayUntil = 0
+	end
+	-- The flash's name (Lawson, 23 Dec 2026: "The brief red flashes during Cut weren't clear to
+	-- me"): "Not cut through" in the fault's lettering, on the stretch of its line the cutter
+	-- did not reach, while the strip says how to put the next one right. It stays a little
+	-- longer than the flash; the next one, an Undo or another pizza takes it away.
+	function short.name(cut: any)
+		short.clear()
+		local ax, ay, bx, by = cut.x1, cut.y1, cut.x2, cut.y2
+		if type(ax) ~= "number" or type(ay) ~= "number" or type(bx) ~= "number" or type(by) ~= "number" then
+			return
+		end
+		local len = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2)
+		if len < 1e-3 then
+			return
+		end
+		-- How much of its line, crust to crust, the path covered: from lo to hi along it.
+		local ux, uy = (bx - ax) / len, (by - ay) / len
+		local lo, hi = len, 0
+		for _, q in if type(cut.path) == "table" then cut.path else {} do
+			local t = math.clamp((q.x - ax) * ux + (q.y - ay) * uy, 0, len)
+			lo, hi = math.min(lo, t), math.max(hi, t)
+		end
+		-- The middle of the longer stretch left uncut (of the whole line, with no path to read).
+		local mid = if lo > hi then len / 2 elseif lo >= len - hi then lo / 2 else (hi + len) / 2
+		local at = Vector2.new(pizzaX + (ax + ux * mid) * pizzaSize / 2, pizzaY + (ay + uy * mid) * pizzaSize / 2)
+		local tag = redo.chip("NotCutThrough", "Not cut through", at, math.clamp(math.floor(pizzaSize * 0.085), 32, 48))
+		short.tag = tag
+		short.sayUntil = os.clock() + short.HOLD
+		if not Motion.reduced() then
+			Motion.pop(Motion.scale(tag), 0.9, 1.06, 0.2)
+		end
+		Motion.after(short.tagKey, short.HOLD - 0.18, function()
+			if short.tag ~= tag then
+				return
+			end
+			Motion.run(short.tagKey, 0.18, function(p: number)
+				tag.GroupTransparency = p
+			end, function()
+				if short.tag == tag then
+					short.clear()
+				end
+			end)
+		end)
+	end
 	function short.flash(cut: any, dough: any)
 		Ui.clear(short.layer)
+		short.name(cut)
 		-- From the groove's first end to its last, in the pizza frame's units (edge 1).
 		local run = CutStroke.groovePieces(cut, dough, 0.03)
 		local first, last = run[1], run[#run]
@@ -892,6 +1056,10 @@ function Cut.new(ctx: any, container: Frame)
 			allCut = cuts == customer.order.slices // 2
 			paintGuide()
 			guideCard.Visible = true
+			if seenPizza ~= current.id or cuts < seenCuts then
+				-- Another pizza, or an Undo: the last flash's name no longer names anything.
+				short.clear()
+			end
 			if seenPizza == current.id and cuts > seenCuts then
 				local done = cuts == customer.order.slices // 2
 				Motion.hook("cue", if done then "bell" else "tick", if done then 2 else CUT_SCALE[math.min(cuts, #CUT_SCALE)], if done then 0.6 else 0.7)
@@ -966,7 +1134,14 @@ function Cut.new(ctx: any, container: Frame)
 	-- own words on one line).
 	local function gestureLine(): any
 		local g = gesture(os.clock())
-		return if g then { text = (g:gsub("\n", " ")) } else nil
+		if g then
+			return { text = (g:gsub("\n", " ")) }
+		end
+		-- A cut that stopped short of the crust: how to put the next one right.
+		if os.clock() < short.sayUntil then
+			return { text = "Cut from crust to crust" }
+		end
+		return nil
 	end
 	function station.status(_snap: any): any
 		if not current then
