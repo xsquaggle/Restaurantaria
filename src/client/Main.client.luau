@@ -399,6 +399,28 @@ end
 
 local ui: any = nil
 
+-- While the shop is up, the summary's own card and the glow round it wait out of sight (its hat
+-- stood above the shop's panel); Back brings them back as the shop fades. Only what this hid
+-- is shown again: the level-up hides the same card for its own reasons.
+function ctx.underShop()
+	if not ui then
+		return
+	end
+	local open = ctx.shop ~= nil and ctx.shop.root.Parent ~= nil and ctx.shop.root:GetAttribute("Closing") ~= true
+	for _, name in { "Card", "EdgeGlow" } do
+		local piece = ui.summary:FindFirstChild(name)
+		if piece and piece:IsA("GuiObject") then
+			if open and piece.Visible then
+				piece.Visible = false
+				piece:SetAttribute("UnderShop", true)
+			elseif not open and piece:GetAttribute("UnderShop") then
+				piece:SetAttribute("UnderShop", nil)
+				piece.Visible = true
+			end
+		end
+	end
+end
+
 -- The summary's Shop: opens the coin shop over the settled summary (Astra Reply 24). Back
 -- returns to that same summary; only Next Day starts the next shift.
 ctx.openShop = function(page: number?)
@@ -419,6 +441,7 @@ ctx.openShop = function(page: number?)
 		end)
 	end, function()
 		ctx.shop = nil
+		ctx.underShop()
 	end, page)
 	-- The summary layer draws its cards larger on a tall screen; the shop already fills one.
 	if k ~= 1 then
@@ -426,6 +449,8 @@ ctx.openShop = function(page: number?)
 		Ui.new("UIScale", { Scale = 1 / k, Parent = root })
 		root.Size = UDim2.new(root.Size.X.Scale * k, root.Size.X.Offset, root.Size.Y.Scale * k, root.Size.Y.Offset)
 	end
+	ctx.shop.root:GetAttributeChangedSignal("Closing"):Connect(ctx.underShop)
+	ctx.underShop()
 end
 
 -- The card over everything. Built in a layer of its own that draws larger on a tall screen, as
@@ -2490,6 +2515,7 @@ function ctx.refresh()
 			ctx.shop:refresh(snap)
 		end
 	end
+	ctx.underShop()
 end
 
 Remote.onSnapshot = function(snap: any)
