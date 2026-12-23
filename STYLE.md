@@ -1,6 +1,6 @@
 # Pete's house style: the look and motion standard
 
-Version 0.9, 21 December 2026. Every screen in the game follows this page for its look, motion, sound and touch.
+Version 0.9, 21 December 2026, wording updated 23 December. Every screen in the game follows this page for its look, motion, sound and touch.
 
 It is set from the level-up Lawson approved: the picture of 20 December and the moving preview of 21 December. His words: "That is absolutely lovely." and "I want the ENTIRE game's UI look and animation mechanics to be tied around this style." It becomes version 1.0 when the level-up is built in the game and he approves it in play.
 
@@ -31,7 +31,7 @@ It is set from the level-up Lawson approved: the picture of 20 December and the 
 | 3 | **Springs in, quick out** | Four springs that overshoot by 10 to 30 percent. | Arrivals use one of the four springs. Exits take two thirds of the arrival and speed up as they go. Nothing arrives on a plain fade. | `MotionPlan.SPRING`, `.sprung`, `.easeIn`, `FEEL.exitShare` |
 | 4 | **Never all at once** | Letters land 45 ms apart, cards 90 ms apart. | Groups are staggered. | `FEEL.letterGap`, `.cardGap` |
 | 5 | **Weight, saved for the peak** | Pictures squash when they land. Three freezes of 30 to 55 ms. One shake of 12 px. The view punches in. | Pictures squash; text only scales and turns. Only the biggest landing on a screen freezes and shakes. Small things get neither. | `MotionPlan.ring`, `FEEL.freeze…`, `.shake…` |
-| 6 | **The party is the prize** | Pepperoni rains for a pepperoni unlock. Each perk bursts in its own way. | Particles are the game's own things: toppings, coins, flour. Not paper confetti. | |
+| 6 | **The party is the prize** | Pepperoni rains for a pepperoni unlock. Each perk bursts in its own way. | Particles are the game's own things: toppings, coins, flour. A payout is shown with coins. A little paper confetti may join a celebration. | |
 | 7 | **Alive while waiting** | The cards hop in turn, a sheen passes, sparkles twinkle. | While the game waits for the player, something small moves every 2 to 3 seconds. | `FEEL.idleMin`, `.idleMax` |
 | 8 | **Touch answers at once** | A press squeezes the card to 94% with a warm tint in 70 ms. A pointer lifts it 7 px. A tap skips the arrival. | A press shows within 70 ms and a pointer within 140 ms. A press warms, it never greys, and no button looks dead. Any arrival can be skipped and is ready within 0.15 seconds. The first tap is possible within 2.5 seconds, or 4 for a rare reward. | `FEEL.pressIn`, `.hoverIn`, `.cardPress`, `.buttonPress`, `.firstTap`, `Theme.Light.pressTint` |
 
@@ -67,12 +67,12 @@ The four springs (f = cycles a second, z = damping):
 6. Do all arrivals use one of the four springs, and are exits quicker?
 7. Does a press answer within 70 ms with a warm tint, with no grey and no dead button?
 8. Can the player tap within 2.5 seconds (4 for a rare reward), and does a tap skip?
-9. Does every beat have a sound, and are the particles the game's own, behind the words?
+9. Does every beat have a sound, is a payout shown with coins, and do the particles (the game's own, or a little confetti for a celebration) stay behind the words?
 10. Does it pass the style gate, the text floors and 48 px targets at 667 by 375 and 1920 by 1080?
 
-## Where each screen stands today
+## Where each screen stood on 21 December (historical)
 
-Judged from stills of private versions 49 to 54 and from the code. Not from play, and not on a real phone. Farthest first.
+**Historical.** This ranking is the starting point as it was on 21 December. It was judged from stills of private versions 49 to 54 and from the code, not from play and not on a real phone. The level-up, the grade card, Shift complete, the plain cards and the shop have been restyled since (private version 81), so it no longer describes the game. Farthest first.
 
 | Rank | Screen | Distance | Biggest gaps | Fixed in step |
 | --- | --- | --- | --- | --- |
@@ -87,9 +87,9 @@ Judged from stills of private versions 49 to 54 and from the code. Not from play
 | 9 | Top bar | Near | The pills have the right shape. Rewards do not land on it yet. | A (the flight home), then D |
 | 10 | Bottom tabs | Near | Animated selects with sound already. They move onto the four springs. | D |
 
-### Order of work
+### Order of work (historical)
 
-Screens are moved over by shared piece, not one by one. Each step ends in something Lawson can see and play.
+This was the order proposed on 21 December. The order now followed is in the overhaul plan of 22 December, `restaurantaria/audit-2026-12-22/UI-OVERHAUL-PLAN.md` in the project files. Screens were to be moved over by shared piece, not one by one, with each step ending in something Lawson can see and play.
 
 - **A. The level-up, built on the kit.** It moves the lettering and panel builders into `Widgets`, and adds the flight home, the topping rain and the stamp as shared moves.
 - **B. Every-pizza and every-shift rewards.** Shift summary, order receipt, the "Excellent" stamp.
@@ -101,5 +101,5 @@ Screens are moved over by shared piece, not one by one. Each step ends in someth
 - This page is set from a moving sketch in a web page, not from the game. The colours in `Theme.Lettering` are read from the approved picture.
 - Nobody has heard a sound yet. Nothing has been seen on a real phone. Vibration is untried.
 - The kit pictures (panel, card, green strip, mint pill, hat, title marks) are stand-ins cut from the approved picture. They and five delivered effect pictures wait for Lawson's upload OK. The look cannot spread before that.
-- Paper confetti on the shift summary and on the two-ladle sauce bonus was Lawson's ask (28 October, 1 December). Under rule 6 of the motion table it becomes coins and sauce drops. It stays as it is until he says so.
+- The payout direction is settled and not yet judged in play. Lawson, 23 December: "the settled payout direction: coins with a little confetti for celebration". The paper confetti he asked for on the shift summary (28 October) and the two-ladle sauce bonus (1 December) stays, as a little celebration beside the coins.
 - Small calls made here: a button squeezes to 97% (Astra's number, already in the game) and a card to 94% (the preview).
