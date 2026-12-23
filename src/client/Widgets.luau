@@ -686,7 +686,11 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 	local padTop = if short then 10 elseif compact then 14 else math.round(size.X * 32 / 420)
 	local padBottom = if short then 8 else padTop
 	local inner = Vector2.new(size.X - padX * 2, size.Y - padTop - padBottom)
-	local headerH = if short then 20 else math.clamp(math.round(inner.Y * 0.2), 28, 70)
+	-- On a large screen the ticket is read at the level-up's sizes (Lawson, 22 Dec 2026: the
+	-- order ticket "feels small"): the header may reach 84 px (a 60 px number), a row 96 px
+	-- (36 px lines, 28 px second lines, 75 px pictures). A shorter rail keeps what its height
+	-- gives, as before; a phone's sizes do not change.
+	local headerH = if short then 20 else math.clamp(math.round(inner.Y * 0.2), 28, 84)
 	local numberSize = if short then 18 else math.floor(headerH * 0.72)
 	local meterW = inner.X * (if short then 0.4 else 0.5)
 	local number = Ui.text({
@@ -748,7 +752,7 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 				weights[i] = if compact and line.sub then 1.3 else 1
 				total += weights[i]
 			end
-			local unit = math.min(body.Size.Y.Offset / math.max(total, 3), if compact then 40 else 76)
+			local unit = math.min(body.Size.Y.Offset / math.max(total, 3), if compact then 40 else 96)
 			local icon = if short then math.clamp(math.floor(unit * 0.95), 20, 30) elseif compact then math.clamp(math.floor(unit * 0.8), 24, 30) else math.floor(unit * 0.78)
 			local y = 0
 			for i, line in lines do
@@ -772,7 +776,7 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 				end
 				local textX = icon + math.floor(rowH * 0.2)
 				-- Style guide floor: 16 px for ordinary text, 14 for secondary.
-				local titleSize = math.clamp(math.floor(rowH * (if line.sub then 0.4 elseif compact then 0.56 else 0.44)), 16, 28)
+				local titleSize = math.clamp(math.floor(rowH * (if line.sub then 0.4 elseif compact then 0.56 else 0.44)), 16, if compact then 28 else 36)
 				local title = Ui.text({
 					Text = line.title,
 					FontFace = Theme.Font.display,
@@ -786,7 +790,7 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 				-- Long titles shrink to fit, but never under the 16 px floor.
 				Ui.new("UITextSizeConstraint", { MaxTextSize = titleSize, MinTextSize = 16, Parent = title })
 				if line.sub then
-					local subSize = math.clamp(math.floor(rowH * 0.32), 14, 24)
+					local subSize = math.clamp(math.floor(rowH * 0.32), 14, if compact then 24 else 28)
 					Ui.text({
 						Text = line.sub,
 						FontFace = Theme.Font.bodySemi,
