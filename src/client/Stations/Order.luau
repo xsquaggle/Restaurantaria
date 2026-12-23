@@ -159,6 +159,8 @@ function Order.new(ctx: any, container: Frame)
 		end
 	end)
 	takeButton:setIcon("icon_take_order_white")
+	-- Nobody to take an order from (or a full rail): the calm waiting skin, not a greyed button.
+	takeButton:setWaiting(true)
 	takeButton.frame.Size = UDim2.fromScale(1, 1)
 	takeButton.frame.Parent = ctx.actionHost("Order")
 

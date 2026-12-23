@@ -448,6 +448,9 @@ function Bake.new(ctx: any, container: Frame)
 		button.frame.Size = UDim2.new(OVEN.panel.w * 0.86, 0, 0, btnH)
 		button.frame.ZIndex = 4
 		button.frame.Parent = oven
+		-- An empty oven's Take out, and a broken or mended oven's line, wear the waiting skin
+		-- (Astra's handoff of 23 Dec 2026): nothing to do here yet is not a fault.
+		button:setWaiting(true)
 
 		slot.view, slot.button, slot.glow, slot.pivot, slot.reading, slot.number, slot.goal = view, button, glow, pivot, reading, number, goal
 		slots[i] = slot

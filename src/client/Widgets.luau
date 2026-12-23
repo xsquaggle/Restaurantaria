@@ -33,6 +33,9 @@ local Widgets = {}
 -- Primary buttons also have a mint standby state for an automatic wait (the action becomes
 -- possible by itself, as when the next customer is on the way): it keeps its label in dark
 -- text and never responds to a press. An action the player can make possible stays disabled.
+-- A primary button may wear Astra's waiting skin while it is unavailable (setWaiting; her
+-- handoff of 23 Dec 2026: Take order, Take out, Fix it in the shop): the same outline in a calm
+-- tan with a cocoa label, never dimmed, so "nothing to do here yet" does not read as broken.
 
 export type Button = {
 	frame: Frame,
@@ -47,11 +50,13 @@ export type Button = {
 	setLabel: (Button, string) -> (),
 	setIcon: (Button, string?) -> (),
 	setStandby: (Button, boolean) -> (),
+	setWaiting: (Button, boolean) -> (),
 	forgive: (Button) -> (),
 	rest: (Button) -> (),
 	enabled: boolean,
 	highlighted: boolean,
 	standby: boolean,
+	waiting: boolean,
 }
 
 local BUTTON_STATES = { "idle", "pressed", "disabled", "highlighted" }
@@ -71,6 +76,7 @@ function Widgets.button(text: string, onActivated: () -> (), kind: ("primary" | 
 			end
 		end
 		table.insert(names, "ui_button_primary_standby")
+		table.insert(names, "ui_button_primary_waiting")
 		Art.preload(names)
 	end
 	local frame = Ui.new("Frame", { Name = (text:gsub("%W", "")) .. "Button", BackgroundTransparency = 1, Size = UDim2.fromOffset(220, 70) })
@@ -143,18 +149,18 @@ function Widgets.button(text: string, onActivated: () -> (), kind: ("primary" | 
 	end
 	local function ink(state: string): Color3
 		if primary then
-			return if state == "disabled" then C.labelDisabled elseif state == "standby" then C.labelStandby else C.label
+			return if state == "disabled" then C.labelDisabled elseif state == "standby" then C.labelStandby elseif state == "waiting" then C.ink else C.label
 		end
 		return if state == "disabled" then C.mutedInk else C.ink
 	end
 	local function outlined(state: string): boolean
-		return primary and state ~= "disabled" and state ~= "standby"
+		return primary and state ~= "disabled" and state ~= "standby" and state ~= "waiting"
 	end
 	local shown: string? = nil
 	local fadeKey = {}
 	local function render()
 		local state = if self.standby and primary then "standby"
-			elseif not self.enabled then "disabled"
+			elseif not self.enabled then (if self.waiting and primary then "waiting" else "disabled")
 			elseif pressed then "pressed"
 			elseif self.highlighted then "highlighted"
 			else "idle"
@@ -210,8 +216,8 @@ function Widgets.button(text: string, onActivated: () -> (), kind: ("primary" | 
 		label.Size = UDim2.fromOffset(innerW, innerH)
 		label.Visible = true
 		-- Astra's A22 icons are ivory for the coral button and barely show on the mint
-		-- standby art, so in standby the words stand alone.
-		local shownIcon = if self.standby and primary then nil else iconName
+		-- standby art, so in standby the words stand alone. The same on the tan waiting skin.
+		local shownIcon = if primary and (self.standby or (self.waiting and not self.enabled)) then nil else iconName
 		icon.Visible = shownIcon ~= nil
 		if shownIcon then
 			local iconSize = math.round(math.min(innerH * 1.1, h * 0.5))
@@ -249,9 +255,14 @@ function Widgets.button(text: string, onActivated: () -> (), kind: ("primary" | 
 		enabled = true,
 		highlighted = false,
 		standby = false,
+		waiting = false,
 		setEnabled = function(b: Button, on: boolean)
+			local was = b.enabled
 			b.enabled = on
 			render()
+			if b.waiting and was ~= on then
+				layout()
+			end
 		end,
 		setHighlighted = function(b: Button, on: boolean)
 			b.highlighted = on
@@ -271,6 +282,15 @@ function Widgets.button(text: string, onActivated: () -> (), kind: ("primary" | 
 		setStandby = function(b: Button, on: boolean)
 			if b.standby ~= on then
 				b.standby = on
+				render()
+				layout()
+			end
+		end,
+		-- Whether this button wears the waiting skin whenever it is unavailable (set once, where
+		-- the button is made).
+		setWaiting = function(b: Button, on: boolean)
+			if b.waiting ~= on then
+				b.waiting = on
 				render()
 				layout()
 			end
