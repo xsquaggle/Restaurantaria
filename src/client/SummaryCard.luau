@@ -969,6 +969,8 @@ export type Show = {
 	closed: boolean,
 	idle: { any }, -- keys of the lasting light and the resting glints
 	phases: { MotionPlan.Phase },
+	-- Called once when the card comes to rest (its sequence over, skipped or never played).
+	onRest: (() -> ())?,
 }
 
 local CENTRE = UDim2.fromScale(0.5, 0.5)
@@ -1335,6 +1337,9 @@ local function atRest(show: Show)
 		return
 	end
 	show.resting = true
+	if show.onRest then
+		show.onRest()
+	end
 	if show.lockInWaiting then
 		show.lockInWaiting = false
 		lockIn(show)
@@ -1657,7 +1662,9 @@ local function finale(show: Show, pr: Motion.Presentation)
 	end
 end
 
-function SummaryCard.show(view: View, model: any, cue: any?): Show
+-- onRest: called once when the card has shown its rewards (the sequence over, skipped, or not
+-- played on a later showing), so what lives outside the card can follow it.
+function SummaryCard.show(view: View, model: any, cue: any?, onRest: (() -> ())?): Show
 	local show: Show = {
 		view = view,
 		model = model,
@@ -1682,6 +1689,7 @@ function SummaryCard.show(view: View, model: any, cue: any?): Show
 		closed = false,
 		idle = {},
 		phases = {},
+		onRest = onRest,
 	}
 	local reveal = cue ~= nil and cue.revealEarnings == true
 	local fillBar = reveal and cue ~= nil and cue.advanceXp == true and model.bar ~= nil and view.track ~= nil

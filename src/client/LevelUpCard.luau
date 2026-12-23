@@ -416,7 +416,8 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			end
 		end
 		local band = if stage then stage.band else nil
-		if band and band.Parent and band:IsA("ImageButton") then
+		-- A band that is warm already (over the shift summary) is this room's own look: left alone.
+		if band and band.Parent and band:IsA("ImageButton") and band:GetAttribute("Warm") ~= true then
 			local rest = scrimRest[band]
 			if not rest then
 				rest = band.ImageTransparency

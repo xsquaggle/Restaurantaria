@@ -202,6 +202,8 @@ local ctx: any = {
 	-- The summary card's running reward presentation (SummaryCard.show) and what it was
 	-- built for; outlives layout rebuilds so a rebuild can end it first.
 	summaryShow = nil :: any,
+	-- The shift whose XP has landed on the top bar's pill (the summary has shown it).
+	xpLanded = nil :: any,
 	summaryShape = nil :: string?,
 	summarySnap = nil :: any,
 	-- The result card that has the rail's ticket area to itself while it shows (showResult).
@@ -830,12 +832,16 @@ local function buildLayout()
 		ctx.connect(label:GetPropertyChangedSignal("TextBounds"), fitHud)
 	end
 	ctx.connect(banner:GetPropertyChangedSignal("Visible"), fitHud)
-	local function setChef(c: HudPlan.Chef)
+	-- `land`: XP just won lands on the pill (never on the first value after a rebuild).
+	local chefSet = false
+	local function setChef(c: HudPlan.Chef, land: boolean?)
 		if c.level == chefShown.level and c.into == chefShown.into and c.span == chefShown.span then
 			return
 		end
+		local grew = c.level > chefShown.level or (c.level == chefShown.level and c.into > chefShown.into)
 		chefShown = c
-		chef:set(c)
+		chef:set(c, land == true and grew and chefSet)
+		chefSet = true
 		fitHud()
 	end
 	chef:set(chefShown)
@@ -1493,7 +1499,7 @@ local function levelStage(snap: any): SummaryLines.Stage
 	return { hold = hold, shown = ctx.levelShown }
 end
 
-local function refreshHud(snap: any)
+local function refreshHud(snap: any, land: boolean?)
 	local profile = snap.profile or {}
 	-- While the summary is open the HUD keeps the day just completed (QA-013): the save
 	-- counting the shift must not move it to the next day before the next shift starts.
@@ -1508,11 +1514,17 @@ local function refreshHud(snap: any)
 	-- keeps the level before it (full of XP), so the bar never names a level the player has not
 	-- been given yet.
 	local xp = profile.xp
+	-- The shift's own XP lands on the pill once the summary has shown it (its sequence over or
+	-- skipped): until then the pill keeps the XP the shift began with.
+	local landed = ctx.xpLanded == snap.shiftId
+	if snap.finished == true and snap.recorded == true and not landed and type(xp) == "number" then
+		xp = math.max(xp - (snap.xp or 0), 0)
+	end
 	local hold = levelStage(snap).hold
 	if hold and type(xp) == "number" then
 		xp = math.min(xp, Progression.levelStart(hold) - 1)
 	end
-	ui.setChef(HudPlan.chef(xp, Progression.curve))
+	ui.setChef(HudPlan.chef(xp, Progression.curve), land == true or (snap.finished == true and landed))
 end
 
 local function refreshBadges(snap: any)
@@ -1566,6 +1578,16 @@ local function refreshSummary(snap: any)
 		ui.railNote.frame.Visible = false
 	end
 	ui.hudScrim.Visible = (snap.finished == true and not waiting) or ctx.paper ~= nil
+	-- Over the summary the top bar is warmed like the room behind the card, never darkened; a
+	-- paper keeps its own dark veil.
+	local band = ui.hudScrim
+	local warmBand = summary.Visible and ctx.paper == nil
+	if warmBand ~= (band:GetAttribute("Warm") == true) then
+		band:SetAttribute("Warm", warmBand)
+		band.ImageTransparency = if warmBand then 1 else Motion.T.scrim
+		band.BackgroundColor3 = Theme.Light.warmRoom
+		band.BackgroundTransparency = if warmBand then 1 - Theme.Light.warmRoomStrength else 1
+	end
 	if waiting then
 		return
 	end
@@ -1637,6 +1659,9 @@ local function refreshSummary(snap: any)
 	local function room(p: number)
 		scrim.BackgroundTransparency = 1 - warmth * p
 		blur.Size = Theme.Light.blur * p
+		if band:GetAttribute("Warm") == true then
+			band.BackgroundTransparency = 1 - Theme.Light.warmRoomStrength * p
+		end
 	end
 	if cue.revealEarnings and not Motion.reduced() then
 		-- On the motion clock with the panel's entry.
@@ -1697,7 +1722,14 @@ local function refreshSummary(snap: any)
 		return AvatarFace.fill(slot, px, guest.look, if order.avatarOf then order.avatarOf(guest) else nil)
 	end)
 	ctx.summaryShape = shape
-	ctx.summaryShow = SummaryCard.show(view, model, cue)
+	ctx.summaryShow = SummaryCard.show(view, model, cue, function()
+		-- The card has shown the shift's XP: it lands on the top bar's pill.
+		if ctx.xpLanded ~= snap.shiftId then
+			ctx.xpLanded = snap.shiftId
+			local latest = ctx.snapshot
+			refreshHud(if latest and latest.shiftId == snap.shiftId then latest else snap, true)
+		end
+	end)
 end
 
 -- The level-up card: over the summary once the shift's XP is saved and a perk choice is owed,
@@ -1745,7 +1777,7 @@ local function refreshLevelUp(snap: any)
 			bar = if ctx.summaryShow then ctx.summaryShow.view.track else nil,
 			flip = function(level: number)
 				ctx.levelShown = level
-				refreshHud(ctx.snapshot)
+				refreshHud(ctx.snapshot, true)
 				Shine.sheen(nil, ui.chefFrame, { life = 0.5, z = 6, peak = 0.35, corner = UDim.new(1, 0) })
 				-- The summary's bar starts the new level and fills to where the XP stands. From the
 				-- newest snapshot: the summary's own is not renewed by a perk choice.
