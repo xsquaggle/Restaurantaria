@@ -502,7 +502,7 @@ function Cut.new(ctx: any, container: Frame)
 		local at, size = target.AbsolutePosition, target.AbsoluteSize
 		return position.X >= at.X and position.X <= at.X + size.X and position.Y >= at.Y and position.Y <= at.Y + size.Y
 	end
-	frame.InputBegan:Connect(function(input: InputObject)
+	local function begin(input: InputObject)
 		local isMouse = input.UserInputType == Enum.UserInputType.MouseButton1
 			or (IS_STUDIO and LocalPlayer:GetAttribute("RestaurantariaCutButton2") == true and input.UserInputType == Enum.UserInputType.MouseButton2)
 		if not isMouse and input.UserInputType ~= Enum.UserInputType.Touch then
@@ -549,6 +549,18 @@ function Cut.new(ctx: any, container: Frame)
 		handleImg.ImageTransparency = HANDLE_HELD
 		TweenService:Create(cutter, PICK, { Position = UDim2.fromOffset(point.X, point.Y) }):Play()
 		trace(string.format("begin %s screen=%.0f,%.0f local=%.4f,%.4f pizza=%d ticket=%d assist=%s", input.UserInputType.Name, input.Position.X, input.Position.Y, s.x, s.y, current.id, current.ticketId, tostring(assistOn)))
+	end
+	frame.InputBegan:Connect(begin)
+	-- A stroke may also begin off the work surface (Lawson, 23 Dec 2026: "some cuts weren't being
+	-- counted"; reproduced: a stroke that began on the top bar, the hint strip, the tab band or
+	-- the rail's edge was dropped with no answer, and "Cut all the way across" sends the hand
+	-- out there, above and below the pizza most of all). Any press that no button took, while
+	-- this station shows and no card covers it, is a stroke like one begun on the board.
+	ctx.connect(UserInputService.InputBegan, function(input: InputObject, processed: boolean)
+		if processed or ctx.station ~= "Cut" or over(frame, input.Position) or ctx.covered() then
+			return
+		end
+		begin(input)
 	end)
 	ctx.connect(UserInputService.InputChanged, function(input: InputObject)
 		local st = stroke

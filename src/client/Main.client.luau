@@ -402,6 +402,11 @@ local ui: any = nil
 -- While the shop is up, the summary's own card and the glow round it wait out of sight (its hat
 -- stood above the shop's panel); Back brings them back as the shop fades. Only what this hid
 -- is shown again: the level-up hides the same card for its own reasons.
+-- True while a card covers the stations: the summary (with its level-up and shop) or a paper.
+-- A station that takes presses from the whole screen (Cut) asks before it starts a stroke.
+function ctx.covered(): boolean
+	return ui ~= nil and (ui.summary.Visible or ui.root:FindFirstChild("PaperLayer") ~= nil)
+end
 function ctx.underShop()
 	if not ui then
 		return
