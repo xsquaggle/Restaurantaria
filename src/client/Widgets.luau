@@ -416,7 +416,7 @@ function Widgets.ovenStatus(width: number, height: number, compact: boolean): Ov
 	})
 	local status = Ui.text({
 		FontFace = Theme.Font.display,
-		TextSize = if compact then 16 else math.clamp(math.floor(height * 0.4), 16, 22),
+		TextSize = HudPlan.ovenTextSize(height, compact),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextWrapped = false,
 		Position = UDim2.fromOffset(height + 2, 0),

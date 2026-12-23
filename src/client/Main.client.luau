@@ -405,7 +405,7 @@ ctx.openShop = function(page: number?)
 		return
 	end
 	local k = ui.cardScale
-	ctx.shop = Shop.open(ui.summary, ui.root.AbsoluteSize, ctx.compact, snap, function(id: string, done: (boolean) -> ())
+	ctx.shop = Shop.open(ui.summary, ui.root.AbsoluteSize - Vector2.new(0, ui.cardTop), ctx.compact, snap, function(id: string, done: (boolean) -> ())
 		ctx.send("buyUpgrade", { id = id }, function(ok: boolean)
 			if ok and id == "secondOven" then
 				ctx.freshOven = true
@@ -437,7 +437,7 @@ local function showPaper(kind: string, fresh: boolean?, after: (() -> ())?)
 		ctx.paper.root.Parent:Destroy()
 	end
 	local k = ui.cardScale
-	local layer = Ui.new("Frame", { Name = "PaperLayer", BackgroundTransparency = 1, Size = UDim2.fromScale(1 / k, 1 / k), ZIndex = 60, Parent = ui.root }, { Ui.new("UIScale", { Scale = k }) })
+	local layer = Ui.new("Frame", { Name = "PaperLayer", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, ui.cardTop), Size = UDim2.new(1 / k, 0, 1 / k, -ui.cardTop / k), ZIndex = 60, Parent = ui.root }, { Ui.new("UIScale", { Scale = k }) })
 	local spec = if kind == "note" then PaperCard.NOTE elseif kind == "day" then PaperCard.day(snap) else nil
 	ctx.paperAs = { kind = kind, fresh = fresh, after = after }
 	ctx.paper = PaperCard.show(layer, ui.cardArea, ctx.compact, spec or PaperCard.goals(snap, fresh), function()
@@ -576,8 +576,10 @@ local function buildLayout()
 	-- The HUD uses the free part of Roblox's top bar row; without one it takes a strip of
 	-- the main area instead.
 	local hudInTopbar = inset.Height >= 32 and inset.Width >= 300
-	local hudH = if hudInTopbar then inset.Height else 44
-	local top = if hudInTopbar then 0 else hudH
+	-- On a tall wide screen the row is taller than Roblox's own (HudPlan.rowHeight): the part
+	-- below Roblox's row comes off the stations, as the whole row does without a top bar.
+	local hudH = if hudInTopbar then HudPlan.rowHeight(inset.Height, size.Y, compact) else 44
+	local top = if hudInTopbar then hudH - inset.Height else hudH
 	-- The drawn bar fills 136 of its 144 px, so phones need a 74 px row (68 px bar) for the
 	-- visible bar to meet the 64 px nav floor.
 	local navH = if compact then 74 else math.clamp(math.round(size.Y * 0.11), 74, 120)
@@ -620,7 +622,7 @@ local function buildLayout()
 		Name = "Hud",
 		BackgroundTransparency = 1,
 		Position = if hudInTopbar then UDim2.fromOffset(inset.Min.X, inset.Min.Y) else UDim2.fromOffset(0, 0),
-		Size = if hudInTopbar then UDim2.fromOffset(inset.Width, inset.Height) else UDim2.new(1, 0, 0, hudH),
+		Size = if hudInTopbar then UDim2.fromOffset(inset.Width, hudH) else UDim2.new(1, 0, 0, hudH),
 		Parent = if hudInTopbar then topGui else root,
 	})
 	-- Astra's coral HUD strip runs the full width of the top row, behind Roblox's buttons too,
@@ -644,8 +646,8 @@ local function buildLayout()
 	-- sized from its text, so icon and value read as one object (QA-009).
 	local pillH = HudPlan.pillHeight(hudH, compact)
 	local pillScale = pillH / Assets.Meta.hudPill.height
-	local pillText = if compact then 16 else 22
-	local pillIcon = if compact then 28 else 32
+	local pillText = HudPlan.textSize(pillH, compact)
+	local pillIcon = if compact then 28 else math.round(32 * pillH / 44)
 	local left = Ui.new("Frame", { Name = "Left", BackgroundTransparency = 1, Position = UDim2.fromOffset(8, 0), Size = UDim2.fromScale(0, 1), AutomaticSize = Enum.AutomaticSize.X, Parent = hud })
 	Ui.new("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal,
@@ -806,7 +808,7 @@ local function buildLayout()
 			levelW = widthOf(chef.level, chefShown.levelText),
 			shortLevelW = widthOf(chef.level, chefShown.shortText),
 			fractionW = widthOf(chef.fraction, chefShown.fraction),
-			ovenWordW = HudPlan.ovenWordWidth(compact, if compact then 16 else math.clamp(math.floor(ringSize * 0.4), 16, 22)),
+			ovenWordW = HudPlan.ovenWordWidth(compact, HudPlan.ovenTextSize(ringSize, compact)),
 			bannerW = if banner.Visible then widthOf(bannerText) else nil,
 		})
 		-- All three pills or none (HudPlan.stylePills): a pill missing a part means the row is
@@ -1165,9 +1167,13 @@ local function buildLayout()
 	})
 	-- A tall screen draws the summary and level-up cards larger. The scale sits on the layer, so
 	-- everything the cards measure and move is in the same units (ui.cardArea).
-	local cardScale = if compact then 1 else ScreenArea.cardScale(size.Y)
+	-- Where the top bar's row reaches into the root (a tall screen, HudPlan.rowHeight) the card
+	-- layers start under it, so a card is centred in the room it can be seen in.
+	local cardTop = if hudInTopbar then top else 0
+	local cardScale = if compact then 1 else ScreenArea.cardScale(size.Y - cardTop)
+	summary.Position = UDim2.fromOffset(0, cardTop)
+	summary.Size = UDim2.new(1 / cardScale, 0, 1 / cardScale, -cardTop / cardScale)
 	if cardScale ~= 1 then
-		summary.Size = UDim2.fromScale(1 / cardScale, 1 / cardScale)
 		Ui.new("UIScale", { Name = "CardScale", Scale = cardScale, Parent = summary })
 	end
 	-- A tap anywhere on the summary skips its reward motion to the final values (Astra r15
@@ -1231,8 +1237,9 @@ local function buildLayout()
 		navTop = size.Y - navH,
 		summary = summary,
 		cardScale = cardScale,
+		cardTop = cardTop,
 		-- The summary layer's size in its own units.
-		cardArea = size / cardScale,
+		cardArea = Vector2.new(size.X, size.Y - cardTop) / cardScale,
 		summaryShift = nil,
 	}
 	-- The card that was up before the rebuild comes back (its old layer went with the old root).

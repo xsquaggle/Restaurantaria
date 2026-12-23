@@ -34,7 +34,7 @@ export type Pill = {
 	-- `land`: the XP has just been won, so the bar fills to it (from empty on a new level) and
 	-- the pill pops; without it the pill shows the value at once.
 	set: (Pill, HudPlan.Chef, boolean?) -> (),
-	layout: (Pill, { mode: string, width: number, portrait: number, bar: number, textW: number }) -> (),
+	layout: (Pill, HudPlan.Chefs) -> (),
 }
 
 -- The headshot of `userId`, asked for once and again while Roblox says it is not ready yet
@@ -116,7 +116,7 @@ function ChefPill.new(parent: Instance, pillH: number, compact: boolean, order: 
 			loadHeadshot(face, player.UserId)
 		end
 	end
-	local textSize = if compact then 16 else 22
+	local textSize = HudPlan.textSize(pillH, compact)
 	local level = Ui.text({
 		Name = "Level",
 		Text = "Level 1",
@@ -132,7 +132,7 @@ function ChefPill.new(parent: Instance, pillH: number, compact: boolean, order: 
 		Name = "Fraction",
 		Text = "0 / 60 XP",
 		FontFace = Theme.Font.bodyBold,
-		TextSize = 16,
+		TextSize = HudPlan.fractionSize(pillH),
 		TextColor3 = Theme.Colour.ink,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextWrapped = false,
@@ -142,8 +142,8 @@ function ChefPill.new(parent: Instance, pillH: number, compact: boolean, order: 
 	})
 	local meta, fillMeta = Assets.Meta.xpTrack, Assets.Meta.xpFill
 	-- The track art is 128 px tall with its well 68 px inside; drawn so the well is about 9 px
-	-- on a phone and 10 px on a wide screen.
-	local trackH = if compact then 16 else 18
+	-- on a phone and 10 px on a wide screen (more in the tall row of a large screen).
+	local trackH = HudPlan.trackHeight(pillH, compact)
 	local s = trackH / meta.height
 	local insetX, insetY = math.round(meta.insetX * s), math.round(meta.insetY * s)
 	local fillH = trackH - insetY * 2
@@ -215,12 +215,12 @@ function ChefPill.new(parent: Instance, pillH: number, compact: boolean, order: 
 		end
 		draw()
 	end
-	function pill.layout(_self: Pill, plan: { mode: string, width: number, portrait: number, bar: number, textW: number })
+	function pill.layout(_self: Pill, plan: HudPlan.Chefs)
 		mode = plan.mode
 		frame.Size = UDim2.fromOffset(plan.width, pillH)
 		slot.Position = UDim2.new(0, 3, 0.5, 0)
 		slot.Size = UDim2.fromOffset(plan.portrait, plan.portrait)
-		local x = 3 + plan.portrait + 6
+		local x = plan.x
 		-- The level's line over the bar, the two centred in the pill together.
 		local lineH = textSize + 2
 		local top = math.max(0, math.floor((pillH - (lineH + trackH - insetY)) / 2))
