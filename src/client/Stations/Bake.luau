@@ -60,6 +60,11 @@ local SHADOW_H = 0.03
 local SHADOW_W = 0.98
 local SHADOW_DARKEST = 0.55
 -- The ovens never grow above the station's top edge; they shrink to stand on the worktop.
+-- On a wide screen they also leave the wall and its shelf in view above them (Lawson, 22 Dec
+-- 2026: "unsure about the bake screen and how the oven fits"; at 1920 x 1080 their gauges
+-- reached the top bar and hid the kitchen): no taller than this share of the way up from the
+-- worktop to the station's top. A phone keeps every pixel of height.
+local HEADROOM = 0.8
 ------------------------------------------------------------------------------------------
 
 local OVEN = Assets.Meta.oven
@@ -196,6 +201,9 @@ function Bake.new(ctx: any, container: Frame)
 	if worktop then
 		local floor = area.Y + (if type(ctx.stationOverhang) == "number" then ctx.stationOverhang else 0)
 		local grounded = math.min(slotW / OVEN.aspect, (worktop - pad) / (OVEN_FOOT - BASE_SINK), (floor - pad) / OVEN_FOOT)
+		if not ctx.compact then
+			grounded = math.min(grounded, worktop * HEADROOM)
+		end
 		-- A worktop far up the screen would leave a toy oven: keep the old centring then.
 		if grounded >= ovenH * 0.6 then
 			ovenH = grounded
