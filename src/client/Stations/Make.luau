@@ -378,8 +378,19 @@ function Make.new(ctx: any, container: Frame)
 	function cz.shakerArt()
 		Art.apply(shaker, CheeseCoach.bowlArt(cz.bowlLevel, pourShown and tiltedArt, Art.has))
 	end
-	local function pouring(on: boolean, falling: boolean?)
-		strands.Visible = on and falling ~= false and strandsArt
+	-- cz.flow, 0 to 1: how strongly cheese is falling this instant. The strands fade with it and
+	-- the shake swings with it (the tick eases it, CheeseCoach.ease), so neither switches on or
+	-- off in one frame while the bowl is tipped.
+	cz.flow = 0
+	function cz.showFlow(flow: number)
+		cz.flow = flow
+		strands.Visible = strandsArt and flow > 0.02
+		strands.ImageTransparency = 1 - flow
+	end
+	local function pouring(on: boolean)
+		if not on then
+			cz.showFlow(0)
+		end
 		if on == pourShown then
 			return
 		end
@@ -474,15 +485,33 @@ function Make.new(ctx: any, container: Frame)
 			return
 		end
 		cz.coachShown = line
-		cz.coach.Visible = line ~= nil
 		if line then
 			cz.coachLabel.Text = line
-			if not Motion.reduced() then
+			cz.coach.Visible = true
+			cz.coach.ImageTransparency = 0
+			cz.coachLabel.TextTransparency = 0
+			if Motion.reduced() then
+				Motion.stop(cz.coachScale)
+				cz.coachScale.Scale = 1
+			else
 				Motion.pop(cz.coachScale, 0.9, 1.08, 0.22)
 			end
-		else
+		elseif Motion.reduced() or not cz.coach.Visible then
 			Motion.stop(cz.coachScale)
 			cz.coachScale.Scale = 1
+			cz.coach.Visible = false
+		else
+			-- It leaves quicker than it came, speeding up as it goes (a new line takes the
+			-- same key, so an arrival cuts a leaving short).
+			Motion.run(cz.coachScale, CheeseCoach.COACH_LEAVE, function(p)
+				local e = p * p
+				cz.coachScale.Scale = 1 - 0.12 * e
+				cz.coach.ImageTransparency = e
+				cz.coachLabel.TextTransparency = e
+			end, function()
+				cz.coach.Visible = false
+				cz.coachScale.Scale = 1
+			end)
 		end
 	end
 	-- The player's sauce and cheese, between the dough and the hand.
@@ -647,21 +676,30 @@ function Make.new(ctx: any, container: Frame)
 	end
 	local gaugeShown = -1
 	cz.gaugeScale = Motion.scale(gauge)
+	-- Both supply bars at `share` of full. The bars drain smoothly: showGauge sets the share to
+	-- reach and the tick eases the shown one toward it (CheeseCoach.SUPPLY_EASE).
+	function cz.applyShare(share: number)
+		cz.shareShown = share
+		local meta = Assets.Meta.cheeseGauge
+		local k = gaugeW / meta.width
+		gaugeClip.Size = UDim2.fromOffset(meta.clipW * k * share, meta.clipH * k)
+		gaugeFill.Visible = share > 0.004
+		local hk = cz.handW / meta.width
+		cz.handClip.Size = UDim2.fromOffset(meta.clipW * hk * share, meta.clipH * hk)
+		cz.handFill.Visible = share > 0.004
+	end
 	local function showGauge(on: boolean, remaining: number)
 		gauge.Visible = on
 		if not on or remaining == gaugeShown then
 			return
 		end
 		gaugeShown = remaining
-		local meta = Assets.Meta.cheeseGauge
-		local k = gaugeW / meta.width
-		local supply = CheeseCoach.supply(remaining, meta.capacity)
-		gaugeClip.Size = UDim2.fromOffset(meta.clipW * k * supply.share, meta.clipH * k)
-		gaugeFill.Visible = remaining > 0
-		-- The shaker's own small gauge shows the same supply.
-		local hk = cz.handW / meta.width
-		cz.handClip.Size = UDim2.fromOffset(meta.clipW * hk * supply.share, meta.clipH * hk)
-		cz.handFill.Visible = remaining > 0
+		local supply = CheeseCoach.supply(remaining, Assets.Meta.cheeseGauge.capacity)
+		-- The bar by the tools and the shaker's own small one show the same supply.
+		cz.shareTarget = supply.share
+		if cz.shareShown == nil or Motion.reduced() then
+			cz.applyShare(supply.share)
+		end
 		-- No number (Lawson 2026-12-01: "48 left. 48 what, shreds of cheese?"): a plain label
 		-- over the bar, which alone shows how much is left. From a quarter left the word says
 		-- so (Lawson 2026-12-22), and both gauges pop once as it changes. Wording is a proposal.
@@ -1614,7 +1652,10 @@ function Make.new(ctx: any, container: Frame)
 	local shakerOn = false
 	local function showShaker(position: Vector3?)
 		shaker.Visible = position ~= nil
-		cz.handGauge.Visible = position ~= nil
+		-- The shaker's small supply bar shows over the board only: while the shaker rests by
+		-- the bowl the tool column's own bar is beside it (and on a small phone the small one
+		-- touched the step strip there).
+		cz.handGauge.Visible = position ~= nil and toLocal(position).Magnitude <= MakeDough.BOARD_EDGE
 		if position then
 			local o = dough.AbsolutePosition
 			shaker.Position = UDim2.fromOffset(position.X - o.X, position.Y - o.Y - 4)
@@ -2446,21 +2487,33 @@ function Make.new(ctx: any, container: Frame)
 			syncStrip()
 		end
 		st = live
+		local clock = os.clock()
+		local dt = math.clamp(clock - (cz.tickAt or clock), 0, 0.1)
+		cz.tickAt = clock
 		if st and st.kind == "cheese" then
 			if not st.mouse and (st.input.UserInputState == Enum.UserInputState.Cancel or st.input.UserInputState == Enum.UserInputState.End) then
 				-- A cancelled touch stops the pour at once.
 				endLive(true)
 			else
 				-- Held still, nothing falls (MakeCheese.pour is by movement): the bowl stays
-				-- tipped, the strands and the shake stop until it moves again. They stop for
-				-- good off the board, or with no pinches left (the server's cap).
+				-- tipped while the strands and the shake die away, and they come back as the
+				-- hand moves on. They follow the hand, not the pinches, and ease both ways, so a
+				-- slow stroke pours in one unbroken stream. They stop for good off the board, or
+				-- with no pinches left (the server's cap).
 				local room = cheeseRoom(st)
 				local held = not st.pour.stopped
-				local falling = CheeseCoach.flowing(held, st.pour.stillFor(os.clock()), room)
+				local falling = CheeseCoach.flowing(held, st.pour.stillFor(clock), room)
 				-- With its picture, an emptied bowl stays tipped while held (nothing comes out).
-				pouring(held and (room > 0 or cz.tiltedEmptyArt), falling)
-				shaker.Rotation = if not falling or Motion.reduced() then 0 else SHAKE_DEGREES * math.sin(os.clock() * SHAKE_RATE)
+				pouring(held and (room > 0 or cz.tiltedEmptyArt))
+				if pourShown then
+					cz.showFlow(CheeseCoach.ease(cz.flow, if falling then 1 else 0, dt, CheeseCoach.FLOW_EASE))
+				end
+				shaker.Rotation = if Motion.reduced() then 0 else SHAKE_DEGREES * cz.flow * math.sin(clock * SHAKE_RATE)
 			end
+		end
+		-- The supply bars drain toward the true share.
+		if cz.shareShown ~= nil and cz.shareTarget ~= nil and cz.shareShown ~= cz.shareTarget then
+			cz.applyShare(CheeseCoach.ease(cz.shareShown, cz.shareTarget, dt, CheeseCoach.SUPPLY_EASE))
 		end
 		-- The coach line on the board follows the instant.
 		local line: string? = nil
@@ -2472,7 +2525,7 @@ function Make.new(ctx: any, container: Frame)
 			line = CheeseCoach.line({
 				shakerOn = true,
 				held = pour ~= nil and not pour.stopped,
-				stillFor = if pour then pour.stillFor(os.clock()) else 0,
+				stillFor = if pour then pour.stillFor(clock) else 0,
 				count = count,
 				room = PrepFood.MAX_PINCHES - count,
 			})

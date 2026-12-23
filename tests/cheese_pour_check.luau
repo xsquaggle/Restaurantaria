@@ -180,11 +180,16 @@ do
 		n += #pour.move(P(0.02 * math.cos(i * 2.4), 0.02 * math.sin(i * 2.4)), true, now)
 	end
 	check("held with a trembling hand for 10 s: still one pinch", n, 1)
-	check("stillFor counts from the last pinch", math.abs(pour.stillFor(now) - now) < 1e-9, true)
+	check("stillFor: a trembling hand has been still since the press", math.abs(pour.stillFor(now) - now) < 1e-9, true)
 	-- Then it moves: cheese falls again, and stillFor starts over.
 	n += #pour.move(P(0.6, 0), true, now + DT)
 	check("moving on after the hold pours again", n, 1 + 2)
-	check("stillFor starts over when cheese falls", pour.stillFor(now + DT), 0)
+	check("stillFor starts over when the hand moves", pour.stillFor(now + DT), 0)
+	-- It follows the hand, not the pinches: a move past the slack that lands no pinch still
+	-- counts as moving.
+	local landed = #pour.move(P(0.65, 0), true, now + 1)
+	check("a short move lands no pinch", landed, 0)
+	check("stillFor: a short move is still a move", pour.stillFor(now + 1), 0)
 end
 
 -- 2b. Slow and fast strokes over the same path give comparable amounts. The same S-shaped path

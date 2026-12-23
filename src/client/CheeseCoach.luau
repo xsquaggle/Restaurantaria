@@ -38,7 +38,7 @@ end
 export type State = {
 	shakerOn: boolean, -- the shaker is in the hand
 	held: boolean, -- a pour is being held (pressed on the board, not stopped)
-	stillFor: number, -- s since cheese last fell in this held pour (MakeCheese.pour's stillFor)
+	stillFor: number, -- s the hand has been still in this held pour (MakeCheese.pour's stillFor)
 	count: number, -- pinches on the pizza, the held pour's unsent ones included
 	room: number, -- pinches the shaker can still give
 }
@@ -109,11 +109,29 @@ end
 
 CheeseCoach.BOWL_LEVELS = { "75", "50", "low", "empty" }
 
--- Whether cheese counts as falling this instant (the shaker's strands and shake): a pinch
--- landed within `linger` s. Held still, they stop.
-CheeseCoach.FLOW_LINGER = 0.2
+-- Whether cheese counts as falling this instant (the shaker's strands and shake): the hand
+-- moved within FLOW_LINGER s. Held still, they stop. A hand moving at any speed above about a
+-- tenth of the pizza's radius a second keeps them on without a break (2026-12-23: read from the
+-- pinches they cut out between every two pinches of a slow stroke).
+CheeseCoach.FLOW_LINGER = 0.3
 function CheeseCoach.flowing(held: boolean, stillFor: number, room: number): boolean
 	return held and room > 0 and stillFor < CheeseCoach.FLOW_LINGER
 end
+
+-- Nothing about the pour switches on or off in one frame: the strands' strength and the shake's
+-- swing ease toward flowing or not over FLOW_EASE s, and the supply bars drain toward the true
+-- share over SUPPLY_EASE s. ease() is the step for one frame of `dt` s.
+CheeseCoach.FLOW_EASE = 0.07
+CheeseCoach.SUPPLY_EASE = 0.12
+function CheeseCoach.ease(value: number, target: number, dt: number, tau: number): number
+	if dt <= 0 then
+		return value
+	end
+	local next = value + (target - value) * (1 - math.exp(-dt / tau))
+	return if math.abs(target - next) < 0.002 then target else next
+end
+
+-- The coach line leaves in COACH_LEAVE s (two thirds of its 0.22 s arrival, the house rule).
+CheeseCoach.COACH_LEAVE = 0.14
 
 return CheeseCoach

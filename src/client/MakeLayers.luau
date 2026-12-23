@@ -303,6 +303,10 @@ end
 -- record, the map and the grade never wait for it: the pinch is on the pizza from the start, only
 -- its picture travels. Reduced motion: no fall. Proposals.
 local FALL = 0.3
+-- A landed pinch settles: it arrives LAND_SWELL larger and eases to its size over LAND s (the
+-- house rule: pictures give a little when they land; small things get no freeze or shake).
+local LAND = 0.1
+local LAND_SWELL = 0.14
 local FALL_TURN = 30 -- degrees the pinch turns on the way down
 local FALL_FADE = 0.4
 local ROLLS = { "food_dough_roll_01", "food_dough_roll_02", "food_dough_roll_03", "food_dough_roll_04", "food_dough_roll_05", "food_dough_roll_06" }
@@ -553,7 +557,7 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 	-- pinch number (a copy of the pinch in fallLayer, above the groups so nothing clips it).
 	local dropOffset: Vector2? = nil
 	local landed = 0
-	type Fall = { img: ImageLabel, to: Vector2, from: Vector2, turn: number }
+	type Fall = { img: ImageLabel, to: Vector2, from: Vector2, turn: number, size: Vector2, swell: number }
 	local falls: { [number]: Fall } = {}
 	local startFall: (number, Vector2, Vector2) -> ()
 
@@ -1068,14 +1072,20 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 	-- when it lands the pinch itself shows and the copy goes.
 	startFall = function(n: number, to: Vector2, from: Vector2)
 		local img = Ui.new("ImageLabel", { Name = "Pinch", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Parent = fallLayer })
-		local fall: Fall = { img = img, to = to, from = from, turn = 0 }
+		local fall: Fall = { img = img, to = to, from = from, turn = 0, size = Vector2.zero, swell = 1 }
 		falls[n] = fall
-		Motion.run(fall, FALL, function(p)
+		Motion.run(fall, FALL + LAND, function(q)
+			local t = q * (FALL + LAND)
+			local p = math.min(1, t / FALL)
 			local e = p * p
 			local at = fall.to + fall.from * (1 - e)
 			img.Position = UDim2.fromOffset(at.X, at.Y)
 			img.Rotation = fall.turn + FALL_TURN * (1 - p)
 			img.ImageTransparency = FALL_FADE * math.max(0, 1 - p / 0.3)
+			-- Landed: a touch larger, easing out to its own size.
+			local l = math.clamp((t - FALL) / LAND, 0, 1)
+			fall.swell = if t >= FALL then 1 + LAND_SWELL * (1 - l) * (1 - l) else 1
+			img.Size = UDim2.fromOffset(fall.size.X * fall.swell, fall.size.Y * fall.swell)
 		end, function()
 			img:Destroy()
 			if falls[n] == fall then
@@ -1140,7 +1150,8 @@ function MakeLayers.new(parent: GuiObject, zIndex: number, options: Options?): L
 				-- The falling copy takes the pinch's look and lands where it is drawn now.
 				local lower = pair[1]
 				fall.to = at
-				fall.img.Size = lower.Size
+				fall.size = Vector2.new(lower.Size.X.Offset, lower.Size.Y.Offset)
+				fall.img.Size = UDim2.fromOffset(fall.size.X * fall.swell, fall.size.Y * fall.swell)
 				fall.turn = lower.Rotation
 				if fall.img:GetAttribute("Look") ~= lower:GetAttribute("Look") then
 					fall.img:SetAttribute("Look", lower:GetAttribute("Look"))

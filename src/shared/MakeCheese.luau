@@ -111,8 +111,11 @@ end
 -- Only while the pointer is over the board: a press off it pours nothing, and leaving it ends
 -- the pour, so coming back needs a fresh press. Every call returns the pinches it placed
 -- (dough-local); consecutive pinches are at most PINCH_STEP apart, as the server checks.
--- stillFor(now) is how long since cheese last fell (the station's "keep moving" line and the
--- shaker's falling strands read it); it never dispenses.
+-- stillFor(now) is how long the hand has been still: the time since its travel last counted
+-- (a press, or a move past the slack). The station's "keep moving" line and the shaker's
+-- falling strands read it; it never dispenses. It is NOT the time since the last pinch
+-- (2026-12-23): a slow hand is moving for all of the 0.25 between two pinches, and when the
+-- strands and the line followed the pinches they flickered and nagged at a hand that moved.
 export type Pour = {
 	stopped: boolean,
 	press: (q: Vec, onBoard: boolean, now: number) -> { Vec },
@@ -123,7 +126,7 @@ export type Pour = {
 function MakeCheese.pour(): Pour
 	local sampler = PrepFood.sampler()
 	local anchor: Vec? = nil -- the last pointer position whose travel was counted
-	local lastPinch = 0
+	local lastMove = 0 -- when travel last counted
 	local pour = {} :: Pour
 	pour.stopped = false
 	function pour.press(q: Vec, onBoard: boolean, now: number): { Vec }
@@ -134,7 +137,7 @@ function MakeCheese.pour(): Pour
 			pour.stopped = true
 			return {}
 		end
-		anchor, lastPinch = { x = q.x, y = q.y }, now
+		anchor, lastMove = { x = q.x, y = q.y }, now
 		return sampler.feed(q)
 	end
 	function pour.move(q: Vec, onBoard: boolean, now: number): { Vec }
@@ -151,18 +154,14 @@ function MakeCheese.pour(): Pour
 		if dx * dx + dy * dy < slack * slack then
 			return {}
 		end
-		local placed = sampler.feed(q)
-		anchor = { x = q.x, y = q.y }
-		if #placed > 0 then
-			lastPinch = now
-		end
-		return placed
+		anchor, lastMove = { x = q.x, y = q.y }, now
+		return sampler.feed(q)
 	end
 	function pour.stillFor(now: number): number
 		if pour.stopped or not anchor then
 			return 0
 		end
-		return math.max(0, now - lastPinch)
+		return math.max(0, now - lastMove)
 	end
 	return pour
 end

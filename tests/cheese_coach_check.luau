@@ -59,8 +59,110 @@ do
 	check("real pour: keep moving once it stops again", line(true, true, pour.stillFor(1.2), count), CheeseCoach.MOVE)
 end
 
+-- A slow hand is a moving hand (Lawson 2026-12-23, after playing it: "not polished"). The
+-- strands, the shake and the "keep moving" line follow the hand's movement. When they followed
+-- the pinches, a stroke slower than 1.25 of the pizza's radius a second (about 430 px a second
+-- at 1080p) switched the strands and the shake off and on between every two pinches, and one
+-- slower than 0.56 (about 190 px a second) was told to keep moving while it moved.
+do
+	local DT = 1 / 60
+	-- A straight stroke at `speed` (radius per second) for `seconds`, then held still for
+	-- `rest` s. Returns per-frame records by the rule in the game and by the old rule.
+	local function stroke(speed: number, seconds: number, rest: number)
+		local pour = MakeCheese.pour()
+		local x0 = -0.8
+		local count = #pour.press({ x = x0, y = 0 }, true, 0)
+		local lastPinch = 0
+		local out = { offFrames = 0, nagFrames = 0, oldOff = 0, oldToggles = 0, oldNag = 0, restOffAt = nil :: number?, restNagAt = nil :: number?, weakest = 1 }
+		local flow, oldOn = 0, true
+		local frames = math.floor(seconds / DT + 0.5)
+		for i = 1, frames + math.floor(rest / DT + 0.5) do
+			local now = i * DT
+			local moving = i <= frames
+			local x = x0 + speed * math.min(i, frames) * DT
+			local placed = #pour.move({ x = x, y = 0 }, true, now)
+			count += placed
+			if placed > 0 then
+				lastPinch = now
+			end
+			local on = CheeseCoach.flowing(true, pour.stillFor(now), CAP - count)
+			local nag = line(true, true, pour.stillFor(now), count) == CheeseCoach.MOVE
+			flow = CheeseCoach.ease(flow, if on then 1 else 0, DT, CheeseCoach.FLOW_EASE)
+			if moving then
+				if not on then
+					out.offFrames += 1
+				end
+				if nag then
+					out.nagFrames += 1
+				end
+				if now > 0.4 then
+					out.weakest = math.min(out.weakest, flow)
+				end
+				-- The old rule: the time since the last pinch, 0.2 s linger.
+				local was = now - lastPinch < 0.2
+				if not was then
+					out.oldOff += 1
+				end
+				if was ~= oldOn then
+					out.oldToggles += 1
+					oldOn = was
+				end
+				if now - lastPinch >= Config.Cheese.stillAfter then
+					out.oldNag += 1
+				end
+			else
+				local since = now - frames * DT
+				if not on and not out.restOffAt then
+					out.restOffAt = since
+				end
+				if nag and not out.restNagAt then
+					out.restNagAt = since
+				end
+			end
+		end
+		return out
+	end
+	for _, speed in { 0.15, 0.3, 0.6, 1.0 } do
+		local r = stroke(speed, 1.5, 0)
+		check(string.format("stroke at %.2f radius/s: the strands never cut out", speed), r.offFrames, 0)
+		check(string.format("stroke at %.2f radius/s: never told to keep moving", speed), r.nagFrames, 0)
+		check(string.format("stroke at %.2f radius/s: the stream stays at full strength", speed), r.weakest > 0.99, true)
+	end
+	-- The fault these replace, shown by the old rule on the same strokes.
+	local slow, careful = stroke(0.3, 1.5, 0), stroke(0.6, 1.5, 0)
+	check("before: a careful stroke (0.6) cut the strands out again and again", careful.oldToggles >= 4, true)
+	check("before: a slow stroke (0.3) was told to keep moving while it moved", slow.oldNag > 0, true)
+	print(string.format("  careful stroke 0.6 radius/s, 1.5 s: old rule strands off %d of 90 frames in %d switches; now off 0", careful.oldOff, careful.oldToggles))
+	print(string.format("  slow stroke 0.3 radius/s, 1.5 s: old rule said 'keep moving' on %d of 90 frames; now 0", slow.oldNag))
+	-- Stopping: the strands die away after the linger, the line comes after the wait.
+	local stop = stroke(0.6, 1.0, 1.0)
+	check("stopped: the strands stop within the linger and one frame", stop.restOffAt ~= nil and stop.restOffAt >= CheeseCoach.FLOW_LINGER - DT and stop.restOffAt <= CheeseCoach.FLOW_LINGER + 4 * DT, true)
+	check("stopped: 'keep moving' comes after the wait", stop.restNagAt ~= nil and stop.restNagAt >= Config.Cheese.stillAfter - DT and stop.restNagAt <= Config.Cheese.stillAfter + 4 * DT, true)
+	check("the strands stop before the line speaks", CheeseCoach.FLOW_LINGER < Config.Cheese.stillAfter, true)
+end
+
+-- Easing: toward the target, never past it, the same over a span whatever the frame rate.
+do
+	local function run(fps: number, seconds: number, tau: number): number
+		local v = 0
+		for _ = 1, math.floor(seconds * fps + 0.5) do
+			v = CheeseCoach.ease(v, 1, 1 / fps, tau)
+		end
+		return v
+	end
+	local a, b = run(30, 0.1, CheeseCoach.FLOW_EASE), run(120, 0.1, CheeseCoach.FLOW_EASE)
+	check("ease: 30 and 120 frames a second agree", math.abs(a - b) < 0.01, true)
+	check("ease: most of the way in 0.1 s", a > 0.7 and a < 1, true)
+	check("ease: there within 0.5 s", run(60, 0.5, CheeseCoach.FLOW_EASE), 1)
+	check("ease: never past the target", CheeseCoach.ease(0.2, 1, 5, 0.07), 1)
+	check("ease: downward too", CheeseCoach.ease(1, 0, 1 / 60, 0.07) < 1, true)
+	check("ease: no time, no change", CheeseCoach.ease(0.4, 1, 0, 0.07), 0.4)
+	check("ease: the bar drains in about a third of a second", run(60, 0.36, CheeseCoach.SUPPLY_EASE) > 0.94, true)
+	check("the line leaves quicker than it comes", CheeseCoach.COACH_LEAVE < 0.22, true)
+end
+
 -- Falling strands and shake only while cheese falls.
-check("flowing right after a pinch", CheeseCoach.flowing(true, 0.05, 10), true)
+check("flowing while the hand moves", CheeseCoach.flowing(true, 0.05, 10), true)
 check("not flowing held still", CheeseCoach.flowing(true, 0.5, 10), false)
 check("not flowing when empty", CheeseCoach.flowing(true, 0, 0), false)
 check("not flowing when not held", CheeseCoach.flowing(false, 0, 10), false)
