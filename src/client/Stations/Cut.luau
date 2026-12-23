@@ -279,21 +279,47 @@ function Cut.new(ctx: any, container: Frame)
 	-- both for at least REFUSAL_HOLD s (a snapshot refresh does not replace it) or until the next
 	-- press; otherwise the chip shows the cut count and the strip the drag instruction (first
 	-- shift) or nothing. The chip holds two short lines, the strip one.
-	local GESTURE = { lifted = "Let go\nto finish", refused = "Cut all the\nway across" }
+	local GESTURE = { lifted = "Let go\nto finish", refused = "Cut all the\nway across", full = "No cuts\nleft" }
 	local REFUSAL_HOLD = 1.6
 	local refusedUntil = 0
+	local refusedWhy = "refused"
 	local countText = ""
 	local function gesture(now: number): string?
 		if lifted then
 			return GESTURE.lifted
 		elseif now < refusedUntil then
-			return GESTURE.refused
+			return GESTURE[refusedWhy]
 		end
 		return nil
 	end
 	local function paintGuide()
 		guide.Text = gesture(os.clock()) or countText
 	end
+	-- A stroke that did not become a cut says so at once (Lawson, 22 Dec 2026: the cut input
+	-- "seemed glitchy"; a stroke past the last cut the pizza can take was refused by the server
+	-- with nothing shown, so its groove simply vanished): its correction on the chip and the
+	-- strip, a wobble of the chip and a soft knock. `why`: "refused" (not a cut across the
+	-- pizza) or "full" (the pizza has every cut it can take).
+	local guideScale = Motion.scale(guideCard)
+	local wobbleKey = {}
+	local function refuse(why: string)
+		refusedWhy = why
+		refusedUntil = os.clock() + REFUSAL_HOLD
+		paintGuide()
+		Motion.hook("cue", "thump", 1, 0.5)
+		if not Motion.reduced() then
+			Motion.run(wobbleKey, 0.36, function(p)
+				guideCard.Rotation = math.sin(p * math.pi * 4) * 5 * (1 - p)
+			end, function()
+				guideCard.Rotation = 0
+			end)
+		end
+	end
+	-- A cut that landed: the count pops with a tick a step up the scale each time; the last cut
+	-- the order needs rings, and Serve hops.
+	local CUT_SCALE = { 1, 9 / 8, 5 / 4, 3 / 2 }
+	local seenPizza: number? = nil
+	local seenCuts = 0
 
 	local function toStation(position: Vector3): Vector2
 		-- Keep the whole wheel inside the station so its edge never clips at the panel.
@@ -523,6 +549,12 @@ function Cut.new(ctx: any, container: Frame)
 		-- Exactly the recorded samples; the server's own grading of them on the same footprint
 		-- runs first so a refusal is explained instead of sent.
 		local path = st.stream.points
+		-- A pizza with every cut it can take refuses another here, in words, before the server does.
+		if #current.cuts >= Config.Cut.maxLines then
+			trace(string.format("refused locally: no cuts left (%d) points=%d", #current.cuts, #path))
+			refuse("full")
+			return
+		end
 		local cut, reason = CutStroke.grade(path, st.dough, st.assist)
 		if cut then
 			local first, last = path[1], path[#path]
@@ -547,11 +579,15 @@ function Cut.new(ctx: any, container: Frame)
 			end
 			ctx.send("cut", { pizzaId = st.pizzaId, path = path }, function(ok, why)
 				trace(string.format("reply ok=%s %s", tostring(ok), tostring(why)))
+				-- The server's own refusal is shown too (a cut sent while the one before was on
+				-- its way can be one too many).
+				if not ok then
+					refuse(if type(why) == "string" and string.find(why, "already cut", 1, true) then "full" else "refused")
+				end
 			end)
 		else
 			trace(string.format("refused locally: %s length=%.3f points=%d", tostring(reason), pathLength(path), #path))
-			refusedUntil = os.clock() + REFUSAL_HOLD
-			paintGuide()
+			refuse("refused")
 		end
 	end)
 
@@ -642,6 +678,17 @@ function Cut.new(ctx: any, container: Frame)
 			countText = string.format("%d slices\nCuts %d / %d", customer.order.slices, cuts, customer.order.slices // 2)
 			paintGuide()
 			guideCard.Visible = true
+			if seenPizza == current.id and cuts > seenCuts then
+				local done = cuts == customer.order.slices // 2
+				Motion.hook("cue", if done then "bell" else "tick", if done then 2 else CUT_SCALE[math.min(cuts, #CUT_SCALE)], if done then 0.6 else 0.7)
+				if not Motion.reduced() then
+					Motion.pop(guideScale, 1, if done then 1.22 else 1.12, 0.24)
+					if done then
+						Motion.pop(serve.press, 1, 1.08, 0.3)
+					end
+				end
+			end
+			seenPizza, seenCuts = current.id, cuts
 			view:set(current, Widgets.doneness(current.bakeSeconds or 0), ctx.ovenStatus(customer.order.bake, current.bakeSeconds or 0).burnt)
 			serve:setHighlighted(cuts == customer.order.slices // 2)
 			-- Bound to Serve only now that the board shows it.
