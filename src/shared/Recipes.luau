@@ -180,13 +180,28 @@ end
 -- 3): the menu is dealt like a deck, so no recipe comes back before the others have been asked
 -- for, the newest one is always among the first three, and each three orders hold every bake and
 -- every slice count once. Days differ from each other and a day replayed is the same. Until then
--- the early days keep the written list (menuOrder).
+-- the early days keep the written list's recipes (menuOrder) with the day's own bakes and slices.
 Recipes.DEAL_FROM = 3
 local BAKES, SLICES = { "light", "regular", "well" }, { 4, 6, 8 }
 function Recipes.dayOrder(menu: { string }, day: number, i: number): { recipe: string, bake: string, slices: number }
 	local n = #menu
 	if n < Recipes.DEAL_FROM then
-		return Recipes.menuOrder(menu, i)
+		-- A small menu (the first days: cheese alone, then two pizzas) has no deck to deal. Until
+		-- 23 Dec 2026 its days all followed the written list, so every one of them asked the
+		-- same bakes and slices in the same order (Lawson's playthrough: "The orders feel
+		-- scripted and need more randomness/variety"; found here). The recipe is still the
+		-- written list's, so a fresh unlock is asked for first; the bake and the slices are
+		-- dealt by the day, as below. The first day (the tutorial's order) stays as written.
+		local written = Recipes.menuOrder(menu, i)
+		if day <= 1 then
+			return written
+		end
+		local three, at = (i - 1) // 3, (i - 1) % 3 + 1
+		return {
+			recipe = written.recipe,
+			bake = BAKES[Recipes.shuffled(3, day * 64 + 32 + three)[at]],
+			slices = SLICES[Recipes.shuffled(3, day * 64 + 48 + three)[at]],
+		}
 	end
 	local last, deck = nil :: string?, {} :: { string }
 	for round = 0, (i - 1) // n do

@@ -277,7 +277,9 @@ function ShiftService.tick(session: Session): boolean
 				names[c.name:lower()] = true
 			end
 		end
-		local look = CustomerLooks.pick(session.player, present, visits, names, i)
+		-- Who comes first moves on with the day (Lawson, 23 Dec 2026: the days felt scripted):
+		-- the same guests, in another order. The first day keeps its order.
+		local look = CustomerLooks.pick(session.player, present, visits, names, i + math.max(0, shift.day - 1))
 		if not look then
 			break
 		end

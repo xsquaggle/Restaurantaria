@@ -50,15 +50,35 @@ check("cheese + pepperoni needs the pepperoni tray only", #trays == 1 and trays[
 
 check("known() drops unknown ids and repeats, keeps list order", table.concat(Recipes.known({ "garden", "nope", "cheese", "garden" }), ",") == "cheese,garden")
 
--- The dealt days (dayOrder), from three recipes up.
-local early = true
+-- The dealt days (dayOrder), from three recipes up. A smaller menu keeps the written list's
+-- recipes; its first day is the written list itself, and every later day deals the bakes and
+-- the slices (each three orders hold every bake and every slice count once; days differ).
+local early, firstDay, whole, varied = true, true, true, false
 for _, small in { { "cheese" }, menu } do
 	for i = 1, 6 do
-		local a, b = Recipes.dayOrder(small, 9, i), Recipes.menuOrder(small, i)
-		early = early and a.recipe == b.recipe and a.bake == b.bake and a.slices == b.slices
+		local a, b, c = Recipes.dayOrder(small, 9, i), Recipes.menuOrder(small, i), Recipes.dayOrder(small, 1, i)
+		early = early and a.recipe == b.recipe
+		firstDay = firstDay and c.recipe == b.recipe and c.bake == b.bake and c.slices == b.slices
+	end
+	for day = 2, 9 do
+		for three = 0, 1 do
+			local bakes, slices = {}, {}
+			for at = 1, 3 do
+				local o = Recipes.dayOrder(small, day, three * 3 + at)
+				bakes[o.bake], slices[o.slices] = true, true
+			end
+			whole = whole and bakes.light and bakes.regular and bakes.well and slices[4] and slices[6] and slices[8]
+		end
+		local a, b = Recipes.dayOrder(small, day, 1), Recipes.dayOrder(small, day + 1, 1)
+		varied = varied or a.bake ~= b.bake or a.slices ~= b.slices
+		local again = Recipes.dayOrder(small, day, 1)
+		whole = whole and again.bake == a.bake and again.slices == a.slices
 	end
 end
-check("one or two recipes: the written list", early)
+check("one or two recipes: the written list's recipes", early)
+check("one or two recipes: the first day as written", firstDay)
+check("one or two recipes: every three orders hold each bake and each slice count, and a day replays the same", whole == true)
+check("one or two recipes: the days differ", varied)
 for size = Recipes.DEAL_FROM, #Recipes.List do
 	local big = {}
 	for k = 1, size do

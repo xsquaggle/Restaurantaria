@@ -204,8 +204,12 @@ function CustomerLooks.pick(player: Player, present: { [string]: boolean }, visi
 	if not into then
 		return nil
 	end
+	-- The least-seen friend, looking from a place in the list that moves with `arrival` (the
+	-- caller adds the day), so the same friends do not open every day in the same order.
 	local best: Friend? = nil
-	for _, f in friends[player] or {} do
+	local list = friends[player] or {}
+	for k = 0, #list - 1 do
+		local f = list[((arrival - 1 + k) % #list) + 1]
 		if present[f.key] or not into:FindFirstChild(f.key) then
 			continue
 		end
