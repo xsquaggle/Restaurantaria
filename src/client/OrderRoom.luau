@@ -40,7 +40,11 @@ OrderRoom.UPGRADE_MODELS = { tipJar = "prop3d_tip_jar", bench = "prop3d_bench", 
 -- along +Z, so screen right is -X and +Z is into the room. A model's own "RoomOffset" attribute
 -- (a Vector3 in the same frame, set in Studio) wins over these.
 --  * tipJar: on the counter's right end, beside the last guest and in front of nobody. Seen and
---    measured in Studio with the stand-in card.
+--    measured in Studio with the stand-in card. Moved half a stud further right on 23 Dec 2026
+--    (the clean run of 20 Dec: "The jar stands behind the third guest on the small phone";
+--    measured there at 667 x 375: the guest's box reached 16 px into the jar's, and the glass
+--    all but vanished against the shirt). -6.3 is as far as the whole jar stays in view: the
+--    ticket rail covers the counter's last quarter stud.
 --  * bench, awning: FIRST GUESSES, not seen yet (their models are not imported): the bench on
 --    the floor against the back of the room left of centre, the awning over the window.
 -- `card` is a DECLARED STAND-IN for a model that is not imported yet: the shop card's own
@@ -49,7 +53,7 @@ OrderRoom.UPGRADE_MODELS = { tipJar = "prop3d_tip_jar", bench = "prop3d_bench", 
 -- an owned upgrade with neither model nor card has no piece in the room.
 type Spot = { foot: Vector3, card: { art: string, width: number }? }
 OrderRoom.UPGRADE_SPOTS = {
-	tipJar = { foot = Vector3.new(-5.8, 0, 0.2), card = { art = "room_tip_jar_card", width = 1.21 } },
+	tipJar = { foot = Vector3.new(-6.3, 0, 0.2), card = { art = "room_tip_jar_card", width = 1.21 } },
 	bench = { foot = Vector3.new(9, -2.9, 12) },
 	awning = { foot = Vector3.new(-2, 5.6, 13.6) },
 } :: { [string]: Spot }

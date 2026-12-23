@@ -751,11 +751,15 @@ function Make.new(ctx: any, container: Frame)
 	local stripH = stepCell.stripH
 	local flourGauge: FlourGauge.Gauge
 	if gaugeInline then
-		-- The bare meter in the strip's node row, beside the active step (its place does not
-		-- depend on the ticket's number of steps).
-		local meter = StationLayout.stepStrip(gridW, stripH, 5, 1, true).meter :: any
-		flourGauge = FlourGauge.new(dough, meter.w, true, true)
-		flourGauge.frame.Position = UDim2.fromOffset(stepsX + meter.x, stepsY + meter.y + math.max(0, (meter.h - flourGauge.height) / 2))
+		-- A phone: the bare meter stands beside Undo, in the cell the cheese's own bar takes at
+		-- its step, and the strip keeps all its steps (Astra's reply 28, MAKE-01, 20 Dec 2026:
+		-- "move the scoop tutorial outline clear of the progress row. Keep all five steps
+		-- visible"; until 23 Dec the meter lay in the strip's node row and the other four
+		-- steps gave way to it).
+		local gx, gy = cell(0, 2)
+		local meterW = math.floor(math.min(84, cellW - 2))
+		flourGauge = FlourGauge.new(dough, meterW, true, true, true)
+		flourGauge.frame.Position = UDim2.fromOffset(gx + (cellW - meterW) / 2, gy + math.max(0, (cellH - flourGauge.height) / 2))
 	else
 		flourGauge = FlourGauge.new(dough, stepCell.gaugeW, stepCell.short)
 		flourGauge.frame.Position = UDim2.fromOffset(stepsX, stepsY + stepCell.gaugeY)
@@ -987,14 +991,12 @@ function Make.new(ctx: any, container: Frame)
 		stripStep = current
 		return true
 	end
-	-- The meter is in the strip's row (a phone): the strip was drawn with room for it.
-	local stripMeter = false
 	local function renderSteps(list: { string }, currentStep: string)
 		Ui.clear(stepsBox)
 		local index = table.find(list, currentStep) or 1
-		-- The flour meter shows until the dough is on the board: through "flour" and "dough".
-		stripMeter = gaugeInline and (currentStep == "flour" or currentStep == "dough") and nodeStrip(list, index, true)
-		if stripMeter or nodeStrip(list, index, false) then
+		-- The strip keeps every step at every step (the phone's flour meter has its own cell
+		-- since 23 Dec 2026).
+		if nodeStrip(list, index, false) then
 			return
 		end
 		if compact then
@@ -1450,8 +1452,9 @@ function Make.new(ctx: any, container: Frame)
 		cueArrow.Visible = early
 		crockScale.Scale = if early then cue:scale(now, Motion.reduced()) else 1
 		syncStrip()
-		-- The bare meter needs the strip drawn with room for it (it waits for a held drag to end).
-		flourGauge.frame.Visible = flouring and (not gaugeInline or stripMeter)
+		-- A phone's bare meter shows once there is flour to measure or the scoop is in the hand
+		-- (before that the first shift's glove stands in its cell, pointing at the scoop).
+		flourGauge.frame.Visible = flouring and (not gaugeInline or (m ~= nil and flourCount(m) > 0) or (live ~= nil and live.kind == "flour"))
 	end
 
 	local function redraw()

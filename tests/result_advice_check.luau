@@ -36,10 +36,11 @@ local function result(overall: number, tip: number, over: { [string]: any }): an
 	return r
 end
 
--- The receipt's note at phone size: never longer than the longest line it already shows.
+-- The receipt's note at phone size: never longer than the longest line it has shown (the
+-- cheese advice before it was shortened on 23 Dec 2026).
 local LONGEST = #"Next time, spread the raw cheese more evenly"
 local BARE = "Spread cheese over the bare spots"
-local EVEN = "Next time, spread the raw cheese more evenly"
+local EVEN = "Next time, spread the cheese more evenly."
 
 -- One served order: the receipt's model and the customer's reaction, with the numbers checked
 -- unchanged (grade, coins, the parts and Service are the result's own).

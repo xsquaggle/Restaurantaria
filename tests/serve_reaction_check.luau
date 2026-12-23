@@ -117,7 +117,7 @@ local held = result(72, { make = part(85, { "Cheese bunched or missing: grade he
 check("held, visible miss: the bare-spot line", react(held, 2, 1, "Spread cheese over the bare spots").line, "The cheese missed a few spots.")
 check("held at 72: neutral", react(held, 2, 1, "Spread cheese over the bare spots").mood, "neutral")
 -- A pizza that looks fully covered (the even-preparation advice): nothing about cheese.
-local looksEven = react(held, 2, 1, "Next time, spread the raw cheese more evenly")
+local looksEven = react(held, 2, 1, "Next time, spread the cheese more evenly.")
 check("covered-looking pizza: no cheese complaint", looksEven.problem, nil)
 check("covered-looking pizza at 72: Bo's good line", looksEven.line, ServeReaction.POOLS[2].good)
 -- MOT-01: the customer names only what the receipt shows. The hold set the grade, so the card

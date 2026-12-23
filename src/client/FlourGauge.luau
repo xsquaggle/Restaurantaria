@@ -38,12 +38,14 @@ local HATCH = Color3.fromHex("#8A5A12")
 
 export type Gauge = { frame: Frame, height: number, narrow: boolean, set: (Gauge, number, string?, boolean?) -> () }
 
-function FlourGauge.new(parent: Instance, width: number, short: boolean, bare: boolean?): Gauge
+-- `onWood` (with `bare`): the bare meter stands on the worktop, not on the step strip's teal
+-- plate, so its marks are the card's deep teal and it keeps the station's own layer.
+function FlourGauge.new(parent: Instance, width: number, short: boolean, bare: boolean?, onWood: boolean?): Gauge
 	-- Every y comes from StationLayout.flourGauge (offline-checked): the "Ideal" word above the
 	-- bracket, the bracket on the track's visible rim, nothing overlapping.
 	local L = StationLayout.flourGauge(width, short, bare)
 	-- Bare, it lies on the step strip's plate (ZIndex 6 to 11).
-	local z = if bare then 7 else 0
+	local z = if bare and not onWood then 7 else 0
 	local meta = Assets.Meta.cheeseGauge
 	local pad, trackW, trackH, k = L.pad, L.trackW, L.trackH, L.k
 	local lineSize = L.lineSize
@@ -62,7 +64,7 @@ function FlourGauge.new(parent: Instance, width: number, short: boolean, bare: b
 		Ui.new("UIStroke", { Color = CARD_EDGE, Thickness = 2, Parent = frame })
 	end
 	-- On the teal plate the marks are cream; on the cream card, deep teal.
-	local mark = if bare then CARD else MARK
+	local mark = if bare and not onWood then CARD else MARK
 	if L.titleY then
 		Ui.text({
 			Name = "Title",

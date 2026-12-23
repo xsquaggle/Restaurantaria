@@ -15,7 +15,8 @@ local Config = require(Shared.Config)
 local CheeseAdvice = {}
 
 CheeseAdvice.BARE_RESULT = "Spread cheese over the bare spots"
-CheeseAdvice.EVEN_RESULT = "Next time, spread the raw cheese more evenly"
+-- Shortened on 23 Dec 2026 (Astra's reply 28: "I would shorten its advice"; "raw" added nothing).
+CheeseAdvice.EVEN_RESULT = "Next time, spread the cheese more evenly."
 CheeseAdvice.EVEN_MAKE = "Spread the cheese more evenly: shake between the clumps"
 CheeseAdvice.BARE_MAKE = "Bare patch %s: shake cheese there"
 

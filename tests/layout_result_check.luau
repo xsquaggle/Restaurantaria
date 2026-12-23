@@ -245,8 +245,8 @@ check("one cheese line: grade", m.gradeText, "93%")
 -- The cheese line follows what the served pizza shows (Astra 2026-12-01): the client passes
 -- CheeseAdvice.resultLine; a pizza that looks fully covered gets the preparation line.
 local clipped = { "Cheese bunched or missing: grade held to 93", "Cheese patchy, with bare parts" }
-m = ResultLines.model(result({ overall = 93, make = part(96, clipped) }), "Ines", "Next time, spread the raw cheese more evenly")
-check("looks covered: preparation line", m.notes[1], "Next time, spread the raw cheese more evenly")
+m = ResultLines.model(result({ overall = 93, make = part(96, clipped) }), "Ines", "Next time, spread the cheese more evenly.")
+check("looks covered: preparation line", m.notes[1], "Next time, spread the cheese more evenly.")
 check("looks covered: one line", #m.notes, 1)
 m = ResultLines.model(result({ overall = 80, make = part(90, clipped) }), "Bo", "Spread cheese over the bare spots")
 check("visible miss: bare-spot line", m.notes[1], "Spread cheese over the bare spots")
