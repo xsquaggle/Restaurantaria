@@ -236,6 +236,28 @@ function HudPlan.ovenSlot(snap: any, slot: number, fresh: boolean, base: number)
 	})
 end
 
+-- When an oven calls out (the UI plan's Bake moments: "Ready pops the plate with a bell"). An
+-- oven's pizza reaches Ready, then Overdone, then Burnt; each is called once, wherever the
+-- player is, so the top bar's pill can pop and ring. `said` is what was last noted for this
+-- oven (nil: nothing). A pizza seen for the first time never calls, whatever its state (the
+-- screen was rebuilt, or the player has just joined), and Cooking is never a call.
+-- Returns what to note now and the call, if any: "ready", "overdone" or "burnt".
+function HudPlan.ovenCall(said: string?, pizzaId: any, state: string?): (string?, string?)
+	if pizzaId == nil or state == nil then
+		return nil, nil
+	end
+	local id = tostring(pizzaId)
+	local now = id .. "|" .. state
+	if said == now then
+		return now, nil
+	end
+	local same = said ~= nil and string.sub(said, 1, #id + 1) == id .. "|"
+	if same and state ~= "cooking" then
+		return now, state
+	end
+	return now, nil
+end
+
 -- A ticket's number as the rail writes it ("#01", Widgets' ticket and rail tabs).
 function HudPlan.ticketText(id: number): string
 	return string.format("#%02d", id)

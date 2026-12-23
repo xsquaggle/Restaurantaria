@@ -55,6 +55,8 @@ local Stations = {
 	Cut = require(script.Parent.Stations.Cut),
 }
 local STATION_ORDER = { "Order", "Topping", "Bake", "Cut" }
+-- What an oven sounds like when it calls out: voice, pitch, gain (Sounds' cue voices).
+local OVEN_CUE: { [string]: { any } } = { ready = { "bell", 1.5, 0.55 }, overdone = { "note", 0.75, 0.5 }, burnt = { "thump", 0.8, 0.6 } }
 -- Tab labels players read, where they differ from the station key.
 local STATION_LABEL = { Topping = "Make" }
 
@@ -2492,6 +2494,25 @@ RunService.RenderStepped:Connect(function()
 		end
 		if slot:setOven(snap, i, ctx.freshOven, Config.Oven.startWorking, baking).consumesFresh then
 			ctx.freshOven = false
+		end
+		-- An oven that reaches Ready, Overdone or Burnt calls out wherever the player is
+		-- (HudPlan.ovenCall, once per state): its pill pops and it rings, a bell for Ready, a
+		-- low note past it, a knock when burnt; the Bake station answers with its own plate.
+		ctx.ovenSaid = ctx.ovenSaid or {}
+		local said, call = HudPlan.ovenCall(ctx.ovenSaid[i], pizza and pizza.id, baking and baking.state)
+		ctx.ovenSaid[i] = said
+		if call and not snap.finished then
+			local cue = OVEN_CUE[call]
+			if cue then
+				Motion.hook("cue", cue[1], cue[2], cue[3])
+			end
+			if not Motion.reduced() then
+				Motion.pop(Motion.scale(slot.frame), 1, if call == "ready" then 1.16 else 1.1, 0.3)
+			end
+			local bake = ui.stations.Bake
+			if bake and bake.called then
+				bake.called(i, call)
+			end
 		end
 	end
 	-- Bake's count is teal while pizzas just bake, red once one needs taking out.

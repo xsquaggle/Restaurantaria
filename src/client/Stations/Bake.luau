@@ -74,6 +74,8 @@ local BROKEN_TINT = Color3.fromRGB(146, 142, 138)
 local BROKEN_ART = "ar59_oven_broken"
 local OVEN_ART = "prop_oven"
 local WARM_UP = 0.9 -- seconds the switched-on oven takes to come back to colour
+local ARRIVE = 0.3 -- seconds a pizza takes to slide onto the rack
+local ARRIVE_WITHIN = 2.5 -- only a pizza this fresh slides in (the player has just sent it)
 local GLOW_PULSE = TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 
 -- The gauge reads absolute bake time, the same scale on every ticket. Its art (v3) has five
@@ -422,6 +424,11 @@ function Bake.new(ctx: any, container: Frame)
 			local pizza = slot.pizza
 			if pizza and not ctx.pending[pizza.id] then
 				ctx.pending[pizza.id] = true
+				-- The door: a soft rush of air and the oven gives a little.
+				Motion.hook("cue", "whoosh", 1.1, 0.4)
+				if not Motion.reduced() then
+					Motion.pop(Motion.scale(slot.oven), 1, 1.025, 0.22)
+				end
 				ctx.refresh()
 				ctx.send("takeOut", { pizzaId = pizza.id }, function(ok)
 					ctx.pending[pizza.id] = nil
@@ -535,6 +542,7 @@ function Bake.new(ctx: any, container: Frame)
 				slot.button:setEnabled(standing.enabled)
 			end
 			if not pizza then
+				slot.arrived = nil
 				slot.reading.Text = standing.word
 				TweenService:Create(slot.pivot, NEEDLE_EASE, { Rotation = GAUGE.edges[1] }):Play()
 				if slot.pulse then
@@ -555,6 +563,21 @@ function Bake.new(ctx: any, container: Frame)
 				local customer = ctx.customer(ctx.snapshot, pizza.ticketId)
 				local seconds = now - pizza.bakeStart
 				local status = ctx.ovenStatus(customer.order.bake, seconds)
+				-- A pizza just sent over slides onto the rack from the Make side and the door shuts
+				-- with a knock (only while the station is looking, and only in its first moments).
+				if slot.arrived ~= pizza.id then
+					slot.arrived = pizza.id
+					if seconds < ARRIVE_WITHIN and not Motion.reduced() then
+						local rack = slot.view.frame
+						Motion.run(rack, ARRIVE, function(p: number)
+							rack.Position = UDim2.fromScale(0.5 - 1.2 * (1 - MotionPlan.easeOut(p)), StationLayout.OVEN.centreY)
+						end, function()
+							rack.Position = UDim2.fromScale(0.5, StationLayout.OVEN.centreY)
+							Motion.hook("cue", "thump", 1.2, 0.45)
+							Motion.pop(Motion.scale(slot.oven), 1, 1.02, 0.2)
+						end)
+					end
+				end
 				-- Phone plates are about 60 px wide: the word only; the HUD pill above adds the time.
 				slot.reading.Text = if ctx.compact then status.word else status.text
 				slot.pivot.Rotation = needleAngle(seconds)
@@ -569,6 +592,21 @@ function Bake.new(ctx: any, container: Frame)
 					slot.glow.ImageTransparency = 1 - 0.45 * math.clamp(status.progress, 0, 1)
 				end
 			end
+		end
+	end
+
+	-- An oven has called out (Main, HudPlan.ovenCall: the bell and the top bar's pill are
+	-- Main's): its plate pops, Take out hops when it is ready, and a burnt one flinches.
+	function station.called(i: number, call: string)
+		local slot = slots[i]
+		if not slot or Motion.reduced() then
+			return
+		end
+		Motion.pop(Motion.scale(slot.reading), 1, if call == "ready" then 1.3 else 1.18, 0.32)
+		if call == "ready" then
+			Motion.pop(slot.button.press, 1, 1.1, 0.3)
+		elseif call == "burnt" then
+			Motion.pop(Motion.scale(slot.oven), 1, 0.97, 0.26)
 		end
 	end
 

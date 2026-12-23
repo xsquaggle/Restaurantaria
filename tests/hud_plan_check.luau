@@ -241,6 +241,40 @@ do
 	end
 end
 
+-- An oven calls out once for each state its pizza reaches after Cooking, and never for a
+-- pizza it sees for the first time (a rebuilt screen must not ring again).
+do
+	local said: string? = nil
+	local calls = {}
+	for _, step in {
+		{ 7, "cooking" },
+		{ 7, "cooking" },
+		{ 7, "ready" },
+		{ 7, "ready" },
+		{ 7, "overdone" },
+		{ 7, "burnt" },
+		{ 7, "burnt" },
+	} do
+		local call
+		said, call = HudPlan.ovenCall(said, step[1], step[2])
+		table.insert(calls, call or "-")
+	end
+	check("oven call: one call per state reached", table.concat(calls, " "), "- - ready - overdone burnt -")
+	local note, call = HudPlan.ovenCall(nil, 7, "ready")
+	check("oven call: a pizza first seen ready is noted", note, "7|ready")
+	check("oven call: and does not ring", call, nil)
+	note, call = HudPlan.ovenCall("7|burnt", 8, "cooking")
+	check("oven call: the next pizza is noted", note, "8|cooking")
+	check("oven call: and starts quiet", call, nil)
+	note, call = HudPlan.ovenCall("7|cooking", 71, "ready")
+	check("oven call: pizza 71 is not pizza 7", call, nil)
+	note, call = HudPlan.ovenCall("7|ready", nil, nil)
+	check("oven call: an empty oven notes nothing", note, nil)
+	check("oven call: an empty oven is quiet", call, nil)
+	note, call = HudPlan.ovenCall("7|ready", 7, "cooking")
+	check("oven call: Cooking is never a call", call, nil)
+end
+
 -- A HUD row that a layout rebuild has destroyed still gets late calls (Studio check of
 -- 5298f46: "attempt to index nil with 'PaddingLeft'" 12 times at start-up). A destroyed pill
 -- has lost its children: styling must change nothing, say so, and never error.
