@@ -75,9 +75,10 @@ function CheeseCoach.supply(remaining: number, capacity: number): Supply
 end
 
 -- The bowl's picture for the cheese left (Lawson 2026-12-22: "The bowl itself could visibly get
--- emptier as cheese is dispensed"; AR-76): the full bowl above seven eighths, then three
--- quarters, half, "low" from Config.Cheese.lowAt (the moment the word turns to "Running low"),
--- and empty at none. Coarse on purpose: four pictures, read at about 56 px.
+-- emptier as cheese is dispensed"; AR-76), by quarters of the shaker as Astra's handoff of
+-- 2026-12-23 gives it with the pictures: the full bowl above three quarters (37 to 48 left),
+-- "75" above half (25 to 36), "50" above Config.Cheese.lowAt (13 to 24), "low" from lowAt (1 to
+-- 12, the moment the word turns to "Running low"), and empty at none.
 export type BowlLevel = "full" | "75" | "50" | "low" | "empty"
 
 function CheeseCoach.bowlLevel(remaining: number, capacity: number): BowlLevel
@@ -85,9 +86,9 @@ function CheeseCoach.bowlLevel(remaining: number, capacity: number): BowlLevel
 		return "empty"
 	elseif remaining <= Config.Cheese.lowAt then
 		return "low"
-	elseif remaining <= capacity * 5 / 8 then
+	elseif remaining <= capacity / 2 then
 		return "50"
-	elseif remaining <= capacity * 7 / 8 then
+	elseif remaining <= capacity * 3 / 4 then
 		return "75"
 	end
 	return "full"

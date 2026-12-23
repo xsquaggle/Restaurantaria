@@ -523,8 +523,23 @@ local function destroyLayout()
 	ui = nil
 end
 
+-- A count's colour (Astra's handoff of 23 Dec 2026; Lawson: "gold or teal for Ready, and reserve
+-- red for Burnt"): gold for work waiting and for an oven at Ready or Overdone, with cocoa
+-- digits; teal while baking and red for a burnt pizza, with white digits. Supplied art, all three.
+local function toneBadge(b: ImageLabel, tone: string)
+	if b:GetAttribute("Tone") == tone then
+		return
+	end
+	b:SetAttribute("Tone", tone)
+	Art.apply(b, if tone == "gold" then "ui_badge_gold" elseif tone == "red" then "ui_badge_alert" else "ui_badge_info")
+	local count = b:FindFirstChild("Count")
+	if count and count:IsA("TextLabel") then
+		count.TextColor3 = if tone == "gold" then C.ink else C.white
+	end
+end
+
 -- One count badge per tab: Astra's badge art with the live number centred on it, hidden at
--- zero. Red (alert) asks for action; teal (info) is a count that can wait.
+-- zero. It starts gold (work waiting); the Bake tab's follows its ovens (toneBadge).
 local function badge(parent: GuiObject, size: number): ImageLabel
 	local b = Ui.new("ImageLabel", {
 		Name = "Badge",
@@ -536,9 +551,6 @@ local function badge(parent: GuiObject, size: number): ImageLabel
 		Visible = false,
 		Parent = parent,
 	})
-	-- A count is teal; red is kept for a burnt pizza (Lawson, 23 Dec 2026: "reserve red for
-	-- Burnt"). Supplied art both: a gold dot for Ready is asked of Astra.
-	Art.apply(b, "ui_badge_info")
 	Ui.text({
 		Name = "Count",
 		Text = "",
@@ -551,6 +563,7 @@ local function badge(parent: GuiObject, size: number): ImageLabel
 		ZIndex = 7,
 		Parent = b,
 	})
+	toneBadge(b, "gold")
 	return b
 end
 
@@ -2593,6 +2606,7 @@ RunService.RenderStepped:Connect(function()
 		tab:setPatience(f, Scoring.patienceBand(f))
 	end
 	local alert = false
+	local bakeTone = "teal" -- the most urgent occupied oven decides: burnt, then ready or overdone
 	for i, slot in ui.ovenRings do
 		local pizzaId = snap.ovens[i]
 		local pizza = nil
@@ -2611,6 +2625,11 @@ RunService.RenderStepped:Connect(function()
 			local customer = ctx.customer(snap, pizza.ticketId)
 			baking = ctx.ovenStatus(customer.order.bake, now - pizza.bakeStart)
 			alert = alert or baking.burnt == true
+			if baking.burnt then
+				bakeTone = "red"
+			elseif baking.ready and bakeTone ~= "red" then
+				bakeTone = "gold"
+			end
 		end
 		if slot:setOven(snap, i, ctx.freshOven, Config.Oven.startWorking, baking).consumesFresh then
 			ctx.freshOven = false
@@ -2643,12 +2662,10 @@ RunService.RenderStepped:Connect(function()
 			end
 		end
 	end
-	-- Bake's count is teal while pizzas bake and when one is ready (the oven's call, the bell and
-	-- the top bar's pill say so); red only once a pizza is burnt.
-	if alert ~= ui.bakeAlert then
-		ui.bakeAlert = alert
-		Art.apply(ui.tabs.Bake.badge, if alert then "ui_badge_alert" else "ui_badge_info")
-	end
+	-- Bake's count is teal while pizzas bake, gold once one is ready or overdone, red only when
+	-- one is burnt (the most urgent oven decides).
+	ui.bakeAlert = alert
+	toneBadge(ui.tabs.Bake.badge, bakeTone)
 	local current = ui.stations[ctx.station]
 	if current then
 		current.tick(now)

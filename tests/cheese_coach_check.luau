@@ -186,11 +186,12 @@ do
 	local function level(left: number): string
 		return CheeseCoach.bowlLevel(left, CAP)
 	end
+	-- Astra's table (handoff of 23 Dec): 37-48 full, 25-36 "75", 13-24 "50", 1-12 low, 0 empty.
 	check("bowl: full at 48", level(48), "full")
-	check("bowl: full down to 43", level(43), "full")
-	check("bowl: three quarters from 42", level(42), "75")
-	check("bowl: three quarters down to 31", level(31), "75")
-	check("bowl: half from 30", level(30), "50")
+	check("bowl: full down to 37", level(37), "full")
+	check("bowl: three quarters from 36", level(36), "75")
+	check("bowl: three quarters down to 25", level(25), "75")
+	check("bowl: half from 24", level(24), "50")
 	check("bowl: half at the target amount used", level(CAP - PrepFood.TARGET_PINCHES), "50")
 	check("bowl: half down to one above low", level(Config.Cheese.lowAt + 1), "50")
 	check("bowl: low exactly at Running low", level(Config.Cheese.lowAt), "low")
@@ -223,7 +224,7 @@ do
 	check("art: empty tilted", CheeseCoach.bowlArt("empty", true, all), "tool_cheese_bowl_tilted_empty")
 	check("art: a missing picture shows the full bowl", CheeseCoach.bowlArt("low", false, none), "tool_cheese_bowl")
 	check("art: a missing tilted picture shows the tilted full bowl", CheeseCoach.bowlArt("empty", true, none), "tool_cheese_bowl_tilted")
-	-- Every slot is declared in Assets, and none is uploaded yet (an empty id = the full bowl).
+	-- Every slot is declared in Assets (uploaded 23 Dec; an empty id would show the full bowl).
 	for _, lv in CheeseCoach.BOWL_LEVELS do
 		for _, tilted in { false, true } do
 			local name = CheeseCoach.bowlArt(lv :: any, tilted, all)
