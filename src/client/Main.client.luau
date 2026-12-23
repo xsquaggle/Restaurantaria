@@ -252,6 +252,8 @@ local ctx: any = {
 	-- Upgrades bought in this visit whose arrival in the room has not been met yet (the tip
 	-- jar's first coin, Order). Cosmetic only: nothing the server decides waits on it.
 	fresh = {} :: { [string]: boolean },
+	-- Those whose welcome was met in this visit, so a later snapshot does not bring it back.
+	met = {} :: { [string]: boolean },
 }
 
 function ctx.send(action: string, args: any, done: any)
@@ -2567,6 +2569,16 @@ Remote.onSnapshot = function(snap: any)
 	end
 	local newShift = ctx.snapshot == nil or ctx.snapshot.shiftId ~= snap.shiftId
 	ctx.snapshot = snap
+	-- An upgrade bought since the last finished shift is still new to the room after a reopen
+	-- (the save says so: progress.fresh), unless its welcome was met in this visit.
+	local newly = snap.progress and snap.progress.fresh
+	if type(newly) == "table" then
+		for id in newly do
+			if not ctx.met[id] then
+				ctx.fresh[id] = true
+			end
+		end
+	end
 	if newShift then
 		ctx.optimistic = {}
 		ctx.pending = {}

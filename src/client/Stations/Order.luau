@@ -226,6 +226,7 @@ function Order.new(ctx: any, container: Frame)
 			end
 			jarTap, jarGlint = nil, nil
 			ctx.fresh.tipJar = nil
+			ctx.met.tipJar = true
 			tap.Active = false
 			local function clear()
 				tap:Destroy()

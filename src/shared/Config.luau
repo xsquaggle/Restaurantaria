@@ -3,6 +3,13 @@
 
 local Config = {}
 
+-- Saving. boughtAt: a purchase's own write also records how many shifts were finished when the
+-- upgrade was bought (SaveService's optional `bought`), so the tip jar's first-coin welcome can
+-- be offered again after the game is reopened (ShiftService.progress's `fresh`). OFF until
+-- Lawson approves the saved field (written 23 Dec 2026; saving is his to approve): with it off
+-- no save gains the field, and nothing reads as newly bought after a reopen, as before.
+Config.Saving = { boughtAt = false }
+
 Config.Shift = {
 	-- Customers served in one shift after the tutorial (separate from the character roster
 	-- size). Three, provisionally (Lawson, 2026-10-21), until arrival spacing and ticket

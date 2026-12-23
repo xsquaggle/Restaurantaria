@@ -29,7 +29,9 @@ local RETRIES = 3
 -- than this server knows is played without saving (status "newer"), never written over.
 local VERSION = 2
 local KNOWN_FIELDS = { version = true, tips = true, xp = true, shiftsCompleted = true, recentShiftIds = true, unlockedRecipes = true, tutorialBonusPaid = true, tutorialBonusReceipt = true, businesses = true }
-local KNOWN_BUSINESS_FIELDS = { upgrades = true, perks = true, served = true }
+-- `bought` was added on 23 Dec 2026 and is optional: it is written only once an upgrade is
+-- bought on a server that knows it, so every earlier save loads and is written back as it was.
+local KNOWN_BUSINESS_FIELDS = { upgrades = true, perks = true, served = true, bought = true }
 
 -- tutorialBonusReceipt records which shift the one-time bonus was paid to and how much, so a
 -- retry after a lost reply reports the same payment instead of guessing.
@@ -157,6 +159,19 @@ local function readBusiness(raw: any, data: Data)
 		end
 	end
 	data.pizzeria.served = if type(raw.served) == "number" then count(raw.served) else nil
+	-- When each upgrade was bought, in finished shifts (optional; see KNOWN_BUSINESS_FIELDS).
+	-- Every id is kept, known here or not, so nothing a newer server wrote is lost.
+	if type(raw.bought) == "table" then
+		local bought: { [string]: number } = {}
+		for id, at in raw.bought do
+			if type(id) == "string" and type(at) == "number" then
+				bought[id] = count(at)
+			end
+		end
+		if next(bought) ~= nil then
+			data.pizzeria.bought = bought
+		end
+	end
 end
 
 -- Pizzas served before the save counted them: the tutorial's one and three for each shift after
@@ -248,6 +263,9 @@ local function encode(data: Data): any
 	end
 	pizzeria.perks = perks
 	pizzeria.served = data.pizzeria.served or 0
+	if data.pizzeria.bought and next(data.pizzeria.bought) ~= nil then
+		pizzeria.bought = table.clone(data.pizzeria.bought)
+	end
 	local businesses: { [any]: any } = {}
 	for k, v in data.otherBusinesses do
 		businesses[k] = v

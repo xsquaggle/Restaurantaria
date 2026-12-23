@@ -936,6 +936,15 @@ function Actions.buyUpgrade(shift: Shift, args: any, session: Session): (boolean
 		end
 		data.tips -= upgrade.price
 		table.insert(data.pizzeria.upgrades, upgrade.id)
+		-- When it was bought, in the same write (the clean run of 20 Dec 2026: a jar bought and
+		-- then reopened lost its first-coin welcome): until the next shift is finished it is
+		-- still new to the room (progress.fresh). Off until Lawson approves the saved field
+		-- (Config.Saving.boughtAt).
+		if Config.Saving.boughtAt then
+			local bought = data.pizzeria.bought or {}
+			bought[upgrade.id] = data.shiftsCompleted
+			data.pizzeria.bought = bought
+		end
 		return "changed"
 	end)
 end
@@ -1072,11 +1081,22 @@ function ShiftService.progress(data: SaveService.Data, session: Session?): any
 		perks[p.id] = Progression.perkCount(b, p.id)
 	end
 	local pending = Progression.pendingPerkLevel(b, level)
+	-- Upgrades bought since the last finished shift: new to the room, whether or not the game
+	-- was reopened since (the client's welcome for them, the tip jar's first coin).
+	local fresh = {}
+	if b.bought then
+		for id, at in b.bought do
+			if owned[id] and at == data.shiftsCompleted then
+				fresh[id] = true
+			end
+		end
+	end
 	return {
 		level = level,
 		levelStart = Progression.levelStart(level),
 		nextLevelAt = Progression.levelStart(level + 1),
 		upgrades = owned,
+		fresh = fresh,
 		served = b.served or 0,
 		perks = perks,
 		perkChoice = if pending then { level = pending, offer = Progression.perkOffer(b) } else nil,

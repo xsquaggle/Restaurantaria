@@ -189,6 +189,18 @@ local function run()
 	check("damaged: other business kept", encoded.businesses.lemonade.cups, 2)
 	check("damaged: pizzeria unknown kept", encoded.businesses.pizzeria.futureCounter, 4)
 	check("damaged: an upgrade from a newer server is written back", table.concat(encoded.businesses.pizzeria.upgrades, ","), "tipJar,spaceship")
+	-- The optional `bought` (23 Dec 2026): absent in, absent out; present, it comes back whole.
+	check("bought: not written until Lawson approves the saved field", Config.Saving.boughtAt, false)
+	check("bought: a save without it is written without it", encoded.businesses.pizzeria.bought, nil)
+	local withBought = SaveService.sanitize({ version = 2, tips = 10, xp = 0, shiftsCompleted = 2, recentShiftIds = {}, unlockedRecipes = { "cheese" }, businesses = { pizzeria = { upgrades = { "tipJar" }, perks = {}, served = 4, bought = { tipJar = 2, spaceship = 1, broken = "x" } } } })
+	check("bought: read", withBought.pizzeria.bought and withBought.pizzeria.bought.tipJar, 2)
+	check("bought: an unknown id is kept", withBought.pizzeria.bought and withBought.pizzeria.bought.spaceship, 1)
+	check("bought: a damaged entry is dropped", withBought.pizzeria.bought and withBought.pizzeria.bought.broken, nil)
+	check("bought: written back", SaveService.encode(withBought).businesses.pizzeria.bought.tipJar, 2)
+	check("bought: not among the unknown fields", withBought.pizzeriaUnknown.bought, nil)
+	check("fresh: new to the room until a shift is finished", ShiftService.progress(withBought).fresh.tipJar, true)
+	withBought.shiftsCompleted = 3
+	check("fresh: no longer once one is", ShiftService.progress(withBought).fresh.tipJar, nil)
 
 	-- 8. A save from a newer version is played without saving.
 	p = newPlayer({ version = 3, tips = 50, xp = 70, shiftsCompleted = 4, recentShiftIds = {}, unlockedRecipes = { "cheese" } })

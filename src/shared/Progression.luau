@@ -156,8 +156,10 @@ end
 
 -- The pizzeria's own progress as the save keeps it (SaveService format v2):
 -- upgrades: ids bought; perks: one entry per level whose perk was chosen; served: pizzas served
--- in finished shifts (a goal counts them).
-export type Business = { upgrades: { string }, perks: { { level: number, id: string } }, served: number? }
+-- in finished shifts (a goal counts them); bought (optional, since 23 Dec 2026): for an upgrade
+-- bought since then, how many shifts were finished when it was bought. A save without it reads
+-- as nothing newly bought.
+export type Business = { upgrades: { string }, perks: { { level: number, id: string } }, served: number?, bought: { [string]: number }? }
 
 function Progression.owns(b: Business?, upgradeId: string): boolean
 	return b ~= nil and table.find(b.upgrades, upgradeId) ~= nil

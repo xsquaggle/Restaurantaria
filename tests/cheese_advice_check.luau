@@ -15,7 +15,9 @@ local G = require(Shared.PrepGeometry)
 
 -- These checks were worked by hand at the plan's weights (coverage credit = coverage), so they
 -- hold Config.Cheese.coverageFull at 1; the game's default is 0.8 since 23 Dec 2026 (Lawson,
--- 2026-12-20), which sauce_cheese_check's last section checks.
+-- 2026-12-20), which sauce_cheese_check's last section checks. The default is put back at the
+-- end: the offline run keeps one Config for every check.
+local coverageFullDefault = require(game:GetService("ReplicatedStorage").Shared.Config).Cheese.coverageFull
 require(game:GetService("ReplicatedStorage").Shared.Config).Cheese.coverageFull = 1
 
 local failures = {}
@@ -94,6 +96,7 @@ check("where: middle", CheeseAdvice.where(round, 0.05, 0.05), "in the middle")
 check("where: top", CheeseAdvice.where(round, 0, -0.5), "at the top")
 check("where: bottom left", CheeseAdvice.where(round, -0.4, 0.4), "at the bottom left")
 
+require(game:GetService("ReplicatedStorage").Shared.Config).Cheese.coverageFull = coverageFullDefault
 local summary = string.format("cheese advice checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(summary .. "\n" .. table.concat(failures, "\n"))

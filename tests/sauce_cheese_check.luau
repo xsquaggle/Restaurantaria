@@ -22,7 +22,9 @@ local ShiftService = require(game:GetService("ServerScriptService").Server.Shift
 
 -- These checks were worked by hand at the plan's weights (coverage credit = coverage), so they
 -- hold Config.Cheese.coverageFull at 1; the game's default is 0.8 since 23 Dec 2026 (Lawson,
--- 2026-12-20), which sauce_cheese_check's last section checks.
+-- 2026-12-20), which sauce_cheese_check's last section checks. The default is put back at the
+-- end: the offline run keeps one Config for every check.
+local coverageFullDefault = require(game:GetService("ReplicatedStorage").Shared.Config).Cheese.coverageFull
 require(game:GetService("ReplicatedStorage").Shared.Config).Cheese.coverageFull = 1
 
 local failures = {}
@@ -700,7 +702,7 @@ do
 	check("80%: twice the cheese scores lower (quantity is its own matter)", s2 < s1, true)
 	check("80%: 24 centres score by hand", s1, math.floor(100 * (0.6 + 0.4 * math.min(1, cover1 / 0.8)) + 0.5))
 end
-Config.Cheese.coverageFull = 1
+Config.Cheese.coverageFull = coverageFullDefault
 
 for k, v in gradeDefaults do
 	Config.Grade[k] = v
@@ -709,6 +711,7 @@ end
 for _, l in report do
 	print("  " .. l)
 end
+require(game:GetService("ReplicatedStorage").Shared.Config).Cheese.coverageFull = coverageFullDefault
 local summary = string.format("sauce and cheese checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(summary .. "\n" .. table.concat(failures, "\n"))
