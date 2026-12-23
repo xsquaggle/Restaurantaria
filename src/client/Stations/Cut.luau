@@ -702,6 +702,50 @@ function Cut.new(ctx: any, container: Frame)
 		end)
 	end
 
+	-- Crumbs where the blade left the crust (Astra's handoff of 23 Dec 2026: one row of eight
+	-- cells, played once, its first puff centred on the exit). Only for a cut that landed:
+	-- never a refused stroke or an Undo, and not under reduced motion.
+	local crumb: any = { key = {}, img = nil }
+	if Art.has("fx_cut_crumb_puff_sheet") then
+		-- Built with the station and kept drawn, so the first puff is not a blank: at rest it
+		-- shows REST, a corner of the sheet with nothing on it (a picture that is hidden or
+		-- fully clear is not loaded until it shows, and was still loading at the first cut).
+		local m = Assets.Meta.fxCrumbs
+		crumb.REST = Vector2.new(2, 2)
+		local made = Ui.new("ImageLabel", {
+			Name = "Crumbs",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(m.centre.X / (m.width / m.cols), m.centre.Y / m.height),
+			ImageRectSize = crumb.REST,
+			Size = UDim2.fromOffset(48, 48),
+			ZIndex = 5,
+			Parent = frame,
+		})
+		Art.apply(made, "fx_cut_crumb_puff_sheet")
+		crumb.img = made
+	end
+	function crumb.puff(cut: any)
+		local img = crumb.img
+		if Motion.reduced() or not img or type(cut) ~= "table" or type(cut.x2) ~= "number" or type(cut.y2) ~= "number" then
+			return
+		end
+		local m = Assets.Meta.fxCrumbs
+		local cell = m.width / m.cols
+		-- Astra's 48 to 64 px on a phone's pizza, the same share of a large one (the sheet's
+		-- cells are 128 px, so no more than a quarter over their own size).
+		local size = math.clamp(math.floor(pizzaSize * 0.3), 48, 160)
+		img.Size = UDim2.fromOffset(size, size)
+		img.Position = UDim2.fromOffset(pizzaX + cut.x2 * pizzaSize / 2, pizzaY + cut.y2 * pizzaSize / 2)
+		img.ImageRectOffset = Vector2.zero
+		img.ImageRectSize = Vector2.new(cell, m.height)
+		Motion.run(crumb.key, m.frames * m.frame, function(p: number)
+			img.ImageRectOffset = Vector2.new(math.min(m.frames - 1, math.floor(p * m.frames)) * cell, 0)
+		end, function()
+			img.ImageRectOffset = Vector2.zero
+			img.ImageRectSize = crumb.REST
+		end)
+	end
+
 	local station = { frame = frame }
 
 	function station.refresh(snap: any)
@@ -727,6 +771,7 @@ function Cut.new(ctx: any, container: Frame)
 			if seenPizza == current.id and cuts > seenCuts then
 				local done = cuts == customer.order.slices // 2
 				Motion.hook("cue", if done then "bell" else "tick", if done then 2 else CUT_SCALE[math.min(cuts, #CUT_SCALE)], if done then 0.6 else 0.7)
+				crumb.puff(current.cuts[cuts])
 				if not Motion.reduced() then
 					Motion.pop(guideScale, 1, if done then 1.22 else 1.12, 0.24)
 					if done then
