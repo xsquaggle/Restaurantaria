@@ -122,6 +122,18 @@ function Order.new(ctx: any, container: Frame)
 	-- What the strip's line is worked out from (NextStep): set by refresh, read every frame.
 	local counter = { waiting = 0, full = false, arriving = false }
 	local selected: number? = nil
+	-- Where a guest's head is on the screen (px), or nil when that guest is not in the room.
+	local function headAt(customerId: number): Vector2?
+		if not crowd then
+			return nil
+		end
+		local x0, y0, x1, y1 = crowd.head(customerId, true)
+		if x0 == nil or y0 == nil or x1 == nil or y1 == nil then
+			return nil
+		end
+		local unit = if area.X > 0 then frame.AbsoluteSize.X / area.X else 1
+		return frame.AbsolutePosition + Vector2.new((x0 + x1) / 2, (y0 + y1) / 2) * unit
+	end
 	-- Take order is the rail's action, like Send to oven and Serve.
 	local takeButton: Widgets.Button
 	takeButton = Widgets.button("Take order", function()
@@ -138,6 +150,10 @@ function Order.new(ctx: any, container: Frame)
 			ctx.send("takeOrder", { customerId = id }, function(ok)
 				if ok then
 					ctx.selectTicket(id)
+					-- The ticket flies from the guest to the rail (Main's ctx.ticketFlight).
+					if ctx.ticketFlight then
+						ctx.ticketFlight(id, headAt(id))
+					end
 				end
 			end)
 		end
@@ -596,15 +612,7 @@ function Order.new(ctx: any, container: Frame)
 	-- the receipt waits (ServeReaction.timeline's lead); 0 when nobody is there to react.
 	-- Where a guest's head is on the screen (px), or nil when that guest is not in the room.
 	function station.headPoint(customerId: number): Vector2?
-		if not crowd then
-			return nil
-		end
-		local x0, y0, x1, y1 = crowd.head(customerId, true)
-		if x0 == nil or y0 == nil or x1 == nil or y1 == nil then
-			return nil
-		end
-		local unit = if area.X > 0 then frame.AbsoluteSize.X / area.X else 1
-		return frame.AbsolutePosition + Vector2.new((x0 + x1) / 2, (y0 + y1) / 2) * unit
+		return headAt(customerId)
 	end
 
 	function station.react(customer: any, r: ServeReaction.Reaction, receipt: Rect?, reduced: boolean): number

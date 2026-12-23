@@ -931,7 +931,9 @@ local function buildLayout()
 		ticketH = math.min(ticketH, math.round((railW - pad * 2) * 600 / 420))
 	end
 	local ticket = Widgets.railTicket(Vector2.new(railW - pad * 2, ticketH), compact)
-	ticket.frame.Position = UDim2.fromOffset(pad, pad + drop)
+	-- Hung by the middle of its top edge, so its settle (ctx.ticketFlight) swings from the clips.
+	ticket.frame.AnchorPoint = Vector2.new(0.5, 0)
+	ticket.frame.Position = UDim2.fromOffset(railW / 2, pad + drop)
 	ticket.frame.Parent = rail
 	local clipRail = Ui.new("ImageLabel", {
 		Name = "ClipRail",
@@ -1403,6 +1405,77 @@ end
 function ctx.selectTicket(id: number?)
 	ctx.selectedTicket = id
 	ctx.refresh()
+end
+
+-- An order just taken: its ticket flies from the guest to the rail (the UI plan: the ticket
+-- "flies from the guest to the rail when the order is taken"). A small paper with the order's
+-- number leaves the guest's head, grows along a low arc and lands where the ticket hangs; the
+-- ticket then settles on its clips with a soft knock. With no guest on screen the ticket only
+-- settles; with reduced motion it simply appears, as before. Supplied art: the ticket's paper.
+function ctx.ticketFlight(id: number, from: Vector2?)
+	if not ui or Motion.reduced() then
+		return
+	end
+	local FLIGHT = 0.34
+	local ticket = ui.ticket.frame
+	if not ticket.Visible then
+		return
+	end
+	local hang = Motion.scale(ticket)
+	local function settle()
+		if ticket.Parent then
+			Motion.hook("cue", "thump", 1.5, 0.3)
+			Motion.pop(hang, 0.9, 1.04, 0.24)
+		end
+	end
+	if not from then
+		settle()
+		return
+	end
+	local root = ui.root
+	local rootAt = root.AbsolutePosition
+	local size = ticket.AbsoluteSize
+	local w = size.X
+	local h = math.round(w * 0.62)
+	local start = from - rootAt
+	local to = ticket.AbsolutePosition - rootAt + Vector2.new(w / 2, h / 2)
+	local paper = Ui.new("Frame", {
+		Name = "TicketFlight",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(start.X, start.Y),
+		Size = UDim2.fromOffset(w, h),
+		ZIndex = 15,
+		Parent = root,
+	})
+	Widgets.ticketBody(paper, w, h)
+	Ui.text({
+		Name = "Number",
+		Text = HudPlan.ticketText(id),
+		FontFace = Theme.Font.display,
+		TextSize = math.round(h * 0.36),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextWrapped = false,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 2,
+		Parent = paper,
+	})
+	local grow = Ui.new("UIScale", { Scale = 0.16, Parent = paper })
+	-- The ticket itself waits out of sight until the paper lands on it.
+	hang.Scale = 0.001
+	Motion.hook("cue", "whoosh", 1.3, 0.35)
+	local lift = math.max(36, math.abs(to.X - start.X) * 0.12)
+	Motion.run(paper, FLIGHT, function(p: number)
+		local e = p * p * (3 - 2 * p) -- ease in and out
+		local at = start:Lerp(to, e)
+		paper.Position = UDim2.fromOffset(at.X, at.Y - lift * math.sin(math.pi * p))
+		grow.Scale = 0.16 + 0.84 * e
+		paper.Rotation = -10 * (1 - e)
+	end, function()
+		paper:Destroy()
+		hang.Scale = 1
+		settle()
+	end)
 end
 
 local function refreshRail(snap: any)
