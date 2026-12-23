@@ -498,21 +498,122 @@ end
 -- Patience meter: Astra's face for the band, then her track with the band's fill laid over
 -- it at full size and revealed through a clipping frame, so the fill art never squashes.
 
+-- The face. Astra's four faces, each on its own label and all of them kept drawn, so a change
+-- of mood never waits on a picture (measured 23 Dec 2026: swapped on one label, the face
+-- stood empty for 0.26 to 0.36 s the first time each was shown; Lawson: it "briefly
+-- disappeared between them"). A face not showing rests on an empty corner of its own picture
+-- (a hidden or fully clear picture is not loaded until it shows). The change is a small
+-- event of its own (his "more intentional and lively"): the new face comes up through the
+-- old one with a pop and a wobble. `throb` makes it the larger double beat of the order card,
+-- noticed from the corner of the eye while cooking (his idea for the Make screen). `frame`
+-- is the layout box a caller sizes and places; the faces turn and grow about its middle.
+export type MoodFace = { frame: Frame, scale: UIScale, set: (MoodFace, string) -> (), settle: (MoodFace) -> (), busy: (MoodFace) -> boolean }
+
+local MOODS = { "happy", "neutral", "impatient", "grumpy" }
+local MOOD_REST = Vector2.new(2, 2)
+-- Seconds of the change (a tag's pop, the order card's throb), the share of it over which the
+-- old face goes, and the beat of the red pulse when patience is nearly out. Proposals.
+Widgets.MOOD = { pop = 0.34, throb = 0.72, fade = 0.35, pulse = 1.2 }
+
+function Widgets.moodFace(throb: boolean?): MoodFace
+	local frame = Ui.new("Frame", { Name = "Face", BackgroundTransparency = 1 })
+	local pivot = Ui.new("Frame", {
+		Name = "Pivot",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1, 1),
+		Parent = frame,
+	})
+	local scale = Ui.new("UIScale", { Parent = pivot })
+	local labels: { [string]: ImageLabel } = {}
+	for _, mood in MOODS do
+		local img = Ui.new("ImageLabel", {
+			Name = mood,
+			BackgroundTransparency = 1,
+			ScaleType = Enum.ScaleType.Fit,
+			ImageRectSize = MOOD_REST,
+			Size = UDim2.fromScale(1, 1),
+			Parent = pivot,
+		})
+		Art.apply(img, "ui_patience_" .. mood)
+		labels[mood] = img
+	end
+	local shown: string? = nil
+	local key = {}
+	local function rest(img: ImageLabel)
+		img.ImageRectSize = MOOD_REST
+		img.ImageTransparency = 0
+		img.ZIndex = 1
+	end
+	local face: MoodFace
+	face = {
+		frame = frame,
+		scale = scale,
+		set = function(_f: MoodFace, mood: string)
+			local new = labels[mood]
+			if mood == shown or not new then
+				return
+			end
+			local old = if shown then labels[shown] else nil
+			shown = mood
+			Motion.stop(key)
+			for _, img in labels do
+				if img ~= new and img ~= old then
+					rest(img)
+				end
+			end
+			new.ImageRectSize = Vector2.zero
+			new.ImageTransparency = 0
+			new.ZIndex = 1
+			scale.Scale, pivot.Rotation = 1, 0
+			if not old then
+				return
+			end
+			if Motion.reduced() then
+				rest(old)
+				return
+			end
+			-- The old face stays on top and clears while the new one swells under it.
+			old.ZIndex = 2
+			Motion.run(key, if throb then Widgets.MOOD.throb else Widgets.MOOD.pop, function(p: number)
+				old.ImageTransparency = math.clamp(p / Widgets.MOOD.fade, 0, 1)
+				if throb then
+					-- Two beats, the second smaller.
+					scale.Scale = 1 + 0.55 * math.abs(math.sin(p * math.pi * 2)) * (1 - p)
+				else
+					scale.Scale = MotionPlan.pop(p, 0.8, 1.28)
+				end
+				pivot.Rotation = math.sin(p * math.pi * 3) * 9 * (1 - p)
+			end, function()
+				rest(old)
+				scale.Scale, pivot.Rotation = 1, 0
+			end)
+		end,
+		-- The next face is shown as it is, with no change played (another customer's meter).
+		settle = function(_f: MoodFace)
+			shown = nil
+		end,
+		busy = function(_f: MoodFace): boolean
+			return Motion.isRunning(key)
+		end,
+	}
+	return face
+end
+
 -- face and track are exposed so a caller can lay them out itself (the Order name tags).
-export type Patience = { frame: Frame, face: ImageLabel, track: ImageLabel, set: (Patience, number, string) -> () }
+export type Patience = { frame: Frame, face: Frame, track: ImageLabel, set: (Patience, number, string) -> (), settle: (Patience) -> () }
 
 local BAND_FILL = { happy = "green", neutral = "green", impatient = "amber", grumpy = "red" }
 
-function Widgets.patience(): Patience
+function Widgets.patience(throb: boolean?): Patience
 	local frame = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(264, 64) })
 	Ui.new("UIAspectRatioConstraint", { AspectRatio = 4, Parent = frame })
-	local face = Ui.new("ImageLabel", {
-		BackgroundTransparency = 1,
-		ScaleType = Enum.ScaleType.Fit,
-		Size = UDim2.fromScale(0.25, 1),
-		ZIndex = 2,
-		Parent = frame,
-	})
+	local mood = Widgets.moodFace(throb)
+	local face = mood.frame
+	face.Size = UDim2.fromScale(0.25, 1)
+	face.ZIndex = 2
+	face.Parent = frame
 	local mm = Assets.Meta.meter
 	local track = Ui.new("ImageLabel", {
 		BackgroundTransparency = 1,
@@ -524,6 +625,23 @@ function Widgets.patience(): Patience
 		Parent = frame,
 	})
 	Art.apply(track, "ui_patience_track")
+	-- Nearly out of patience (the last band): a gentle red pulse around the bar (Lawson, 23 Dec
+	-- 2026: "A gentle red pulse on the patience indicator when nearly empty could communicate
+	-- urgency"). The glow is fx_oven_glow in the fault's red, behind the fill; the face
+	-- breathes with it. Under reduced motion it stands still at half strength.
+	local urgent = Ui.new("ImageLabel", {
+		Name = "Urgent",
+		BackgroundTransparency = 1,
+		ImageTransparency = 1,
+		ImageColor3 = Theme.Colour.fault,
+		ScaleType = Enum.ScaleType.Stretch,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(1.2, 2.8),
+		ZIndex = 1,
+		Parent = track,
+	})
+	Art.apply(urgent, "fx_oven_glow")
 	local clip = Ui.new("Frame", { BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 2, Parent = track })
 	local fill = Ui.new("ImageLabel", {
 		BackgroundTransparency = 1,
@@ -532,7 +650,7 @@ function Widgets.patience(): Patience
 		ZIndex = 2,
 		Parent = clip,
 	})
-	local shownBand, shownFill = nil, nil
+	local shownFill = nil
 	local fraction = 1
 	local function layout()
 		local w, h = track.AbsoluteSize.X, track.AbsoluteSize.Y
@@ -556,16 +674,29 @@ function Widgets.patience(): Patience
 		track = track,
 		set = function(_p: Patience, f: number, band: string)
 			fraction = math.clamp(f, 0, 1)
-			if band ~= shownBand then
-				shownBand = band
-				Art.apply(face, "ui_patience_" .. band)
-			end
+			mood:set(band)
 			local fillName = BAND_FILL[band]
 			if fillName ~= shownFill then
 				shownFill = fillName
 				Art.apply(fill, "ui_patience_fill_" .. fillName)
 			end
+			if band == "grumpy" then
+				local still = Motion.reduced()
+				local beat = if still then 0.5 else 0.5 + 0.5 * math.sin(os.clock() * math.pi * 2 / Widgets.MOOD.pulse)
+				urgent.ImageTransparency = 1 - 0.6 * beat
+				if not still and not mood:busy() then
+					mood.scale.Scale = 1 + 0.06 * beat
+				end
+			elseif urgent.ImageTransparency < 1 then
+				urgent.ImageTransparency = 1
+				if not mood:busy() then
+					mood.scale.Scale = 1
+				end
+			end
 			layout()
+		end,
+		settle = function(_p: Patience)
+			mood:settle()
 		end,
 	}
 	p:set(1, "happy")
@@ -732,7 +863,7 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 		Size = if short then UDim2.fromOffset(inner.X - 36 - meterW - 4, headerH) else UDim2.fromOffset(inner.X * 0.5, nameSize),
 		Parent = frame,
 	})
-	local meter = Widgets.patience()
+	local meter = Widgets.patience(true)
 	meter.frame.AnchorPoint = Vector2.new(1, 0)
 	meter.frame.Position = UDim2.fromOffset(padX + inner.X, padTop + headerH * 0.1)
 	meter.frame.Size = UDim2.fromOffset(meterW, headerH * 0.8)
@@ -758,6 +889,8 @@ function Widgets.railTicket(size: Vector2, compact: boolean): RailTicket
 			if k == key then
 				return
 			end
+			-- Another customer's card: their face is simply shown, not played as a change of mood.
+			meter:settle()
 			key = k
 			Ui.clear(body)
 			if not customer then
@@ -998,14 +1131,12 @@ function Widgets.railTab(customer: any, height: number, compact: boolean?, width
 	-- The one-line phone tab (under 56 px): the face and the number; the ticket itself is a tap
 	-- away for its toppings.
 	local oneLine = compact and height < 56
-	local face = Ui.new("ImageLabel", {
-		BackgroundTransparency = 1,
-		ScaleType = Enum.ScaleType.Fit,
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = if compact and not oneLine then UDim2.fromOffset(faceX, 4 + faceSize / 2) else UDim2.new(0, faceX, 0.5, 0),
-		Size = UDim2.fromOffset(faceSize, faceSize),
-		Parent = button,
-	})
+	local mood = Widgets.moodFace()
+	local face = mood.frame
+	face.AnchorPoint = Vector2.new(0, 0.5)
+	face.Position = if compact and not oneLine then UDim2.fromOffset(faceX, 4 + faceSize / 2) else UDim2.new(0, faceX, 0.5, 0)
+	face.Size = UDim2.fromOffset(faceSize, faceSize)
+	face.Parent = button
 	local recipe = Recipes.ById[customer.order.recipe]
 	local textSize = math.clamp(math.floor(height * 0.46), 16, 30)
 	if compact then
@@ -1079,15 +1210,11 @@ function Widgets.railTab(customer: any, height: number, compact: boolean?, width
 			})
 		end
 	end
-	local band = nil
 	local tab: RailTab = {
 		button = button,
 		customer = customer,
 		setPatience = function(_t: RailTab, _fraction: number, b: string)
-			if b ~= band then
-				band = b
-				Art.apply(face, "ui_patience_" .. b)
-			end
+			mood:set(b)
 		end,
 	}
 	return tab

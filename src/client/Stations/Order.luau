@@ -38,15 +38,20 @@ local ROOM_FOR = 4
 local COUNTER_TOP = 0.72
 local STEP = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 local POP = TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
--- Name tags over the 3D customers: the gap above the head box, and the tag's parts (QA-010):
--- face, gap, patience track (element height; the drawn track is 49/64 of it) and the name.
--- Phones put the name over the track in a column beside the face, so the tag stays short
--- enough to clear the tallest hats under the HUD; wide screens put the name on top. The
--- chosen customer's name gets the ticket pictogram (marker) as well as the action colour.
+-- Name tags over the 3D customers (QA-010; rebuilt 23 Dec 2026 after Lawson: "the customer
+-- name/patience pills look unattractive... overhauled to meet at least the same quality bar as
+-- the level-up animations"). The plate is the house kit's card (lvl_card, the level-up's perk
+-- card, with its caramel rim and lip); the mood face is a medallion on its left end, larger
+-- than the plate is tall and standing `over` px outside it on its own shadow
+-- (fx_contact_shadow); the name stands over the patience track beside it, on every screen.
+-- width: the whole tag, face included. lead: face to text. pad: the plate's right inside.
+-- padY: above the name and below the track. track: the element's height (the drawn track is
+-- 49/64 of it). plate: the kit piece's scale. The chosen customer's name gets the ticket
+-- pictogram (marker) as well as the action colour. Sizes are proposals.
 local TAG_GAP = 8
 local TAG = {
-	compact = { width = 118, pad = 5, padY = 4, text = 16, line = 17, nameGap = 4, face = 28, gap = 8, track = 16, marker = 16, space = 4, chosen = 1.03, column = true },
-	wide = { width = 210, pad = 10, padY = 10, text = 26, line = 30, nameGap = 6, face = 40, gap = 10, track = 22, marker = 26, space = 16, chosen = 1.06, column = false },
+	compact = { width = 122, face = 36, over = 14, lead = 3, pad = 7, padY = 3, text = 16, line = 17, nameGap = 0, track = 16, marker = 16, space = 4, chosen = 1.03, plate = 0.3 },
+	wide = { width = 236, face = 60, over = 24, lead = 4, pad = 12, padY = 6, text = 26, line = 30, nameGap = 0, track = 20, marker = 24, space = 16, chosen = 1.06, plate = 0.5 },
 }
 -- The chosen customer's tag grows by tag.chosen; tags are narrowed until neighbours, one of
 -- them chosen, keep at least tag.space px between them. Phones grow it less, so the three
@@ -116,9 +121,10 @@ function Order.new(ctx: any, container: Frame)
 	end
 	local tag = if ctx.compact then TAG.compact else TAG.wide
 	local bubbleSpec = if ctx.compact then BUBBLE.compact else BUBBLE.wide
-	local tagH = if tag.column
-		then tag.padY * 2 + math.max(tag.face, tag.line + tag.nameGap + tag.track)
-		else tag.padY * 2 + tag.line + tag.nameGap + math.max(tag.face, tag.track)
+	-- The plate holds the name and the track above its lip; the tag is as tall as the taller of
+	-- the plate and the face.
+	local plateH = tag.padY * 2 + tag.line + tag.nameGap + tag.track + math.round(Assets.Meta.levelCard.lip * tag.plate)
+	local tagH = math.max(plateH, tag.face)
 	-- What the strip's line is worked out from (NextStep): set by refresh, read every frame.
 	local counter = { waiting = 0, full = false, arriving = false }
 	local selected: number? = nil
@@ -276,24 +282,56 @@ function Order.new(ctx: any, container: Frame)
 			Parent = frame,
 		})
 		-- Anchored at its bottom centre, so the chosen customer's tag grows away from the head.
-		local card = Ui.new("ImageLabel", {
+		local card = Ui.new("Frame", {
 			Name = "Tag",
 			BackgroundTransparency = 1,
-			ScaleType = Enum.ScaleType.Slice,
-			SliceCenter = Assets.Meta.card.slice,
-			SliceScale = math.min(0.5, tagH / (2 * Assets.Meta.card.corner)),
 			AnchorPoint = Vector2.new(0.5, 1),
 			Position = UDim2.new(0.5, 0, 0, tagH),
 			Size = UDim2.fromOffset(tag.width, tagH),
 			ZIndex = 2,
 			Parent = slot,
 		})
-		Art.apply(card, "ui_card_result")
 		local scale = Ui.new("UIScale", { Scale = 1, Parent = card })
+		local plateTop = (tagH - plateH) / 2
+		if Art.has("lvl_card") then
+			Widgets.piece("Plate", "lvl_card", Assets.Meta.levelCard, tag.plate, {
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, 0, 0, plateTop),
+				Size = UDim2.new(1, -tag.over, 0, plateH),
+				ZIndex = 1,
+				Parent = card,
+			})
+		else
+			-- A place without the house kit: Astra's cream card, as the tags were.
+			local plain = Ui.new("ImageLabel", {
+				Name = "Plate",
+				BackgroundTransparency = 1,
+				ScaleType = Enum.ScaleType.Slice,
+				SliceCenter = Assets.Meta.card.slice,
+				SliceScale = math.min(0.5, plateH / (2 * Assets.Meta.card.corner)),
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.new(1, 0, 0, plateTop),
+				Size = UDim2.new(1, -tag.over, 0, plateH),
+				ZIndex = 1,
+				Parent = card,
+			})
+			Art.apply(plain, "ui_card_result")
+		end
 		-- Face and track come out of the meter so the tag can place them (sizes above).
 		local meter = Widgets.patience()
 		local face, track = meter.face, meter.track
-		local lead = tag.pad + tag.face + tag.gap
+		local lead = tag.face + tag.lead
+		local faceShadow = Ui.new("ImageLabel", {
+			Name = "FaceShadow",
+			BackgroundTransparency = 1,
+			ImageTransparency = 0.45,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0, tag.face / 2, 0.5, tag.face * 0.44),
+			Size = UDim2.fromOffset(tag.face * 0.95, tag.face * 0.28),
+			ZIndex = 2,
+			Parent = card,
+		})
+		Art.apply(faceShadow, "fx_contact_shadow")
 		local nameRow = Ui.new("Frame", { Name = "NameRow", BackgroundTransparency = 1, ZIndex = 3, Parent = card }, {
 			Ui.new("UIListLayout", {
 				FillDirection = Enum.FillDirection.Horizontal,
@@ -303,28 +341,15 @@ function Order.new(ctx: any, container: Frame)
 				SortOrder = Enum.SortOrder.LayoutOrder,
 			}),
 		})
+		-- [face] [name over track], the face centred on the tag's height.
 		face.AnchorPoint = Vector2.new(0, 0.5)
+		face.Position = UDim2.fromScale(0, 0.5)
 		face.Size = UDim2.fromOffset(tag.face, tag.face)
+		nameRow.Position = UDim2.fromOffset(lead, plateTop + tag.padY)
+		nameRow.Size = UDim2.new(1, -lead - tag.pad, 0, tag.line)
 		track.AnchorPoint = Vector2.new(0, 0)
-		if tag.column then
-			-- Phone: [face] [name over track], both centred on the tag's height.
-			local columnH = tag.line + tag.nameGap + tag.track
-			local columnY = tag.padY + (tagH - tag.padY * 2 - columnH) / 2
-			face.Position = UDim2.new(0, tag.pad, 0.5, 0)
-			nameRow.Position = UDim2.fromOffset(lead, columnY)
-			nameRow.Size = UDim2.new(1, -lead - tag.pad, 0, tag.line)
-			track.Position = UDim2.fromOffset(lead, columnY + tag.line + tag.nameGap)
-			track.Size = UDim2.new(1, -lead - tag.pad, 0, tag.track)
-		else
-			-- Wide: the name on top, then [face] [track].
-			local rowY = tag.padY + tag.line + tag.nameGap
-			local rowH = math.max(tag.face, tag.track)
-			nameRow.Position = UDim2.fromOffset(tag.pad, tag.padY)
-			nameRow.Size = UDim2.new(1, -tag.pad * 2, 0, tag.line)
-			face.Position = UDim2.fromOffset(tag.pad, rowY + rowH / 2)
-			track.Position = UDim2.fromOffset(lead, rowY + (rowH - tag.track) / 2)
-			track.Size = UDim2.new(1, -lead - tag.pad, 0, tag.track)
-		end
+		track.Position = UDim2.fromOffset(lead, plateTop + tag.padY + tag.line + tag.nameGap)
+		track.Size = UDim2.new(1, -lead - tag.pad, 0, tag.track)
 		for _, part in { face, track } do
 			part.ZIndex = 3
 			part.Parent = card
@@ -360,7 +385,7 @@ function Order.new(ctx: any, container: Frame)
 			selected = customer.id
 			ctx.refresh()
 		end)
-		return { slot = slot, card = card, scale = scale, name = name, nameRow = nameRow, nameLimit = nameLimit, marker = marker, meter = meter, customer = customer, band = "", chosen = false, limit = -1 }
+		return { slot = slot, card = card, scale = scale, name = name, nameRow = nameRow, nameLimit = nameLimit, marker = marker, meter = meter, customer = customer, band = "", chosen = false, limit = -1, up = false }
 	end
 
 	local function personFor(customer: any)
@@ -572,6 +597,12 @@ function Order.new(ctx: any, container: Frame)
 				local x0, y0, x1 = crowd.head(id)
 				local shown = x0 ~= nil and crowd.standing(id)
 				p.slot.Visible = shown
+				if shown and not p.up and not Motion.reduced() then
+					-- The tag comes up with its customer: a small pop to its size.
+					p.scale.Scale = 0.6
+					TweenService:Create(p.scale, STEP, { Scale = if p.chosen then tag.chosen else 1 }):Play()
+				end
+				p.up = shown
 				if shown then
 					local left = math.clamp(((x0 :: number) + (x1 :: number)) / 2 - tagW / 2, 4, area.X - tagW - 4)
 					local top = math.max(4, (y0 :: number) - TAG_GAP - tagH)
@@ -579,7 +610,7 @@ function Order.new(ctx: any, container: Frame)
 					p.slot.Size = UDim2.fromOffset(tagW, math.max(tagH, room.line - math.round(top)))
 					p.card.Size = UDim2.fromOffset(tagW, tagH)
 					-- Long names stop short of the row's edge (and of the marker) and end in "...".
-					local rowW = tagW - (if tag.column then tag.pad * 2 + tag.face + tag.gap else tag.pad * 2)
+					local rowW = tagW - tag.face - tag.lead - tag.pad
 					local limit = rowW - (if p.chosen then tag.marker + (if ctx.compact then 3 else 6) else 0)
 					if limit ~= p.limit then
 						p.limit = limit
