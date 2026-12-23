@@ -262,7 +262,12 @@ end
 -- note higher; the new one lands last and larger, with a gold burst and a bell. Nothing moves
 -- with reduced motion (the stars are simply there).
 local function starMoment(stars: { ImageLabel }, px: number)
-	if #stars == 0 or Motion.reduced() then
+	if #stars == 0 then
+		return
+	end
+	if Motion.reduced() then
+		-- The stars are simply there; the new one still has its bell.
+		Motion.hook("cue", "bell", 1.5, 0.6)
 		return
 	end
 	for i, star in stars do

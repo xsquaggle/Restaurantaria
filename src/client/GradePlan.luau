@@ -22,14 +22,19 @@ local GradePlan = {}
 -- the full landing; 2: a burst and the landing; 1: the landing alone; 0: a plain landing, no
 -- freeze and no shake (nothing is celebrated, nothing is mocked). The words are proposals:
 -- "Excellent" is the game's own praise word (Praise.WORD, from 95).
-export type Band = { from: number, word: string, party: number, style: string }
+-- The stamps are in tiers (Lawson, 23 Dec 2026: "make EXCELLENT bold and rewarding, but give
+-- PERFECT the biggest flourish"): `size` is the word's size against the plain one, and the
+-- `crown` is PERFECT's alone: the word in gold, falling from further, with a ring of sparkles
+-- and a bell of its own as it stamps. Nothing takes longer for it, so a run of good pizzas
+-- never slows the counter down.
+export type Band = { from: number, word: string, party: number, style: string, size: number, crown: boolean }
 GradePlan.BANDS = {
-	{ from = 100, word = "PERFECT!", party = 3, style = "stamp" },
-	{ from = 95, word = "EXCELLENT!", party = 3, style = "stamp" },
-	{ from = 85, word = "GREAT!", party = 2, style = "stamp" },
-	{ from = 70, word = "GOOD!", party = 1, style = "stamp" },
-	{ from = 50, word = "OKAY", party = 0, style = "word" },
-	{ from = 0, word = "OOPS!", party = 0, style = "word" },
+	{ from = 100, word = "PERFECT!", party = 3, style = "gold", size = 1.3, crown = true },
+	{ from = 95, word = "EXCELLENT!", party = 3, style = "stamp", size = 1.12, crown = false },
+	{ from = 85, word = "GREAT!", party = 2, style = "stamp", size = 1, crown = false },
+	{ from = 70, word = "GOOD!", party = 1, style = "stamp", size = 1, crown = false },
+	{ from = 50, word = "OKAY", party = 0, style = "word", size = 1, crown = false },
+	{ from = 0, word = "OOPS!", party = 0, style = "word", size = 1, crown = false },
 } :: { Band }
 
 function GradePlan.band(grade: number): Band
@@ -163,6 +168,9 @@ GradePlan.STAGE = {
 	stampFrom = 2.2,
 	stampTurn = 16,
 	stampRest = -6,
+	crown = 16, -- sparkles that ring PERFECT's word as it stamps
+	crownDrop = 1.3, -- how much further PERFECT's word falls (of stampFrom)
+	crownRing = 0.18, -- its landing's squeeze (the others': 0.12)
 	chipTravel = 0.5, -- a chip's way from the badge, of its final distance
 	sparks = { 0, 8, 12, 14 }, -- sparkles round the landing, by party
 	bits = { 0, 6, 12, 18 }, -- sparkles thrown up from it, by party

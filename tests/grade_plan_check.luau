@@ -41,6 +41,25 @@ for _, key in { "shake", "punch", "sparks", "bits", "flash", "beams", "beamLight
 	check("no " .. key .. " without a party, or the least of it", GradePlan.STAGE[key][1] <= GradePlan.STAGE[key][4], true)
 end
 
+-- The stamps are in tiers (Lawson, 23 Dec 2026): PERFECT has the biggest flourish and wears
+-- the crown alone, EXCELLENT is a size up from the rest, and a lower grade never has a larger
+-- word than a higher one.
+do
+	local lastSize = math.huge
+	for i, band in GradePlan.BANDS do
+		check("the word of " .. band.word .. " is never larger than the one above", band.size <= lastSize, true)
+		lastSize = band.size
+		check("only the top band wears the crown: " .. band.word, band.crown, i == 1)
+	end
+	check("PERFECT is the largest word", GradePlan.band(100).size > GradePlan.band(99).size, true)
+	check("EXCELLENT is larger than GREAT", GradePlan.band(97).size > GradePlan.band(90).size, true)
+	check("PERFECT is gold", GradePlan.band(100).style, "gold")
+	check("EXCELLENT keeps the green stamp", GradePlan.band(97).style, "stamp")
+	check("the crown has sparkles", GradePlan.STAGE.crown > 0, true)
+	check("the crown falls from further", GradePlan.STAGE.crownDrop > 1, true)
+	check("a crowned grade takes no longer", GradePlan.timeline(4, 5, GradePlan.band(100).party).ready, GradePlan.timeline(4, 5, GradePlan.band(97).party).ready)
+end
+
 -- The weakest part is the lowest score, the first of equals; none when all are full.
 check("the weakest part", GradePlan.weakest({ { name = "Make", score = 95 }, { name = "Bake", score = 100 }, { name = "Cut", score = 84 } }), 3)
 check("the first of equals", GradePlan.weakest({ { name = "Make", score = 80 }, { name = "Bake", score = 80 } }), 1)

@@ -180,8 +180,14 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	light(numberFade, 0)
 
 	-- The word, across the badge's lower edge.
-	local wordSize = math.max(math.round(D * 0.2), 24)
-	local wordL = Widgets.lettering(scratch, band.word, wordSize, if band.style == "stamp" then LOOK.stamp else LOOK.word, "Word")
+	-- In tiers (GradePlan.BANDS): PERFECT is gold and the largest, EXCELLENT a size up.
+	local wordSize = math.max(math.round(D * 0.2 * band.size), 24)
+	local wordLook = if band.style == "gold" then LOOK.number elseif band.style == "stamp" then LOOK.stamp else LOOK.word
+	local wordL = Widgets.lettering(scratch, band.word, wordSize, wordLook, "Word")
+	if wordL.w > area.X - 16 then
+		wordL.root:Destroy()
+		wordL = Widgets.lettering(scratch, band.word, math.max(24, math.floor(wordSize * (area.X - 16) / wordL.w)), wordLook, "Word")
+	end
 	wordL.root.Position = UDim2.fromOffset(0, D * 0.44)
 	wordL.root.ZIndex = 7
 	wordL.root.Parent = world
@@ -312,6 +318,15 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			sparks[i] = image
 		end
 	end
+	-- PERFECT's crown: a ring of sparkles that leaves the word as it stamps.
+	local crown: { ImageLabel } = {}
+	if band.crown and Art.has(SPARKLE) and not reduced then
+		for i = 1, STAGE.crown do
+			local image = Ui.new("ImageLabel", { Name = "Crown", BackgroundTransparency = 1, ImageTransparency = 1, ImageColor3 = if i % 2 == 0 then LIGHT.spark else LIGHT.gold, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 2, Parent = front })
+			Art.apply(image, SPARKLE)
+			crown[i] = image
+		end
+	end
 	local bits: { { image: ImageLabel, vx: number, vy: number, size: number, spin: number } } = {}
 	if Art.has(SPARKLE) and not reduced then
 		local rnd = Random.new(11)
@@ -368,6 +383,9 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	cue(T.stampHit, "thump", 1.3, 0.55)
 	if party >= 1 then
 		cue(T.stampHit + 0.03, "note", NOTE.G5, 0.6)
+	end
+	if band.crown then
+		cue(T.stampHit + 0.07, "bell", NOTE.E6, 0.5)
 	end
 	for i = 1, #rows do
 		cue(T.parts + (i - 1) * FEEL.cardGap, "tick", 1.2 + i * 0.05, 0.35)
@@ -480,13 +498,28 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			light(wordFade, 0)
 		elseif tt < T.stampHit then
 			local p = easeIn(sq / T.stampD)
-			wordScale.Scale = mix(STAGE.stampFrom, 1.05, p)
+			wordScale.Scale = mix(STAGE.stampFrom * (if band.crown then STAGE.crownDrop else 1), 1.05, p)
 			wordL.root.Rotation = mix(-STAGE.stampTurn, STAGE.stampRest, p)
 			light(wordFade, seg(sq, 0, 0.05))
 		else
-			wordScale.Scale = if reduced then 1 else 1 - 0.12 * ring(tt - T.stampHit, 4, 11)
+			wordScale.Scale = if reduced then 1 else 1 - (if band.crown then STAGE.crownRing else 0.12) * ring(tt - T.stampHit, 4, 11)
 			wordL.root.Rotation = STAGE.stampRest
 			light(wordFade, ow)
+		end
+		-- PERFECT's crown leaves the word as it lands and is gone in two thirds of a second.
+		local cq = tt - T.stampHit
+		for i, image in crown do
+			if cq >= 0 and cq <= 0.66 then
+				local ang = i / #crown * 6.283
+				local d = (0.3 + 0.7 * easeOut(cq / 0.6)) * D
+				local px = D * 0.16 * sparkK * (0.7 + (i % 3) * 0.2) * (1 - cq / 0.66)
+				image.ImageTransparency = 0
+				image.Position = UDim2.fromOffset(centre.X + math.cos(ang) * d * 1.25, centre.Y + D * 0.44 + math.sin(ang) * d * 0.55)
+				image.Size = UDim2.fromOffset(px, px)
+				image.Rotation = cq * 260
+			else
+				image.ImageTransparency = 1
+			end
 		end
 		-- The parts are dealt from the badge; the one the advice is about wobbles.
 		for i, chip in chips do

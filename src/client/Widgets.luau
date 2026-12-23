@@ -1342,6 +1342,10 @@ function Widgets.hintStrip(width: number, height: number, compact: boolean): Hin
 	-- 1920 x 1080 screen, never under 18, and no larger than keeps a long line on one row (an
 	-- iPad's narrower station stays at 18). A phone's 31 px band holds the 16 px floor.
 	local textSize = if compact then 16 else math.clamp(math.round(math.min(height * 0.5, width / 52)), 18, 28)
+	-- A phone's line is tried at 18 px first and keeps it wherever it still stands on one row
+	-- (Lawson, 23 Dec 2026: "check phone legibility"); a longer line falls back to the 16 px
+	-- floor, so nothing wraps that did not wrap before. The 31 px band holds either.
+	local sizes = if compact then { 18, textSize } else { textSize }
 	local keyTextSize = if compact then 16 else math.clamp(textSize - 6, 16, 20)
 	local iconSize = if compact then 24 else math.clamp(math.round(height * 0.7), 32, 40)
 	local pictureSize = if compact then 22 else math.clamp(math.round(height * 0.74), 30, 44)
@@ -1429,7 +1433,17 @@ function Widgets.hintStrip(width: number, height: number, compact: boolean): Hin
 			contentW += iconSize + keyGap + math.ceil(measure(e.text, Theme.Font.bodyBold, keyTextSize, 100000).X)
 		end
 		local textW, textH, lineH = 0, 0, 0
-		local one = if text ~= "" then measure(text, Theme.Font.display, textSize, 100000) else Vector2.zero
+		local size = textSize
+		local one = Vector2.zero
+		if text ~= "" then
+			for _, s in sizes do
+				size = s
+				one = measure(text, Theme.Font.display, s, 100000)
+				if contentW + one.X <= width - 8 - padX * 2 then
+					break
+				end
+			end
+		end
 		-- The picture, where the line and the keys still stand on one row beside it.
 		local withPicture = art ~= nil and Art.has(art) and contentW + one.X + pictureSize + gap <= width - 8 - padX * 2
 		if withPicture then
@@ -1441,13 +1455,14 @@ function Widgets.hintStrip(width: number, height: number, compact: boolean): Hin
 			if one.X <= room then
 				textW, textH = math.ceil(one.X), lineH
 			else
-				textW, textH = room, math.ceil(measure(text, Theme.Font.display, textSize, room).Y)
+				textW, textH = room, math.ceil(measure(text, Theme.Font.display, size, room).Y)
 			end
 		end
 		if signature ~= shown then
 			return
 		end
 		label.Text = text
+		label.TextSize = size
 		label.Visible = text ~= ""
 		label.Size = UDim2.fromOffset(textW, textH)
 		picture.Visible = withPicture

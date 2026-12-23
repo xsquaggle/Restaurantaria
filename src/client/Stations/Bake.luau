@@ -74,6 +74,7 @@ local BROKEN_TINT = Color3.fromRGB(146, 142, 138)
 local BROKEN_ART = "ar59_oven_broken"
 local OVEN_ART = "prop_oven"
 local WARM_UP = 0.9 -- seconds the switched-on oven takes to come back to colour
+local BROKEN_MUTE = Color3.fromRGB(196, 204, 210) -- a broken oven's picture, a little dimmer and cooler
 local ARRIVE = 0.3 -- seconds a pizza takes to slide onto the rack
 local ARRIVE_WITHIN = 2.5 -- only a pizza this fresh slides in (the player has just sent it)
 local GLOW_PULSE = TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
@@ -460,7 +461,10 @@ function Bake.new(ctx: any, container: Frame)
 	-- already dark, so it is drawn untinted and without the Cold overlay: never darkened twice.
 	local function paint(slot: any, amount: number)
 		if slot.art == BROKEN_ART then
-			slot.oven.ImageColor3 = Color3.new(1, 1, 1)
+			-- Muted a little more than its own picture (Lawson, 23 Dec 2026: a broken oven keeps
+			-- its slot and size "but mute it and label it clearly as broken"): a light cool tint,
+			-- so the working oven beside it is the one that glows.
+			slot.oven.ImageColor3 = BROKEN_MUTE
 			slot.cold.Visible = false
 			return
 		end
@@ -482,6 +486,26 @@ function Bake.new(ctx: any, container: Frame)
 		end
 		paint(slot, if state == "working" then 1 else 0)
 		slot.button:setHighlighted(state == "switch")
+		-- BROKEN across the window's foot, in the pale house lettering (live text), built the
+		-- first time an oven is broken and shown only while it is.
+		if state == "broken" and not slot.brokenLabel then
+			local scratch = Widgets.scratch(slot.window)
+			local size = math.clamp(math.round(slot.window.AbsoluteSize.Y * 0.2), 18, 64)
+			local made = Widgets.lettering(scratch, "BROKEN", size, Theme.Lettering.pale, "BrokenLabel")
+			local room = slot.oven.Size.X.Offset * OVEN.window.w * 0.9
+			if made.w > room and size > 18 then
+				made.root:Destroy()
+				made = Widgets.lettering(scratch, "BROKEN", math.max(18, math.floor(size * room / made.w)), Theme.Lettering.pale, "BrokenLabel")
+			end
+			scratch:Destroy()
+			made.root.Position = UDim2.fromScale(0.5, 0.84)
+			made.root.ZIndex = 7
+			made.root.Parent = slot.window
+			slot.brokenLabel = made.root
+		end
+		if slot.brokenLabel then
+			slot.brokenLabel.Visible = state == "broken"
+		end
 	end
 	for _, slot in slots do
 		function slot.switchOn()

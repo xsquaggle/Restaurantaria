@@ -536,7 +536,9 @@ local function badge(parent: GuiObject, size: number): ImageLabel
 		Visible = false,
 		Parent = parent,
 	})
-	Art.apply(b, "ui_badge_alert")
+	-- A count is teal; red is kept for a burnt pizza (Lawson, 23 Dec 2026: "reserve red for
+	-- Burnt"). Supplied art both: a gold dot for Ready is asked of Astra.
+	Art.apply(b, "ui_badge_info")
 	Ui.text({
 		Name = "Count",
 		Text = "",
@@ -1443,7 +1445,12 @@ end
 -- ticket then settles on its clips with a soft knock. With no guest on screen the ticket only
 -- settles; with reduced motion it simply appears, as before. Supplied art: the ticket's paper.
 function ctx.ticketFlight(id: number, from: Vector2?)
-	if not ui or Motion.reduced() then
+	if not ui then
+		return
+	end
+	if Motion.reduced() then
+		-- Nothing moves, but the order still has its sound (the standard keeps cues).
+		Motion.hook("cue", "thump", 1.5, 0.3)
 		return
 	end
 	local FLIGHT = 0.34
@@ -2603,7 +2610,7 @@ RunService.RenderStepped:Connect(function()
 		if pizza then
 			local customer = ctx.customer(snap, pizza.ticketId)
 			baking = ctx.ovenStatus(customer.order.bake, now - pizza.bakeStart)
-			alert = alert or baking.alert
+			alert = alert or baking.burnt == true
 		end
 		if slot:setOven(snap, i, ctx.freshOven, Config.Oven.startWorking, baking).consumesFresh then
 			ctx.freshOven = false
@@ -2626,9 +2633,18 @@ RunService.RenderStepped:Connect(function()
 			if bake and bake.called then
 				bake.called(i, call)
 			end
+			-- The Bake tab answers too: its count hops, and the tab itself when the player is
+			-- somewhere else and a pizza is ready.
+			if not Motion.reduced() then
+				Motion.pop(Motion.scale(ui.tabs.Bake.badge), 1, 1.3, 0.3)
+			end
+			if call == "ready" then
+				ctx.nudge("Bake")
+			end
 		end
 	end
-	-- Bake's count is teal while pizzas just bake, red once one needs taking out.
+	-- Bake's count is teal while pizzas bake and when one is ready (the oven's call, the bell and
+	-- the top bar's pill say so); red only once a pizza is burnt.
 	if alert ~= ui.bakeAlert then
 		ui.bakeAlert = alert
 		Art.apply(ui.tabs.Bake.badge, if alert then "ui_badge_alert" else "ui_badge_info")

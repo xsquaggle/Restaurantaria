@@ -238,6 +238,8 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	local function bought(entry: Card)
 		local mark, markScale = stamp(entry)
 		if Motion.reduced() then
+			-- The stamp is simply there; the purchase still has its bell.
+			Motion.hook("cue", "bell", 1.5, 0.5)
 			return
 		end
 		markScale.Scale = 0.001
@@ -471,6 +473,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	view:refresh(snap)
 	if Motion.reduced() then
 		root.GroupTransparency = 0
+		Motion.hook("cue", "whoosh", 1, 0.35)
 	else
 		TweenService:Create(root, FADE, { GroupTransparency = 0 }):Play()
 		-- The panel lands and its cards are dealt onto it.
