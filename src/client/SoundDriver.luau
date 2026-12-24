@@ -107,6 +107,12 @@ function SoundDriver.graph(parent: Instance)
 	local function add(src: string, id: string, order: number): Slot
 		local player = Instance.new("AudioPlayer") :: any
 		player.Name = string.format("%s_%d", src, order)
+		-- Loaded as soon as it has its asset, not at its first play: the engine only plays a
+		-- recording that says it is ready. (AutoLoad is asked for by name in case a client's
+		-- default is otherwise; an engine without the property loads at once anyway.)
+		pcall(function()
+			player.AutoLoad = true
+		end)
 		player.Asset = id
 		player.Parent = root
 		local slot: Slot = { player = player, wire = wire(player, faders.outcome), id = id, order = order, busy = false, turn = 0 }

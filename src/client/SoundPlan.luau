@@ -103,6 +103,44 @@ function SoundPlan.masterGain(volume: number, muted: boolean): number
 end
 SoundPlan.VOLUME_DEFAULT = 1
 
+-- The player's own control (the Sound card): the volume is a whole percent in steps of
+-- VOLUME_STEP, and a mute that keeps the volume it covers. Moving the slider says "I want
+-- sound", so it lifts the mute; the mute button only turns the mute on and off.
+export type Control = { volume: number, muted: boolean }
+SoundPlan.VOLUME_STEP = 5
+
+-- The percent for a place along the slider (0 at its left end, 1 at its right).
+function SoundPlan.volumePercent(share: number): number
+	local step = SoundPlan.VOLUME_STEP
+	local p = if share ~= share then 0 else math.clamp(share, 0, 1) * 100
+	return math.clamp(math.floor(p / step + 0.5) * step, 0, 100)
+end
+
+-- What the card writes beside the slider.
+function SoundPlan.volumeText(control: Control): string
+	return if control.muted then "Muted" elseif control.volume <= 0 then "Off" else string.format("%d%%", control.volume)
+end
+
+-- The mute button's word: what a press will do.
+function SoundPlan.muteText(control: Control): string
+	return if control.muted then "Unmute" else "Mute"
+end
+
+-- The slider was moved to `share` of its length.
+function SoundPlan.slid(control: Control, share: number): Control
+	return { volume = SoundPlan.volumePercent(share), muted = false }
+end
+
+-- The mute button was pressed.
+function SoundPlan.muteToggled(control: Control): Control
+	return { volume = control.volume, muted = not control.muted }
+end
+
+-- A control from what the game has (a share 0 to 1 and a mute), and back.
+function SoundPlan.controlOf(volume: number, muted: boolean): Control
+	return { volume = math.clamp(math.floor(volume * 100 + 0.5), 0, 100), muted = muted == true }
+end
+
 ------------------------------------------------------------------------------------------
 -- Classes: what kind of moment a cue is. The class sets the cue's bus, how important it is,
 -- how many of it may sound at once, what happens when it is full ("steal": the oldest gives
@@ -238,6 +276,7 @@ SoundPlan.CUES = {
 	["ui.press"] = { means = "a button goes down", class = "touch", layers = { v("tick", 1, 0.7) }, voices = 3 },
 	["ui.tab"] = { means = "a tab is chosen", class = "touch", layers = { v("tab") }, quiet = { "ui.press", 0.3 } },
 	["ui.screen"] = { means = "the screens change", class = "travel", layers = { v("screen") } },
+	["ui.volume"] = { means = "the volume control's sample: how loud the game is now", class = "touch", layers = { v("clink") }, voices = 1 },
 	["ui.refused"] = { means = "the server said no to what was pressed", class = "refuse", layers = { v("thump", 1, 0.5) } },
 
 	---------------------------------------------------------------------------------------

@@ -65,6 +65,13 @@ export type Spec = {
 	button: string,
 	letter: string?, -- art of a letter sheet to write the title, lines and button on (Pete's note)
 	picture: string?, -- art shown beside the title, the lines beside it too (the day card)
+	-- A second, quieter button left of the main one (the goals card's "Sound", the sound card's
+	-- "Mute"). onPress gets the button, and so does made, once, when it is built, so its word
+	-- can follow what it does. It never closes the card by itself.
+	side: { text: string, onPress: (Widgets.Button) -> (), made: ((Widgets.Button) -> ())? }?,
+	-- Rows of the caller's own between the words and the buttons (the sound card's slider):
+	-- body(content, innerW, compact) parents them into `content`, LayoutOrder 20 to 29.
+	body: ((GuiObject, number, boolean) -> ())?,
 }
 export type View = { root: GuiObject, close: (View) -> () }
 
@@ -551,14 +558,43 @@ function PaperCard.show(parent: Instance, area: Vector2, compact: boolean, spec:
 		Ui.text({ Name = "Foot", Text = spec.foot, FontFace = Theme.Font.bodySemi, TextSize = textSize, TextColor3 = C.action, TextXAlignment = Enum.TextXAlignment.Center, AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0), LayoutOrder = 30, ZIndex = 62, Parent = content })
 	end
 
+	if spec.body then
+		spec.body(content, innerW, compact)
+	end
+
+	local buttonW, buttonH = if compact then 220 else 300, if compact then 54 else 72
 	local button = Widgets.button(spec.button, function()
 		view:close()
 	end)
 	button.frame.Name = "CloseButton"
-	button.frame.LayoutOrder = 40
 	button.frame.ZIndex = 62
-	button.frame.Size = UDim2.fromOffset(if compact then 220 else 300, if compact then 54 else 72)
-	button.frame.Parent = content
+	local side = spec.side
+	if side then
+		-- Both in one row, so the card is no taller for it. On a narrow card the side button
+		-- keeps at least 96 px and the main one gives way.
+		local gapX = if compact then 10 else 16
+		local sideW = math.clamp(innerW - buttonW - gapX, 96, if compact then 150 else 200)
+		local mainW = math.min(buttonW, innerW - gapX - sideW)
+		local row = Ui.new("Frame", { Name = "Buttons", BackgroundTransparency = 1, Size = UDim2.fromOffset(sideW + gapX + mainW, buttonH), LayoutOrder = 40, ZIndex = 62, Parent = content })
+		local second: Widgets.Button
+		second = Widgets.button(side.text, function()
+			side.onPress(second)
+		end, "secondary")
+		second.frame.Name = "SideButton"
+		second.frame.ZIndex = 62
+		second.frame.Size = UDim2.fromOffset(sideW, buttonH)
+		second.frame.Parent = row
+		button.frame.Position = UDim2.fromOffset(sideW + gapX, 0)
+		button.frame.Size = UDim2.fromOffset(mainW, buttonH)
+		button.frame.Parent = row
+		if side.made then
+			side.made(second)
+		end
+	else
+		button.frame.LayoutOrder = 40
+		button.frame.Size = UDim2.fromOffset(buttonW, buttonH)
+		button.frame.Parent = content
+	end
 
 	-- The card follows its content. Sizes are read without the scales above it (the layer's and
 	-- the entry's pop), so neither feeds back into it.

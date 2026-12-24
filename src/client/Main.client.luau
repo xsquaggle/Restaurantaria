@@ -32,6 +32,8 @@ local ScreenVeil = require(script.Parent.ScreenVeil)
 local ServeReaction = require(script.Parent.ServeReaction)
 local ServeSequence = require(script.Parent.ServeSequence)
 local Shop = require(script.Parent.Shop)
+local SoundCard = require(script.Parent.SoundCard)
+local SoundPlan = require(script.Parent.SoundPlan)
 local Sounds = require(script.Parent.Sounds)
 local StationLayout = require(script.Parent.StationLayout)
 local SummaryCard = require(script.Parent.SummaryCard)
@@ -256,7 +258,29 @@ local ctx: any = {
 	met = {} :: { [string]: boolean },
 	-- When the save was last told of each (ctx.meet), so a refused or lost write is sent again.
 	meetAt = {} :: { [string]: number },
+	-- The player's own sound setting: taken from the save once, with the first snapshot
+	-- (soundRead), and what the save was last told (soundSent), so it is told only of a change.
+	soundRead = false,
+	soundSent = nil :: SoundPlan.Control?,
 }
+
+-- The save is told the player's sound setting when it has changed (the Sound card closing).
+-- The server writes nothing for it by itself: the setting goes in with the next save or as
+-- the player leaves (ShiftService setSound). A refused or lost request is sent again the next
+-- time the card closes.
+function ctx.saveSound()
+	local now = SoundPlan.controlOf(Sounds.volume(), Sounds.muted())
+	local sent = ctx.soundSent
+	if sent and sent.volume == now.volume and sent.muted == now.muted then
+		return
+	end
+	ctx.soundSent = now
+	Remote.send("setSound", { volume = now.volume, muted = now.muted }, function(ok: boolean)
+		if not ok and ctx.soundSent == now then
+			ctx.soundSent = nil
+		end
+	end)
+end
 
 -- The welcome of a newly bought upgrade was met (the tip jar's first coin, tapped): not again
 -- in this visit, and the save is told, so not after a reopen either.
@@ -494,15 +518,36 @@ local function showPaper(kind: string, fresh: boolean?, after: (() -> ())?)
 	end
 	local k = ui.cardScale
 	local layer = Ui.new("Frame", { Name = "PaperLayer", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, ui.cardTop), Size = UDim2.new(1 / k, 0, 1 / k, -ui.cardTop / k), ZIndex = 60, Parent = ui.root }, { Ui.new("UIScale", { Scale = k }) })
-	local spec = if kind == "note" then PaperCard.NOTE elseif kind == "day" then PaperCard.day(snap) else nil
+	local spec: any = if kind == "note" then PaperCard.NOTE elseif kind == "day" then PaperCard.day(snap) else nil
+	if kind == "sound" then
+		-- The player's own volume and mute: every change is the game's at once.
+		spec = SoundCard.spec(SoundPlan.controlOf(Sounds.volume(), Sounds.muted()), function(control: SoundPlan.Control)
+			Sounds.setVolume(control.volume / 100)
+			Sounds.setMuted(control.muted)
+		end)
+	elseif spec == nil then
+		spec = PaperCard.goals(snap, fresh)
+		if not fresh and not after then
+			-- Opened by the chef pill: the way to the Sound card. (The phone's top bar has no
+			-- room for a button of its own; a drawn settings button is an art request.)
+			spec.side = {
+				text = "Sound",
+				onPress = function()
+					showPaper("sound")
+				end,
+			}
+		end
+	end
 	ctx.paperAs = { kind = kind, fresh = fresh, after = after }
-	ctx.paper = PaperCard.show(layer, ui.cardArea, ctx.compact, spec or PaperCard.goals(snap, fresh), function()
+	ctx.paper = PaperCard.show(layer, ui.cardArea, ctx.compact, spec, function()
 		layer:Destroy()
 		ctx.paper, ctx.paperAs = nil, nil
 		if kind == "note" then
 			ctx.noteSeen = true
 		elseif kind == "day" then
 			ctx.send("openUp", {})
+		elseif kind == "sound" then
+			ctx.saveSound()
 		end
 		ctx.refresh()
 		if after then
@@ -2589,6 +2634,18 @@ Remote.onSnapshot = function(snap: any)
 	end
 	local newShift = ctx.snapshot == nil or ctx.snapshot.shiftId ~= snap.shiftId
 	ctx.snapshot = snap
+	-- The player's own sound setting comes from the save with the first snapshot, once: from
+	-- then on the game's own control decides.
+	if not ctx.soundRead then
+		ctx.soundRead = true
+		local sound = snap.sound
+		if type(sound) == "table" and type(sound.volume) == "number" then
+			local control: SoundPlan.Control = { volume = math.clamp(math.floor(sound.volume + 0.5), 0, 100), muted = sound.muted == true }
+			Sounds.setVolume(control.volume / 100)
+			Sounds.setMuted(control.muted)
+			ctx.soundSent = control
+		end
+	end
 	-- An upgrade bought since the last finished shift is still new to the room after a reopen
 	-- (the save says so: progress.fresh), unless its welcome was met in this visit.
 	local newly = snap.progress and snap.progress.fresh

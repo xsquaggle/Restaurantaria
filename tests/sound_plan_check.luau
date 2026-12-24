@@ -339,6 +339,39 @@ check("caught: the Ready bell rung elsewhere", mentions(problemsWith("test.bad",
 check("caught: a second alert with Ready's sound", mentions(problemsWith("test.bad", { means = "test", class = "alert", layers = { v("bell", 1.5, 0.3) } }), "test.bad"), true)
 check("and the sheet is clean again", #SoundPlan.problems(), 0)
 
+------------------------------------------------------------------------------------------
+-- The player's own control: whole steps, a mute that keeps its volume, a slider that lifts it.
+do
+	check("the slider's left end is 0", SoundPlan.volumePercent(0), 0)
+	check("its right end is 100", SoundPlan.volumePercent(1), 100)
+	check("it moves in steps of 5: 0.52", SoundPlan.volumePercent(0.52), 50)
+	check("it moves in steps of 5: 0.53", SoundPlan.volumePercent(0.53), 55)
+	check("left of the slider is 0", SoundPlan.volumePercent(-0.4), 0)
+	check("right of the slider is 100", SoundPlan.volumePercent(1.7), 100)
+	check("a place that is not a number is 0", SoundPlan.volumePercent(0 / 0), 0)
+	check("words: a volume", SoundPlan.volumeText({ volume = 70, muted = false }), "70%")
+	check("words: nothing", SoundPlan.volumeText({ volume = 0, muted = false }), "Off")
+	check("words: muted", SoundPlan.volumeText({ volume = 70, muted = true }), "Muted")
+	check("the button mutes", SoundPlan.muteText({ volume = 70, muted = false }), "Mute")
+	check("the button unmutes", SoundPlan.muteText({ volume = 70, muted = true }), "Unmute")
+	local muted = SoundPlan.muteToggled({ volume = 70, muted = false })
+	check("muting keeps the volume", muted.volume, 70)
+	check("muting mutes", muted.muted, true)
+	check("unmuting brings the volume back", SoundPlan.muteToggled(muted).volume, 70)
+	check("unmuting unmutes", SoundPlan.muteToggled(muted).muted, false)
+	local slid = SoundPlan.slid(muted, 0.4)
+	check("moving the slider sets the volume", slid.volume, 40)
+	check("and lifts the mute", slid.muted, false)
+	local c = SoundPlan.controlOf(SoundPlan.VOLUME_DEFAULT, false)
+	check("the game starts at full volume", c.volume, 100)
+	check("and not muted", c.muted, false)
+	check("a share becomes a whole percent", SoundPlan.controlOf(0.349, true).volume, 35)
+	check("full volume is the recordings' own level", SoundPlan.masterGain(1, false), 1)
+	near("half the slider is a quarter of the level", SoundPlan.masterGain(0.5, false), 0.25)
+	check("a mute is silence", SoundPlan.masterGain(1, true), 0)
+	check("the control has a sample", SoundPlan.CUES["ui.volume"] ~= nil, true)
+end
+
 local summary = string.format("sound plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(summary .. "\n" .. table.concat(failures, "\n"))
