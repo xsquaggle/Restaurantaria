@@ -380,8 +380,10 @@ SoundPlan.CUES = {
 	["restore.popB"] = { means = "the board's second fixing gives", class = "outcome", group = "restore", layers = { v("tick", 1.5, 0.6) }, voices = 1 },
 	["restore.clack"] = { means = "the board comes away", class = "outcome", group = "restore", layers = { v("thump", 1.4, 0.45) }, voices = 1 },
 	["restore.press"] = { means = "the sponge is pressed to the counter", class = "touch", group = "restore", layers = { v("tick", 0.6, 0.35) }, voices = 1 },
-	["restore.clean"] = { means = "the counter is scrubbed clean", class = "outcome", group = "restore", layers = { v("note", 3 / 2, 0.4) }, voices = 1 },
-	["restore.squeaky"] = { means = "the squeaky-clean stamp lands", class = "outcome", group = "restore", layers = { v("note", 2, 0.5) }, voices = 1 },
+	-- One for each finished cabinet (`step` 1 to 3), an eighth higher each time, ringing over
+	-- the one before; then the stamp, once, when the third is done.
+	["restore.clean"] = { means = "a cabinet is scrubbed clean", class = "outcome", group = "restore", layers = { v("note", 3 / 2, 0.4) }, rise = 0.125, voices = 3 },
+	["restore.squeaky"] = { means = "the whole counter is clean: the squeaky-clean stamp lands", class = "outcome", group = "restore", layers = { v("note", 2, 0.5) }, voices = 1 },
 
 	---------------------------------------------------------------------------------------
 	-- The level-up. Its long run before the choice still asks for voices (below) until Phase 2

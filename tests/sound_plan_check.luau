@@ -399,6 +399,15 @@ do
 			check("restoration " .. name .. ": waits for nothing", cue.gate, nil)
 		end
 	end
+	-- A cabinet's own note is an eighth higher for each one finished before it, as the
+	-- counter's branch plays it (pitch * (1 + 0.125 * (done - 1))), and the three may ring
+	-- over each other.
+	local clean = SoundPlan.CUES["restore.clean"]
+	for done = 1, 3 do
+		check("restoration clean: cabinet " .. done, math.abs(SoundPlan.stepPitch(clean, done) - (1 + 0.125 * (done - 1))) < 1e-9, true)
+	end
+	check("restoration clean: three ring together", clean.voices, 3)
+	check("restoration squeaky: no run", SoundPlan.stepPitch(SoundPlan.CUES["restore.squeaky"], 3), 1)
 end
 
 local summary = string.format("sound plan checks: %d passed, %d failed", passed, #failures)
