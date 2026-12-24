@@ -34,12 +34,17 @@ Plan, in order:
 5. Reward and polish inside this step: a sparkle and a note when each cabinet passes its share, a sheen across the clean front at the end (Shine's existing pieces), all from the kit.
 6. Then in Studio, Play-only: all three cabinets by mouse and touch, the detail maps, one cabinet left dirty, Skip, stills and a clip at both sizes. Ask the coordinator for sole Studio ownership first; read usage first.
 
-**To resume the Studio proof** (ask the coordinator for a Play-only window first)
+**Status of that plan, 24 Dec 16:04 UTC:** steps 1 to 5 are written and pushed at `9cffa89` (the kit keeps hardware as its own `details` piece, `needEach` 0.7, the wipe has a soft edge, a cabinet passing its share gets suds and a note, the reason a paintable look fails is kept in `session.look`). NONE of it has run in Studio or in a cloud run yet. The coordinator said at 15:59 UTC that this thread is the sole Studio user until it says Studio is free. Usage read at 16:03 UTC: 5-hour window 41%, weekly Fable 73%. Still to add after the first run: a sheen and sparkles on the clean front (Shine's existing pieces).
 
-1. `python3 -I tools/restore/proof/strip.py <folder>` for the compact copies.
-2. Edit: `ServerStorage.RestaurantariaSaveBackend = "memory"`, then Play.
-3. Client, through execute_luau: put each compact copy as a ModuleScript beside the game's client modules (`RestorePaintData` under `ReplicatedStorage.Shared`), checking each character count.
-4. Run the runner as a ModuleScript from execute_luau (its source plus `return true`), then `ReplicatedStorage.RestoreProof:Invoke("start" | "state" | "skip" | "stop")`.
-5. Stop, clear the attribute, check it reads nil.
+**To run the Studio proof** (Play-only; tell the coordinator when Studio is free again)
+
+1. `python3 -I tools/restore/proof/strip.py <folder>` writes the compact copies and prints each one's character count.
+2. Edit: confirm place 84747567780789, `ServerStorage.RestaurantariaSaveBackend` nil, then set it to `"memory"`; Play.
+3. Client, through execute_luau: define a helper that makes a ModuleScript (or LocalScript) with a given Source beside the game's client modules (`RestorePaintData` goes under `ReplicatedStorage.Shared`), and put each compact copy with it. Each put must report the printed count plus one. `CounterRestore` is long: send it as two halves joined in the second call.
+4. Put `RestoreProofRunner` as a LocalScript (game scripts may use the mesh and image tools now). Then `ReplicatedStorage.RestoreProof:Invoke("start", { pictureLimit = 1024 })` runs all three cabinets; `{ zones = { "right" } }` limits it. `Invoke("state")` returns the phase, `look`, `fault` and the timing figures; `"skip"` and `"stop"` as named.
+5. Screen points come from the client: `camera:WorldToScreenPoint(counter.CFrame * Vector3.new(-u * s, v * s, -0.46 * s))` with `s = counter.Size.X / counter.MeshSize.X` and the counter named `proof_worn_counter`; the board's middle is u 1.2016, v -0.0719; the cabinets' rows are v -0.07 between u -1.6 and -0.7, -0.4 and 0.4, 0.7 and 1.55. Injected input uses those points as they are. On a phone preset the finger goes about 20 px below the row.
+6. A change during the session: patch the loaded module's Source with a plain find-and-replace, put it again (and `CounterRestore` again, so it requires the new copy), then `stop` and `start`.
+7. Phone: `StudioDeviceSimulatorService:SetDeviceAsync("iphone_7")` from Edit, `stop`, wait 2 s, `start`; afterwards `SetDeviceAsync("hd_1080")` and `SetScalingModeAsync(Enum.DeviceSimulatorScalingMode.FitToWindow)`.
+8. Stop Play, set the attribute to nil, check it reads nil and that nothing named Restore, restore_ or proof_ is left; 565 scripts.
 
 **Sent to Lawson** (shared folder): stills 01 to 05, the offline clip 02, the integration note, and a Message to Astra with its picture ZIP.
