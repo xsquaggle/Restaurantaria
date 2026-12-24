@@ -1,6 +1,6 @@
 # Counter restoration: where it stands
 
-24 December 2026, 15:52 UTC. Branch `claude/project-thread-ookma5`. Kept short, so a cut-off session loses nothing.
+24 December 2026, 16:58 UTC. Branch `claude/project-thread-ookma5`. Kept short, so a cut-off session loses nothing.
 
 **Done**
 
@@ -16,33 +16,30 @@
 - Figures with the paint on a 1024 copy of the 2048 picture: 1.7 to 2.0 s to make the pieces before the scene starts, a stroke up to 3.7 ms, a picture update up to 4.1 ms, longest frame 0.088 s on desktop and 0.041 s on the phone preset.
 - Found in play and fixed: the clean mesh is stored in studs and the worn one in metres (every cleaned texel took the middle bay's teal); a rusty end piece was left beside the clean cabinet.
 
+**Proved in the game, 24 Dec 16:08 to 16:54 UTC** (Play-only, unsaved; Lawson's ask of 15:59 UTC, thread message cmsg_01DNUATMmw2nc8JBpy4HHpRSWnSh8xz5W3KCRGBRaJn8ar, and his Shift Complete clip as the feel to aim at)
+
+- All three cabinets scrub. A cabinet that is seven tenths scrubbed finishes itself from where the sponge is (0.45 s), with a ring, twinkles, a sheen and a "clean" note that climbs with each one; the hint counts down ("2 more to go!"). Its wipe fades on the upright beside it, so there is no straight line against a rusty neighbour (Lawson, 16:12 UTC: the board pull and scrub "feel absolutely amazing"; the straight line was what he wanted gone).
+- "SQUEAKY CLEAN!" comes only when every cabinet has finished: with two done and one left rusty for ten seconds the scene stayed in the scrub. The finish then starts on release, or 0.7 s after the words if the finger stays down.
+- The scrub ends on the approved clean counter's own faces and maps (`RestoreKit.front`: a copy of the clean mesh without its wooden top), under the worn top, behind a short flash, with a sheen, twinkles and confetti (the kit's own `Shine`). Skip ends on the same front.
+- The body keeps its bump, roughness and metal maps while it is painted: the engine here builds a look only from pictures held in memory ("NormalMap value should be an EditableImage Content"; an asset's own map and a fixed copy were both refused), so they are read in small (512, 256, 256).
+- Memory, measured with a probe that counts how many blank 1024 pictures the client will still make: 19 with the scene down; 0 with the first version up (six editable piece meshes took 14, three full-size maps the rest; and the pieces were only given back when the collector ran). Now each piece is a fixed copy (`RestoreKit.fixed`, `CreateDataModelContentAsync`) and its editable mesh is destroyed at once: 18 of 19 free with the scene up, 19 after it stops.
+- A mesh read from an asset cannot lose faces in a running game ("EditableMesh is fixed-size"), so faces are copied into a new mesh instead. A client holds editable pictures no larger than 1024 a side (docs), so that is the default.
+- Runs: mouse at 1918x1080 (full run recorded in one take, 22.9 s; the board hanging on one screw after an early let-go, then a tap); simulated touch on iphone_7, 667x374 (full run recorded, hold-to-scrub to the end in about 4.5 s, Skip from the board). Frame times with the recorder on: 24 to 25 ms a frame scrubbing against 23 ms idle; longest frame 51 ms (desktop run) and 40 ms (phone preset); a stroke up to 7.9 ms, a picture update up to 4 ms. Preparation before the scene: 3.4 to 4.2 s (picture and map 1.9 s, pieces 0.75 s, the rest the surface maps and the clean front).
+- Hand-back checked each time: no leftovers, the game's screens back, field of view 26.40, and in Edit after Stop the attribute nil, 565 scripts, hd_1080 Fit to Window.
+
 **Not done**
 
-- Known gaps of the proof: the body wears the painted picture without its normal, roughness and metalness maps (`CreateSurfaceAppearanceAsync` fell back; reason not yet read); 2048 painting not tried; letting go after the first screw (it hangs) was only seen offline; reduced motion and a real phone not tried; sounds are placeholders.
-- The import file of the separated pieces, the fallback without the image tool, the other two cabinets, the hardware, the avatar's wipe, the reveal, the purchase wiring, real sounds (the sound thread supplies them; cue names in `RestorePlan.CUE` stay).
-
-**In hand now** (Lawson, 24 Dec 15:59 UTC, thread message cmsg_01DNUATMmw2nc8JBpy4HHpRSWnSh8xz5W3KCRGBRaJn8ar)
-
-His words: "restore the bump and shine detail during scrubbing, wire the remaining two cabinets, and show SQUEAKY CLEAN only after all three are done. Preserve the localized scrub, corrected clean colours and rigid board behavior, and address the visible seam where the wired cabinet meets the rest... check current usage and coordinate sole Studio ownership before using Studio; work offline while another thread owns it. No paid credits or publishing. Report what you test, what remains untried, and what is saved or pushed. Keep the sponge and suds as stand-ins until the approved artwork is available. Make the restoration feel rewarding for the time and care the player puts into it, with an exceptionally polished, visually pleasing transformation."
-
-Plan, in order:
-
-1. Bump and shine: `RestoreKit.paintable` fell back to a plain texture. Record the error text in the kit's stats, read it in play, and make `CreateSurfaceAppearanceAsync` take the worn model's normal, roughness and metalness maps beside the painted colour picture.
-2. Three cabinets: the runner starts all zones (no `zones` argument). Hinges, washers, screw holes, the pine shelf lip and the dark panel behind the crooked door are NOT enamel: give them their own piece (`details`, static worn look) so scrubbing does not repaint them; `pack_data.py` must list the `detail` parts. They are put right in the hardware finish (Milestone B), not here.
-3. "SQUEAKY CLEAN!" only when all three are done: `RestorePlan.ready` already asks for three quarters of everything and half of each; check it in play with one cabinet left dirty.
-4. The seam: with all three wired the finishing wipe runs the whole counter; give `RestorePaint.wipe` a soft leading edge so the wipe is not a hard line while it moves.
-5. Reward and polish inside this step: a sparkle and a note when each cabinet passes its share, a sheen across the clean front at the end (Shine's existing pieces), all from the kit.
-6. Then in Studio, Play-only: all three cabinets by mouse and touch, the detail maps, one cabinet left dirty, Skip, stills and a clip at both sizes. Ask the coordinator for sole Studio ownership first; read usage first.
-
-**Status of that plan, 24 Dec 16:04 UTC:** steps 1 to 5 are written and pushed at `9cffa89` (the kit keeps hardware as its own `details` piece, `needEach` 0.7, the wipe has a soft edge, a cabinet passing its share gets suds and a note, the reason a paintable look fails is kept in `session.look`). NONE of it has run in Studio or in a cloud run yet. The coordinator said at 15:59 UTC that this thread is the sole Studio user until it says Studio is free. Usage read at 16:03 UTC: 5-hour window 41%, weekly Fable 73%. Still to add after the first run: a sheen and sparkles on the clean front (Shine's existing pieces).
+- Untried: a real phone, reduced motion, real sounds (placeholders; the sound thread supplies them: "clean" now plays once per finished cabinet, climbing, and "squeaky" once at the end), a player without the mesh and image tools (the fallback is not written), a second cloud run on the new head.
+- Known rough edges: the crooked door, its hinges and the shelf's plank change to the clean ones in one frame under the flash (a proper beat for them belongs to the hardware step); the preparation takes 3 to 4 s and should start while the purchase is being confirmed; the sponge, suds, twinkles and confetti are stand-ins until Astra's pictures come.
+- Next: the import file of the separated pieces and the fallback without the editable tools; the avatar's wipe of the wooden top and the reveal with +10% patience; the purchase wiring (integration note); real sounds.
 
 **To run the Studio proof** (Play-only; tell the coordinator when Studio is free again)
 
 1. `python3 -I tools/restore/proof/strip.py <folder>` writes the compact copies and prints each one's character count.
 2. Edit: confirm place 84747567780789, `ServerStorage.RestaurantariaSaveBackend` nil, then set it to `"memory"`; Play.
 3. Client, through execute_luau: define a helper that makes a ModuleScript (or LocalScript) with a given Source beside the game's client modules (`RestorePaintData` goes under `ReplicatedStorage.Shared`), and put each compact copy with it. Each put must report the printed count plus one. `CounterRestore` is long: send it as two halves joined in the second call.
-4. Put `RestoreProofRunner` as a LocalScript (game scripts may use the mesh and image tools now). Then `ReplicatedStorage.RestoreProof:Invoke("start", { pictureLimit = 1024 })` runs all three cabinets; `{ zones = { "right" } }` limits it. `Invoke("state")` returns the phase, `look`, `fault` and the timing figures; `"skip"` and `"stop"` as named.
-5. Screen points come from the client: `camera:WorldToScreenPoint(counter.CFrame * Vector3.new(-u * s, v * s, -0.46 * s))` with `s = counter.Size.X / counter.MeshSize.X` and the counter named `proof_worn_counter`; the board's middle is u 1.2016, v -0.0719; the cabinets' rows are v -0.07 between u -1.6 and -0.7, -0.4 and 0.4, 0.7 and 1.55. Injected input uses those points as they are. On a phone preset the finger goes about 20 px below the row.
+4. Put `RestoreProofRunner` as a LocalScript (game scripts may use the mesh and image tools; the command console may not, so a probe must be a LocalScript too). Then `ReplicatedStorage.RestoreProof:Invoke("start")` runs all three cabinets; `{ zones = { "right" } }` limits it. `Invoke("state")` returns the phase, `look`, `fault` and the timing figures; `"skip"` and `"stop"` as named.
+5. One mouse call must hold a whole drag (a screenshot between two calls drops it); to record, put the recorder's start, the input and its stop in one turn, because a recording ends at 30 s. Buttons are pressed at their AbsolutePosition as it is (no inset added). Screen points come from the client: `camera:WorldToScreenPoint(counter.CFrame * Vector3.new(-u * s, v * s, -0.46 * s))` with `s = counter.Size.X / counter.MeshSize.X` and the counter named `proof_worn_counter`; the board's middle is u 1.2016, v -0.0719; the cabinets' rows are v -0.07 between u -1.6 and -0.7, -0.4 and 0.4, 0.7 and 1.55. Injected input uses those points as they are. On a phone preset the finger goes about 20 px below the row.
 6. A change during the session: patch the loaded module's Source with a plain find-and-replace, put it again (and `CounterRestore` again, so it requires the new copy), then `stop` and `start`.
 7. Phone: `StudioDeviceSimulatorService:SetDeviceAsync("iphone_7")` from Edit, `stop`, wait 2 s, `start`; afterwards `SetDeviceAsync("hd_1080")` and `SetScalingModeAsync(Enum.DeviceSimulatorScalingMode.FitToWindow)`.
 8. Stop Play, set the attribute to nil, check it reads nil and that nothing named Restore, restore_ or proof_ is left; 565 scripts.

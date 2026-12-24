@@ -923,7 +923,8 @@ function CounterRestore.start(o: Options): any
 				end
 			end
 			wasHeld = held
-			if ready and not pointer and now - math.max(readyAt, lastTouch) > T.ready then
+			-- The finish does not wait for a finger that stays down: a short beat after the words, it starts.
+			if ready and ((not pointer and now - math.max(readyAt, lastTouch) > T.ready) or now - readyAt > T.readyHeld) then
 				sweepFrom = lastU or (right.u0 + right.u1) / 2
 				enter("finish")
 			end

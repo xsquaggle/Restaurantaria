@@ -25,6 +25,7 @@ RestorePlan.T = {
 	fall = 0.75, -- the board is gone at the latest this long after it comes free
 	screw = 0.55, -- a popped screw's flight
 	ready = 0.25, -- scrubbed enough and nothing held: the finish starts after this
+	readyHeld = 0.7, -- with the finger still down, the finish starts this long after the words
 	wipeSoft = 0.14, -- metres: how softly the finishing wipe's edge comes on while it moves
 	cabinet = 0.45, -- a cabinet that is mostly scrubbed finishes itself in this long
 	glow = 1.3, -- the finish holds this long, for the sheen and the confetti
