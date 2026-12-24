@@ -370,6 +370,20 @@ SoundPlan.CUES = {
 	["star.earned"] = { means = "a star is earned", class = "outcome", layers = { v("thump", 1.3, 0.5), v("note", NOTE.E5, 0.6, 0.02), v("note", NOTE.C6, 0.6, 0.1) }, voices = 1 },
 
 	---------------------------------------------------------------------------------------
+	-- The counter's restoration (the first interactive upgrade; its own branch asks for these
+	-- as voices from RestorePlan.CUE today). The same voices, pitches and levels under names,
+	-- so nothing sounds different when its calls take them, a skip can end them as one group,
+	-- and the Booth can play each by itself. Its wet, wood and metal sounds are Phase 4's,
+	-- with cleared recordings.
+	["restore.grab"] = { means = "the loose board is taken hold of", class = "touch", group = "restore", layers = { v("tick", 0.7, 0.5) }, voices = 1 },
+	["restore.popA"] = { means = "the board's first fixing gives", class = "outcome", group = "restore", layers = { v("tick", 1.25, 0.55) }, voices = 1 },
+	["restore.popB"] = { means = "the board's second fixing gives", class = "outcome", group = "restore", layers = { v("tick", 1.5, 0.6) }, voices = 1 },
+	["restore.clack"] = { means = "the board comes away", class = "outcome", group = "restore", layers = { v("thump", 1.4, 0.45) }, voices = 1 },
+	["restore.press"] = { means = "the sponge is pressed to the counter", class = "touch", group = "restore", layers = { v("tick", 0.6, 0.35) }, voices = 1 },
+	["restore.clean"] = { means = "the counter is scrubbed clean", class = "outcome", group = "restore", layers = { v("note", 3 / 2, 0.4) }, voices = 1 },
+	["restore.squeaky"] = { means = "the squeaky-clean stamp lands", class = "outcome", group = "restore", layers = { v("note", 2, 0.5) }, voices = 1 },
+
+	---------------------------------------------------------------------------------------
 	-- The level-up. Its long run before the choice still asks for voices (below) until Phase 2
 	-- rebuilds it; the choice itself is named, because it waits for the server.
 	["levelup.card.press"] = { means = "a perk card is pressed", class = "touch", group = "levelup", layers = { v("tick", 1, 0.7) } },

@@ -372,6 +372,35 @@ do
 	check("the control has a sample", SoundPlan.CUES["ui.volume"] ~= nil, true)
 end
 
+------------------------------------------------------------------------------------------
+-- The counter's restoration has its seven sounds under names, each as its own branch plays
+-- it today (RestorePlan.CUE on the counter's branch: voice, pitch, share of the voice).
+do
+	local today = {
+		grab = { "tick", 0.7, 0.5 },
+		popA = { "tick", 1.25, 0.55 },
+		popB = { "tick", 1.5, 0.6 },
+		clack = { "thump", 1.4, 0.45 },
+		press = { "tick", 0.6, 0.35 },
+		clean = { "note", 3 / 2, 0.4 },
+		squeaky = { "note", 2, 0.5 },
+	}
+	for name, was in today do
+		local cue = SoundPlan.CUES["restore." .. name]
+		check("restoration cue exists: " .. name, cue ~= nil, true)
+		if cue then
+			local want = SoundPlan.voiceLayer(was[1], was[2], was[3])
+			local got = cue.layers[1]
+			check("restoration " .. name .. ": one layer", #cue.layers, 1)
+			check("restoration " .. name .. ": same recording", got.src, want.src)
+			check("restoration " .. name .. ": same pitch", math.abs(got.pitch - want.pitch) < 1e-9, true)
+			check("restoration " .. name .. ": same level", math.abs(got.gain - want.gain) < 1e-9, true)
+			check("restoration " .. name .. ": ends with its screen", cue.group, "restore")
+			check("restoration " .. name .. ": waits for nothing", cue.gate, nil)
+		end
+	end
+end
+
 local summary = string.format("sound plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(summary .. "\n" .. table.concat(failures, "\n"))
