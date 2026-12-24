@@ -19,6 +19,7 @@ export type Kit = {
 	body: MeshPart,
 	board: MeshPart?,
 	shadow: MeshPart?,
+	details: MeshPart?,
 	screws: { MeshPart },
 	pieces: { MeshPart },
 	scale: number, -- studs for one metre of the model
@@ -26,7 +27,9 @@ export type Kit = {
 	stats: { [string]: number },
 }
 
-local GROUPS = { body = "body", detail = "body", board = "board", board_shadow = "shadow", screw_a = "screw1", screw_b = "screw2" }
+-- "detail": the hinges, washers, screw holes, the pine shelf lip and the dark panel behind the
+-- crooked door. They are not enamel, so they are their own piece and scrubbing never repaints them.
+local GROUPS = { body = "body", detail = "details", board = "board", board_shadow = "shadow", screw_a = "screw1", screw_b = "screw2" }
 
 -- worn: the worn counter as it stands in the room (a MeshPart on an uploaded mesh).
 -- parts: the loose parts to tell apart (centre and size in the model's metres).
@@ -97,7 +100,7 @@ function RestoreKit.split(worn: MeshPart, parts: { Part }): Kit?
 	end
 
 	-- Which group each loose part belongs to. Anything not recognised stays on the body.
-	local groups: { [string]: { number } } = { body = {}, board = {}, shadow = {}, screw1 = {}, screw2 = {} }
+	local groups: { [string]: { number } } = { body = {}, details = {}, board = {}, shadow = {}, screw1 = {}, screw2 = {} }
 	local matched, unmatched = 0, 0
 	for _, l in loose do
 		local centre, size = (l.lo + l.hi) / 2, l.hi - l.lo
@@ -204,6 +207,7 @@ function RestoreKit.split(worn: MeshPart, parts: { Part }): Kit?
 	end
 	local board = make("board", groups.board)
 	local shadow = make("shadow", groups.shadow)
+	local details = make("details", groups.details)
 	local screws: { MeshPart } = {}
 	for i, name in { "screw1", "screw2" } do
 		local s = make(name, groups[name])
@@ -217,6 +221,7 @@ function RestoreKit.split(worn: MeshPart, parts: { Part }): Kit?
 		body = body,
 		board = board,
 		shadow = shadow,
+		details = details,
 		screws = screws,
 		pieces = pieces,
 		scale = scale,
@@ -320,11 +325,11 @@ end
 -- The body's look with its colour picture replaced by one that can be painted on; the other
 -- maps (normal, roughness, metalness) stay the approved model's own. Returns the look, or nil
 -- when it could not be made (the body then keeps the plain picture as its texture).
-function RestoreKit.paintable(body: MeshPart, like: MeshPart, picture: EditableImage): SurfaceAppearance?
+function RestoreKit.paintable(body: MeshPart, like: MeshPart, picture: EditableImage): (SurfaceAppearance?, string?)
 	local look = like:FindFirstChildOfClass("SurfaceAppearance")
 	if not look then
 		body.TextureContent = Content.fromObject(picture)
-		return nil
+		return nil, "the model has no surface look"
 	end
 	local maps: { [string]: Content } = { ColorMap = Content.fromObject(picture) }
 	local function keep(key: string, content: Content)
@@ -341,11 +346,11 @@ function RestoreKit.paintable(body: MeshPart, like: MeshPart, picture: EditableI
 	if not ok or not made then
 		warn("[RestoreKit] no paintable look: " .. tostring(made))
 		body.TextureContent = Content.fromObject(picture)
-		return nil
+		return nil, tostring(made)
 	end
 	made.AlphaMode = look.AlphaMode
 	made.Parent = body
-	return made
+	return made, nil
 end
 
 return RestoreKit

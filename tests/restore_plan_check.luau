@@ -230,7 +230,7 @@ do
 	check("so it is not done", RestorePlan.ready(cover), false)
 	RestorePlan.scrub(cover, -1.6, -0.07, -0.7, -0.07)
 	RestorePlan.scrub(cover, -1.6, 0.09, -0.7, 0.09)
-	check("most of everything, and half of each: done", RestorePlan.ready(cover), true)
+	check("most of everything, and most of each: done", RestorePlan.ready(cover), true)
 end
 do
 	-- A fast flick is one stroke from where the sponge was to where it is: no gaps.

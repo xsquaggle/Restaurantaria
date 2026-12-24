@@ -368,7 +368,7 @@ end
 -- Everything on a plane between a = from and a = to becomes at least `level` clean (0..1):
 -- the wipe that finishes what the sponge left, and later the cloth along the top. Call it
 -- with a moving edge. Returns how many texels changed.
-function RestorePaint.wipe(map: Map, which: number, from: number, to: number, level: number): number
+function RestorePaint.wipe(map: Map, which: number, from: number, to: number, level: number, soft: number?): number
 	local g = map.grids[which]
 	local cell = RestorePaint.CELL
 	local lo, hi = math.min(from, to), math.max(from, to)
@@ -381,11 +381,19 @@ function RestorePaint.wipe(map: Map, which: number, from: number, to: number, le
 			local c = cy * g.nx + cx
 			for k = buffer.readu32(g.start, c * 4), buffer.readu32(g.start, c * 4 + 4) - 1 do
 				local i = buffer.readu32(g.items, k * 4)
-				if buffer.readu8(map.mask, i) < m then
+				local old = buffer.readu8(map.mask, i)
+				if old < m then
 					local pa = buffer.readf32(map.a, i * 4)
 					if pa >= lo and pa <= hi then
-						paint(map, i, m)
-						changed += 1
+						-- With `soft` (metres) the wipe's two ends fade in, so a moving wipe has no hard line.
+						local now = m
+						if soft and soft > 0 then
+							now = math.floor(m * math.clamp(math.min(pa - lo, hi - pa) / soft, 0, 1) + 0.5)
+						end
+						if now > old then
+							paint(map, i, now)
+							changed += 1
+						end
 					end
 				end
 			end

@@ -32,7 +32,7 @@ for name, p in zip(names, frames):
     # face coordinates: u = -X (to the screen's right), v = Y
     zones.append((name, -cx - sx / 2, cy - sy / 2, -cx + sx / 2, cy + sy / 2))
 board = next(p for p in m["parts"] if p["role"] == "board" and p["mat"] == "pine")
-loose = [p for p in m["parts"] if p["role"] not in ("body", "detail")]
+loose = [p for p in m["parts"] if p["role"] != "body"]
 # The board is a slanted plank: its own length and width from its box and the line of its screws.
 import math
 sa, sb = m["screws"]

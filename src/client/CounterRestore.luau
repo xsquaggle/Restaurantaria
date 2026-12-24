@@ -412,7 +412,8 @@ function CounterRestore.start(o: Options): any
 				self.stats["kit_" .. k] = v
 			end
 			if picture then
-				RestoreKit.paintable(made.body, counter, picture)
+				local _, why = RestoreKit.paintable(made.body, counter, picture)
+				self.look = if why then "plain picture: " .. why else "with its maps"
 			else
 				RestoreKit.wear(made.body, counter)
 			end
@@ -477,6 +478,7 @@ function CounterRestore.start(o: Options): any
 	local sweepFrom, sweepAt = 0, 0
 	local assistAlong, assistZone = 0, 1
 	local lastU: number?, lastV: number? = nil, nil
+	local cabinetDone: { boolean } = {}
 	local pointer: { kind: string, object: InputObject?, from: Vector2, at: Vector2, began: number, far: number, moved: number }? = nil
 
 	local function enter(phase: string)
@@ -575,6 +577,13 @@ function CounterRestore.start(o: Options): any
 			RestorePaint.stroke(map, RestorePaint.FRONT, -fromU, fromV, -u, v, SCRUB.inner, SCRUB.outer)
 		end
 		local fresh = RestorePlan.scrub(cover, fromU, fromV, u, v)
+		for i, z in zones do
+			if not cabinetDone[i] and RestorePlan.share(cover, i) >= SCRUB.needEach then
+				cabinetDone[i] = true
+				lather(screenOf((z.u0 + z.u1) / 2, (z.v0 + z.v1) / 2), 9)
+				cue("clean")
+			end
+		end
 		self.stats.strokeMsMax = math.max(self.stats.strokeMsMax or 0, (os.clock() - began) * 1000)
 		lastU, lastV = u, v
 		local here = screenOf(u, v)
@@ -813,7 +822,7 @@ function CounterRestore.start(o: Options): any
 			local spread = math.max(sweepFrom - lo, hi - sweepFrom) * MotionPlan.easeOut(q)
 			local a, b = math.max(lo, sweepFrom - spread), math.min(hi, sweepFrom + spread)
 			if map then
-				RestorePaint.wipe(map, RestorePaint.FRONT, -b, -a, 1)
+				RestorePaint.wipe(map, RestorePaint.FRONT, -b, -a, 1, if q < 1 then T.wipeSoft else 0)
 			end
 			if not reduced and q < 1 then
 				lather(screenOf(a, (right.v0 + right.v1) / 2), 1)
@@ -895,10 +904,9 @@ function CounterRestore.start(o: Options): any
 		pointer = nil
 		held = false
 		if kit then
-			for _, piece in kit.pieces do
-				if piece ~= kit.body then
-					piece.Transparency = 1
-				end
+			-- The board and what held it go; the hinges and other hardware stay as they are.
+			for _, piece in { kit.board, kit.shadow, kit.screws[1], kit.screws[2] } do
+				piece.Transparency = 1
 			end
 		end
 		if map then

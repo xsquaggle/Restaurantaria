@@ -25,6 +25,7 @@ RestorePlan.T = {
 	fall = 0.75, -- the board is gone at the latest this long after it comes free
 	screw = 0.55, -- a popped screw's flight
 	ready = 0.25, -- scrubbed enough and nothing held: the finish starts after this
+	wipeSoft = 0.14, -- metres: how softly the finishing wipe's edge comes on while it moves
 	sweep = 0.6, -- what is left dissolves, as one wipe from the sponge outward
 	done = 0.5, -- the proof's own ending: a beat on the clean cabinet
 }
@@ -403,7 +404,7 @@ RestorePlan.SCRUB = {
 	inner = 0.12, -- fully clean inside this
 	count = 0.17, -- a cell counts when its middle is this close to the stroke
 	need = 0.75, -- of all cells
-	needEach = 0.5, -- and of each cabinet's own
+	needEach = 0.7, -- and of each cabinet's own: the words come only when all three are done (Lawson, 24 Dec 2026)
 	assist = 0.62, -- hold-to-scrub: metres a second along its path
 	assistWave = 0.14, -- how far its path swings up and down
 	assistRows = 2.2, -- waves per metre

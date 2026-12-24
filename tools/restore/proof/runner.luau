@@ -89,7 +89,7 @@ local function start(arg: any): string
 		counter = copy,
 		clean = clean,
 		gui = playerGui,
-		zones = (arg and arg.zones) or { "right" },
+		zones = arg and arg.zones,
 		studioMap = true,
 		pictureLimit = arg and arg.pictureLimit,
 		stay = true,
@@ -104,7 +104,7 @@ local function state(): { [string]: any }
 	if not session then
 		return { phase = "none" }
 	end
-	local out: { [string]: any } = { phase = session.phase, prepared = session.prepared, localized = session.localized, split = session.split, fault = session.fault, skipped = session.skipped, done = session.done, log = table.concat(log, "; ") }
+	local out: { [string]: any } = { phase = session.phase, prepared = session.prepared, localized = session.localized, split = session.split, fault = session.fault, look = session.look, skipped = session.skipped, done = session.done, log = table.concat(log, "; ") }
 	for k, v in session.stats do
 		out["stat_" .. k] = v
 	end
