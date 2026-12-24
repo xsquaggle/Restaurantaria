@@ -176,14 +176,41 @@ function Recipes.shuffled(n: number, seed: number): { number }
 	return out
 end
 
+-- A shift's own deal (1..999983) from its id. ShiftService hands it to dayOrder, so a day that
+-- is played again asks its orders afresh (Lawson, 24 Dec 2026: "Make replayed-day orders random
+-- each time, within that day's difficulty").
+function Recipes.dealOf(id: string): number
+	local h = 7
+	for k = 1, #id do
+		h = (h * 31 + string.byte(id, k)) % 999983
+	end
+	return h + 1
+end
+
+-- The seed of one of a day's shuffles; `at` tells them apart (the deck's rounds from 0, the bakes
+-- from 32, the slices from 48). Without a deal it is the day's own, so the day asks the same
+-- orders every time (the checks, and the game until 24 Dec 2026). With one, the deal multiplies
+-- the day's seed instead of being added to it: seeds a fixed step apart give shuffles that move
+-- together (by the day alone, the third order's bake settles its slices: light with 6, regular
+-- with 8, well with 4), and a product keeps the bakes and the slices apart.
+local function seedOf(day: number, at: number, deal: number?): number
+	local own = day * 64 + at
+	if deal == nil or deal <= 0 then
+		return own
+	end
+	return (deal % 999983 + 1) * (own % 1000003 * 2 + 1) % 2147483647
+end
+
 -- The i-th order of day `day` once the menu has something to choose from (three recipes, level
 -- 3): the menu is dealt like a deck, so no recipe comes back before the others have been asked
 -- for, the newest one is always among the first three, and each three orders hold every bake and
--- every slice count once. Days differ from each other and a day replayed is the same. Until then
--- the early days keep the written list's recipes (menuOrder) with the day's own bakes and slices.
+-- every slice count once. That is the day's difficulty, and it holds for every deal. `deal` (a
+-- shift's own, Recipes.dealOf) picks which such day is asked; left out, the day alone does, and
+-- a day replayed is the same. Until three recipes the early days keep the written list's recipes
+-- (menuOrder) with dealt bakes and slices.
 Recipes.DEAL_FROM = 3
 local BAKES, SLICES = { "light", "regular", "well" }, { 4, 6, 8 }
-function Recipes.dayOrder(menu: { string }, day: number, i: number): { recipe: string, bake: string, slices: number }
+function Recipes.dayOrder(menu: { string }, day: number, i: number, deal: number?): { recipe: string, bake: string, slices: number }
 	local n = #menu
 	if n < Recipes.DEAL_FROM then
 		-- A small menu (the first days: cheese alone, then two pizzas) has no deck to deal. Until
@@ -191,7 +218,7 @@ function Recipes.dayOrder(menu: { string }, day: number, i: number): { recipe: s
 		-- same bakes and slices in the same order (Lawson's playthrough: "The orders feel
 		-- scripted and need more randomness/variety"; found here). The recipe is still the
 		-- written list's, so a fresh unlock is asked for first; the bake and the slices are
-		-- dealt by the day, as below. The first day (the tutorial's order) stays as written.
+		-- dealt, as below. The first day (the tutorial's order) stays as written, whatever the deal.
 		local written = Recipes.menuOrder(menu, i)
 		if day <= 1 then
 			return written
@@ -199,21 +226,21 @@ function Recipes.dayOrder(menu: { string }, day: number, i: number): { recipe: s
 		local three, at = (i - 1) // 3, (i - 1) % 3 + 1
 		return {
 			recipe = written.recipe,
-			bake = BAKES[Recipes.shuffled(3, day * 64 + 32 + three)[at]],
-			slices = SLICES[Recipes.shuffled(3, day * 64 + 48 + three)[at]],
+			bake = BAKES[Recipes.shuffled(3, seedOf(day, 32 + three, deal))[at]],
+			slices = SLICES[Recipes.shuffled(3, seedOf(day, 48 + three, deal))[at]],
 		}
 	end
 	local last, deck = nil :: string?, {} :: { string }
 	for round = 0, (i - 1) // n do
 		last = deck[n]
 		deck = {}
-		for k, at in Recipes.shuffled(n, day * 64 + round) do
+		for k, at in Recipes.shuffled(n, seedOf(day, round, deal)) do
 			deck[k] = menu[at]
 		end
 		if round == 0 then
 			local at = table.find(deck, menu[n]) :: number
 			if at > 3 then
-				local to = day % 3 + 1
+				local to = (day + (deal or 0)) % 3 + 1
 				deck[at], deck[to] = deck[to], deck[at]
 			end
 		elseif deck[1] == last then
@@ -223,8 +250,8 @@ function Recipes.dayOrder(menu: { string }, day: number, i: number): { recipe: s
 	local three, at = (i - 1) // 3, (i - 1) % 3 + 1
 	return {
 		recipe = deck[(i - 1) % n + 1],
-		bake = BAKES[Recipes.shuffled(3, day * 64 + 32 + three)[at]],
-		slices = SLICES[Recipes.shuffled(3, day * 64 + 48 + three)[at]],
+		bake = BAKES[Recipes.shuffled(3, seedOf(day, 32 + three, deal))[at]],
+		slices = SLICES[Recipes.shuffled(3, seedOf(day, 48 + three, deal))[at]],
 	}
 end
 
