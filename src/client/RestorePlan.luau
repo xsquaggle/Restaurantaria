@@ -575,6 +575,81 @@ end
 -- aimDown: the aim, as a share of the counter's height below its top. A little above the top
 -- (negative) puts the counter in the lower half of the screen, with the words above it and a
 -- strip under it for the buttons.
+-- Play, 24 Dec 2026 (Lawson: "bubbly, playful and rewarding"). None of it is ever required.
+
+-- Big slow bubbles float up from fresh scrubbing; brushing or tapping one pops it.
+RestorePlan.POP = {
+	every = 0.42, -- seconds of fresh scrubbing between bubbles
+	most = 6, -- afloat at once; half of that on a small screen
+	life = 3.2, -- seconds a bubble floats if nobody pops it
+	rise = 46, -- px a second, at the size of a 1080-high screen
+	sway = 14, -- px to each side
+	reach = 10, -- px beyond a bubble's edge that still pops it
+	quiet = 1.5, -- seconds without a pop before the notes start low again
+	notes = { 1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2 }, -- a five-note scale and its octave: any run of them sounds right
+}
+
+-- The pitch of the n-th pop in a run: it climbs the scale and stays at the top.
+function RestorePlan.popPitch(n: number): number
+	local notes = RestorePlan.POP.notes
+	return notes[math.clamp(n, 1, #notes)]
+end
+
+-- Whether a pointer that moved from (x0, y0) to (x1, y1) touched a bubble of radius r at (bx, by).
+function RestorePlan.pops(x0: number, y0: number, x1: number, y1: number, bx: number, by: number, r: number): boolean
+	local dx, dy = x1 - x0, y1 - y0
+	local len2 = dx * dx + dy * dy
+	local t = if len2 > 0 then math.clamp(((bx - x0) * dx + (by - y0) * dy) / len2, 0, 1) else 0
+	local ex, ey = bx - (x0 + dx * t), by - (y0 + dy * t)
+	local reach = r + RestorePlan.POP.reach
+	return ex * ex + ey * ey <= reach * reach
+end
+
+-- The sponge is soft where the board is rigid: a spring that a press or a let-go knocks, and a
+-- stretch along a fast rub.
+RestorePlan.SPONGE = {
+	stiff = 380,
+	damp = 15,
+	press = -3.4, -- the knock a press gives: it squashes
+	lift = 2.6, -- and a let-go: it springs up
+	wobble = 0.9, -- share of its size at one unit of the spring
+	stretch = 0.16, -- share it lengthens at full speed
+	thin = 0.1, -- and thins
+	fast = 3.2, -- metres a second on the face that count as full speed
+}
+
+function RestorePlan.jelly(x: number, v: number, dt: number): (number, number)
+	local S = RestorePlan.SPONGE
+	local steps = math.max(1, math.ceil(dt / (1 / 120)))
+	local h = dt / steps
+	for _ = 1, steps do
+		v += (-S.stiff * x - S.damp * v) * h
+		x += v * h
+	end
+	return x, v
+end
+
+-- The camera leans in a touch when a cabinet comes clean, and a little more at the finish.
+RestorePlan.LEAN = { cabinet = 0.018, finish = 0.04, time = 0.55 }
+
+-- The share by which the view narrows, t seconds after the nudge: quickly in, slowly back.
+function RestorePlan.lean(t: number, amount: number): number
+	local q = t / RestorePlan.LEAN.time
+	if q <= 0 or q >= 1 then
+		return 0
+	end
+	return amount * math.sin(math.pi * q ^ 0.6)
+end
+
+-- A pip over the counter for each cabinet, lit as it comes clean: share of the screen's height,
+-- its limits in px, the gap as a share of a pip, and the stagger of their hop at the finish.
+RestorePlan.PIPS = { size = 0.05, min = 22, max = 44, gap = 0.5, stagger = 0.08 }
+
+-- Light ticks in the hand on a phone or a gamepad: milliseconds and strength.
+RestorePlan.BUZZ = {
+	tick = { { 0, 0.35 }, { 45, 0 } },
+	done = { { 0, 0.55 }, { 70, 0.2 }, { 150, 0 } },
+} :: { [string]: { { number } } }
 RestorePlan.CAMERA = { fill = 0.9, aimDown = -0.086 }
 
 function RestorePlan.fieldOfView(width: number, back: number, aspect: number, fill: number): number
@@ -595,6 +670,7 @@ RestorePlan.CUE = {
 	press = { voice = "tick", pitch = 0.6, gain = 0.35 },
 	clean = { voice = "note", pitch = 3 / 2, gain = 0.4 },
 	squeaky = { voice = "note", pitch = 2, gain = 0.5 },
+	pop = { voice = "note", pitch = 2, gain = 0.28 },
 } :: { [string]: { voice: string, pitch: number, gain: number } }
 
 return RestorePlan

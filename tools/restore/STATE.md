@@ -1,6 +1,6 @@
 # Counter restoration: where it stands
 
-24 December 2026, 16:58 UTC. Branch `claude/project-thread-ookma5`. Kept short, so a cut-off session loses nothing.
+24 December 2026, 16:44 UTC (read from the clock; earlier stamps of mine in this stretch were estimates and ran about 20 minutes fast, and are corrected below). Branch `claude/project-thread-ookma5`. Kept short, so a cut-off session loses nothing.
 
 **Done**
 
@@ -16,7 +16,7 @@
 - Figures with the paint on a 1024 copy of the 2048 picture: 1.7 to 2.0 s to make the pieces before the scene starts, a stroke up to 3.7 ms, a picture update up to 4.1 ms, longest frame 0.088 s on desktop and 0.041 s on the phone preset.
 - Found in play and fixed: the clean mesh is stored in studs and the worn one in metres (every cleaned texel took the middle bay's teal); a rusty end piece was left beside the clean cabinet.
 
-**Proved in the game, 24 Dec 16:08 to 16:54 UTC** (Play-only, unsaved; Lawson's ask of 15:59 UTC, thread message cmsg_01DNUATMmw2nc8JBpy4HHpRSWnSh8xz5W3KCRGBRaJn8ar, and his Shift Complete clip as the feel to aim at)
+**Proved in the game, 24 Dec 16:05 to 16:35 UTC** (Play-only, unsaved; Lawson's ask of 15:59 UTC, thread message cmsg_01DNUATMmw2nc8JBpy4HHpRSWnSh8xz5W3KCRGBRaJn8ar, and his Shift Complete clip as the feel to aim at)
 
 - All three cabinets scrub. A cabinet that is seven tenths scrubbed finishes itself from where the sponge is (0.45 s), with a ring, twinkles, a sheen and a "clean" note that climbs with each one; the hint counts down ("2 more to go!"). Its wipe fades on the upright beside it, so there is no straight line against a rusty neighbour (Lawson, 16:12 UTC: the board pull and scrub "feel absolutely amazing"; the straight line was what he wanted gone).
 - "SQUEAKY CLEAN!" comes only when every cabinet has finished: with two done and one left rusty for ten seconds the scene stayed in the scrub. The finish then starts on release, or 0.7 s after the words if the finger stays down.
@@ -29,9 +29,18 @@
 
 **Not done**
 
-- Untried: a real phone, reduced motion, real sounds (placeholders; the sound thread supplies them: "clean" now plays once per finished cabinet, climbing, and "squeaky" once at the end), a player without the mesh and image tools (the fallback is not written), a second cloud run on the new head.
+- Untried: a real phone, reduced motion, real sounds (placeholders; the sound thread supplies them: "clean" now plays once per finished cabinet, climbing, and "squeaky" once at the end), a player without the mesh and image tools (the fallback is not written). The cloud run at `c5ffa36` passed (default list, both restore checks, the style gate).
 - Known rough edges: the crooked door, its hinges and the shelf's plank change to the clean ones in one frame under the flash (a proper beat for them belongs to the hardware step); the preparation takes 3 to 4 s and should start while the purchase is being confirmed; the sponge, suds, twinkles and confetti are stand-ins until Astra's pictures come.
 - Next: the import file of the separated pieces and the fallback without the editable tools; the avatar's wipe of the wooden top and the reveal with +10% patience; the purchase wiring (integration note); real sounds.
+
+**Written and pushed, NOT yet run in Studio** (Lawson, 24 Dec 16:05 UTC: "think outside the box about how to make the counter restoration feel bubbly, playful, and rewarding in that polished Roblox style"; I answered with seven ideas and wrote the four small ones)
+
+- Bubbles you can pop: big slow bubbles float up from fresh scrubbing (`floatUp`, `floats`); the sponge or a finger passing through one pops it (`RestorePlan.pops`, a segment test) with a ring, a twinkle, a tick in the hand and a new quiet cue `pop` whose pitch climbs a five-note scale (`RestorePlan.popPitch`). Hold-to-scrub pops them too. Never required.
+- A pip over the counter for each cabinet (`showPips`, `lightPip`): a dim socket that turns gold with a pop when its cabinet comes clean; they hop in turn at the finish. A drawn stand-in until Astra supplies a star (the game's `icon_xp_star` is the XP star, so it is not reused here).
+- A soft sponge against the rigid board: a spring knocked by press and let-go (`RestorePlan.jelly`) and a stretch along a fast rub.
+- A tick in the hand (`buzz`, `HapticEffect` with a custom waveform, only when `UserInputService.PreferredInput` is not keyboard and mouse) on screws, pops, each cabinet and the finish; and the camera leans in a touch (`RestorePlan.lean`, 1.8% a cabinet, 4% at the finish).
+- To check in Studio: that the pips read against the room behind them at both sizes, that bubbles do not crowd a phone, the sponge's wobble, that the lean does not disturb aiming, and frame times with the extra pieces. Haptics cannot be felt in Studio.
+- The bigger ideas wait for Lawson's pick and Astra's art: a keepsake behind the board, a waiting customer who cheers with hearts for the patience bonus, one big swipe for the wooden top and a lasting glint on the restored counter.
 
 **To run the Studio proof** (Play-only; tell the coordinator when Studio is free again)
 

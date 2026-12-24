@@ -348,6 +348,14 @@ function CounterRestore.start(o: Options): any
 	local front: MeshPart? = nil
 	local frontMeshes: { EditableMesh } = {}
 	local renewed = false
+	type Floater = { gui: Frame, edge: UIStroke, glint: Frame, x: number, y: number, r: number, born: number, life: number, sway: number, phase: number }
+	local floaters: { Floater } = {}
+	local floatAt, popAt, popRun = 0, 0, 0
+	local jellyX, jellyV, rubSpeed = 0, 0, 0
+	local leanAt, leanBy = -math.huge, 0
+	local pips: { { at: UDim2, px: number, gui: Frame, edge: UIStroke, grow: UIScale } } = {}
+	local pipsLit = 0
+	local buzzes: { [string]: HapticEffect } = {}
 	local map: RestorePaint.Map? = nil
 	local flushBuffer: buffer? = nil
 	local rig: RestorePlan.Rig? = nil
@@ -489,6 +497,151 @@ function CounterRestore.start(o: Options): any
 			Motion.hook("cue", c.voice, c.pitch, c.gain)
 		end
 	end
+	-- A light tick in the hand, on a phone or a gamepad.
+	local function buzz(kind: string)
+		if UserInputService.PreferredInput == Enum.PreferredInput.KeyboardAndMouse then
+			return
+		end
+		local effect = buzzes[kind]
+		if not effect then
+			local ok, made = pcall(function()
+				local keys = {}
+				for _, k in RestorePlan.BUZZ[kind] do
+					table.insert(keys, FloatCurveKey.new(k[1], k[2], Enum.KeyInterpolationMode.Linear))
+				end
+				local e = Instance.new("HapticEffect")
+				e.Type = Enum.HapticEffectType.Custom
+				e:SetWaveformKeys(keys)
+				e.Parent = workspace
+				return e
+			end)
+			if not ok or not made then
+				return
+			end
+			effect = made
+			buzzes[kind] = made
+		end
+		pcall(function()
+			effect:Play()
+		end)
+	end
+	-- The camera leans in a touch.
+	local function nudge(amount: number)
+		if not reduced then
+			leanAt, leanBy = Motion.now(), amount
+		end
+	end
+	-- A big slow bubble floats up from where the sponge is (a stand-in drawn here, like the suds).
+	local function floatUp(at: Vector2)
+		local P = RestorePlan.POP
+		local most = if viewSize().X < 900 then P.most // 2 else P.most
+		if reduced or #floaters >= most then
+			return
+		end
+		local k = perMetre / 408
+		local r = math.max(13, rng:NextNumber(15, 24) * k)
+		local g = Ui.new("Frame", { Name = "Floater", BackgroundColor3 = LOOK.bubble, BackgroundTransparency = 0.8, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(r * 2, r * 2), ZIndex = 2, Parent = fxLayer })
+		Ui.round().Parent = g
+		local edge = Ui.new("UIStroke", { Color = LOOK.bubble, Thickness = 1.5, Transparency = 0.15, Parent = g })
+		local glint = Ui.new("Frame", { Name = "Glint", BackgroundColor3 = LOOK.bubble, BackgroundTransparency = 0.25, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.3, 0.28), Size = UDim2.fromScale(0.24, 0.18), Rotation = -30, ZIndex = 2, Parent = g })
+		Ui.round().Parent = glint
+		table.insert(floaters, { gui = g, edge = edge, glint = glint, x = at.X + rng:NextNumber(-50, 50) * k, y = at.Y - rng:NextNumber(8, 36) * k, r = r, born = Motion.now(), life = P.life * rng:NextNumber(0.8, 1.1), sway = P.sway * k * rng:NextNumber(0.6, 1.2), phase = rng:NextNumber(0, 6.28) })
+	end
+	local function floaterAt(f: Floater, now: number): (number, number)
+		local age = now - f.born
+		return f.x + f.sway * math.sin(f.phase + age * 2.1), f.y - RestorePlan.POP.rise * (perMetre / 408) * age
+	end
+	local function pop(i: number, now: number)
+		local f = floaters[i]
+		floaters[i] = floaters[#floaters]
+		floaters[#floaters] = nil
+		local x, y = floaterAt(f, now)
+		f.gui:Destroy()
+		popRun = if now - popAt > RestorePlan.POP.quiet then 1 else popRun + 1
+		popAt = now
+		local c = RestorePlan.CUE.pop
+		Motion.hook("cue", c.voice, c.pitch * RestorePlan.popPitch(popRun), c.gain)
+		buzz("tick")
+		self.stats.pops = (self.stats.pops or 0) + 1
+		local at = UDim2.fromOffset(x, y)
+		Shine.ring(nil, fxLayer, { at = at, from = f.r * 1.2, to = f.r * 3.2, life = 0.28, colour = LOOK.bubble, peak = 0.3, z = 4 })
+		Shine.twinkle(nil, fxLayer, { at = at, size = f.r * 1.7, colour = LOOK.foam, halo = Shine.MINT, z = 4, life = 0.4 })
+		for _ = 1, 4 do
+			emit("foam", x, y, rng:NextNumber(-90, 90), rng:NextNumber(-90, 60), math.max(2, f.r * 0.22), rng:NextNumber(0.25, 0.45), 240)
+		end
+	end
+	-- Pops every bubble a pointer touched on its way from `a` to `b`.
+	local function popAlong(a: Vector2, b: Vector2)
+		local now = Motion.now()
+		for i = #floaters, 1, -1 do
+			local f = floaters[i]
+			local x, y = floaterAt(f, now)
+			if RestorePlan.pops(a.X, a.Y, b.X, b.Y, x, y, f.r) then
+				pop(i, now)
+			end
+		end
+	end
+	local function floats(now: number)
+		local i = 1
+		while i <= #floaters do
+			local f = floaters[i]
+			local age = now - f.born
+			if age >= f.life then
+				f.gui:Destroy()
+				floaters[i] = floaters[#floaters]
+				floaters[#floaters] = nil
+			else
+				local x, y = floaterAt(f, now)
+				local s = (if age < 0.45 then MotionPlan.sprung(age, MotionPlan.SPRING.pop) else 1) * (1 + 0.04 * math.sin(age * 5 + f.phase))
+				local fade = math.clamp((age - (f.life - 0.5)) / 0.5, 0, 1)
+				f.gui.Position = UDim2.fromOffset(x, y)
+				f.gui.Size = UDim2.fromOffset(f.r * 2 * s, f.r * 2 * s)
+				f.gui.BackgroundTransparency = 0.8 + 0.2 * fade
+				f.edge.Transparency = 0.15 + 0.85 * fade
+				f.glint.BackgroundTransparency = 0.25 + 0.75 * fade
+				i += 1
+			end
+		end
+	end
+	-- A pip over the counter for each cabinet (a stand-in drawn here, until a star is supplied).
+	local function showPips()
+		if #pips > 0 then
+			return
+		end
+		local view = viewSize()
+		local P = RestorePlan.PIPS
+		local px = math.round(math.clamp(view.Y * P.size, P.min, P.max))
+		local y = hint.Position.Y.Offset + 24 + px * 0.7
+		for i = 1, #zones do
+			local at = UDim2.fromOffset(view.X / 2 + (i - (#zones + 1) / 2) * px * (1 + P.gap), y)
+			local g = Ui.new("Frame", { Name = "Pip", BackgroundColor3 = Theme.Colour.labelStroke, BackgroundTransparency = 0.6, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = at, Size = UDim2.fromOffset(px, px), ZIndex = 4, Parent = wordLayer })
+			Ui.round().Parent = g
+			local edge = Ui.new("UIStroke", { Color = Theme.Colour.label, Thickness = 2, Transparency = 0.2, Parent = g })
+			table.insert(pips, { at = at, px = px, gui = g, edge = edge, grow = Motion.scale(g) })
+		end
+	end
+	local function lightPip()
+		pipsLit += 1
+		local pip = pips[pipsLit]
+		if not pip then
+			return
+		end
+		pip.gui.BackgroundColor3 = Shine.GOLD
+		pip.gui.BackgroundTransparency = 0
+		pip.edge.Color = LOOK.spongeLine
+		pip.edge.Transparency = 0
+		if reduced then
+			return
+		end
+		local began = Motion.now()
+		Motion.run(pip.grow, 0.45, function(_p)
+			pip.grow.Scale = MotionPlan.sprung(Motion.now() - began, MotionPlan.SPRING.pop)
+		end, function()
+			pip.grow.Scale = 1
+		end)
+		Shine.ring(nil, wordLayer, { at = pip.at, from = pip.px * 0.8, to = pip.px * 2.6, life = 0.4, colour = Shine.GOLD, peak = 0.2, z = 4 })
+		Shine.twinkle(nil, wordLayer, { at = pip.at, size = pip.px * 1.5, colour = LOOK.foam, z = 5, life = 0.6 })
+	end
 
 	-- ------------------------------------------------------------------ phases
 	local phaseAt = Motion.now()
@@ -536,6 +689,9 @@ function CounterRestore.start(o: Options): any
 		end
 		local c = RestorePlan.CUE.clean
 		Motion.hook("cue", c.voice, c.pitch * (1 + 0.125 * (done - 1)), c.gain)
+		buzz("done")
+		nudge(RestorePlan.LEAN.cabinet)
+		lightPip()
 		local left = #zones - done
 		if left > 0 then
 			hint.Text = if left == 1 then "One more to go!" else tostring(left) .. " more to go!"
@@ -567,6 +723,15 @@ function CounterRestore.start(o: Options): any
 		end
 		local line = if title then title.root.Position.Y.Offset else view.Y * 0.13
 		Shine.confetti(nil, root, { at = UDim2.fromOffset(view.X / 2, line), width = view.X * 0.42, count = if view.X < 900 then 30 else 46, speed = 1040 * k, drag = 3.1, fall = 250 * k, size = math.max(9, 20 * k), life = 2.5, back = 2, front = 5, frontShare = 0.35, seed = 23, room = math.max(0, line - 20 * k) })
+		-- The pips hop one after another.
+		for i, pip in pips do
+			local began = Motion.now() + i * RestorePlan.PIPS.stagger
+			Motion.run(pip.grow, 0.4 + i * RestorePlan.PIPS.stagger, function(_p)
+				pip.grow.Scale = 1 + 0.3 * math.sin(math.pi * math.clamp((Motion.now() - began) / 0.35, 0, 1))
+			end, function()
+				pip.grow.Scale = 1
+			end)
+		end
 	end
 	local function enter(phase: string)
 		self.phase = phase
@@ -580,6 +745,7 @@ function CounterRestore.start(o: Options): any
 			end
 		elseif phase == "scrub" then
 			say("SCRUB THE RUST!", Theme.Lettering.word, "Rub it away, or hold the button")
+			showPips()
 			local mid = screenOf((right.u0 + right.u1) / 2, (right.v0 + right.v1) / 2)
 			spongeAt = mid
 			sponge.Visible = true
@@ -599,6 +765,8 @@ function CounterRestore.start(o: Options): any
 			pointer = nil
 			held = false
 			renew()
+			buzz("done")
+			nudge(RestorePlan.LEAN.finish)
 			celebrate()
 		elseif phase == "done" then
 			sponge.Visible = false
@@ -629,6 +797,7 @@ function CounterRestore.start(o: Options): any
 				boardFade = Motion.now()
 			end
 			cue(name)
+			buzz("tick")
 		elseif name == "clack" then
 			cue("clack")
 		elseif name == "gone" then
@@ -677,6 +846,10 @@ function CounterRestore.start(o: Options): any
 		lastU, lastV = u, v
 		local here = screenOf(u, v)
 		lather(here, if first then 5 else math.clamp(math.ceil(travelled * perMetre / 24), 1, 4) + 1)
+		if fresh > 0 and Motion.now() - floatAt > RestorePlan.POP.every then
+			floatAt = Motion.now()
+			floatUp(here)
+		end
 		if fresh > 0 and rng:NextNumber() < 0.42 then
 			burst(here + Vector2.new(0, spongeSize().Y * 0.3), 2, LOOK.rust)
 		end
@@ -722,6 +895,9 @@ function CounterRestore.start(o: Options): any
 		elseif self.phase == "scrub" and not held then
 			pointer = { kind = kind, object = object, from = at, at = at, began = Motion.now(), far = 0, moved = Motion.now() }
 			spongeAt = contact(pointer)
+			jellyV += RestorePlan.SPONGE.press
+			popAlong(at, at)
+			popAlong(spongeAt, spongeAt)
 			cue("press")
 			rub(spongeAt, true)
 		end
@@ -749,8 +925,14 @@ function CounterRestore.start(o: Options): any
 				pointer = nil
 			end
 		elseif self.phase == "scrub" then
+			local was = spongeAt
 			spongeAt = contact(p)
 			spongeTilt = math.clamp(step.X / math.max(40, spongeSize().X * 0.6), -1, 1) * 19
+			rubSpeed = math.max(rubSpeed, step.Magnitude / dt / perMetre)
+			popAlong(was, spongeAt)
+			if p.kind == "touch" then
+				popAlong(at - step, at)
+			end
 			rub(spongeAt, false)
 		end
 	end
@@ -766,9 +948,12 @@ function CounterRestore.start(o: Options): any
 			for _, e in RestorePlan.rigRelease(rig, tap) do
 				event(e)
 			end
-		elseif self.phase == "scrub" and ready then
-			sweepFrom = lastU or (right.u0 + right.u1) / 2
-			enter("finish")
+		elseif self.phase == "scrub" then
+			jellyV += RestorePlan.SPONGE.lift
+			if ready then
+				sweepFrom = lastU or (right.u0 + right.u1) / 2
+				enter("finish")
+			end
 		end
 	end
 
@@ -863,7 +1048,7 @@ function CounterRestore.start(o: Options): any
 		local e = if reduced then 1 else MotionPlan.easeInOut(math.clamp((now - self.began) / T.enter, 0, 1))
 		camera.CameraType = Enum.CameraType.Scriptable
 		camera.CFrame = cf0:Lerp(cf1, e)
-		camera.FieldOfView = fov0 + (fov1 - fov0) * e
+		camera.FieldOfView = (fov0 + (fov1 - fov0) * e) * (1 - RestorePlan.lean(now - leanAt, leanBy))
 		floor.Size = UDim2.new(1, 0, 0, math.max(0, viewSize().Y - local2(cf * Vector3.new(0, -counter.Size.Y / 2, -counter.Size.Z / 2)).Y + 18))
 
 		if self.phase == "enter" and now - phaseAt >= T.enter + T.look and self.prepared then
@@ -914,7 +1099,12 @@ function CounterRestore.start(o: Options): any
 				assistAlong += SCRUB.assist * dt
 				local z = zones[assistZone]
 				local u, v, over = RestorePlan.assistPath(z, assistAlong)
+				local was = spongeAt
 				spongeAt = screenOf(u, v)
+				rubSpeed = math.max(rubSpeed, SCRUB.assist)
+				if not fresh then
+					popAlong(was, spongeAt)
+				end
 				rub(spongeAt, fresh)
 				if over and not ready then
 					assistZone = RestorePlan.dirtiest(cover)
@@ -975,12 +1165,19 @@ function CounterRestore.start(o: Options): any
 			spongeTilt *= 0.11 ^ dt
 			local s = spongeSize()
 			sponge.Position = UDim2.fromOffset(spongeAt.X, spongeAt.Y)
-			sponge.Size = UDim2.fromOffset(s.X * (1 + 0.065 * spongePress), s.Y * (1 - 0.13 * spongePress))
+			-- Soft where the board is rigid: it stretches along a fast rub and wobbles when pressed or let go.
+			jellyX, jellyV = RestorePlan.jelly(jellyX, jellyV, dt)
+			rubSpeed *= 0.02 ^ dt
+			local S = RestorePlan.SPONGE
+			local fast = if reduced then 0 else math.clamp(rubSpeed / S.fast, 0, 1)
+			local wob = if reduced then 0 else S.wobble * jellyX
+			sponge.Size = UDim2.fromOffset(s.X * (1 + 0.065 * spongePress + S.stretch * fast - wob), s.Y * (1 - 0.13 * spongePress - S.thin * fast + wob))
 			sponge.Rotation = -7 + spongeTilt + (if down or reduced then 0 else 5 * math.sin((now - phaseAt) * 3))
 		end
 
 		flush()
 		effects(now)
+		floats(now)
 	end
 
 	-- ------------------------------------------------------------------ ends
@@ -1011,6 +1208,9 @@ function CounterRestore.start(o: Options): any
 		for _, mesh in frontMeshes do
 			mesh:Destroy()
 		end
+		for _, effect in buzzes do
+			effect:Destroy()
+		end
 		counter.LocalTransparencyModifier = 0
 		counter.Transparency = 0
 		camera.FieldOfView = fov0
@@ -1038,6 +1238,11 @@ function CounterRestore.start(o: Options): any
 			flush()
 		end
 		table.clear(bits)
+		table.clear(floaters)
+		for _, pip in pips do
+			pip.gui:Destroy()
+		end
+		table.clear(pips)
 		fxLayer:ClearAllChildren()
 		table.clear(spare.foam)
 		table.clear(spare.bubble)

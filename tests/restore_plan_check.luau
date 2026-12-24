@@ -300,6 +300,31 @@ do
 	check("an end cabinet's wipe runs past the counter's end", lo, -RestorePlan.SCRUB.past)
 	check("and a little onto the upright beside it", hi, -0.6 + RestorePlan.SCRUB.onto)
 end
+-- Play: pops, the soft sponge and the camera's lean (24 Dec 2026).
+do
+	check("the first pop is the scale's first note", RestorePlan.popPitch(1), 1)
+	check("pops climb", RestorePlan.popPitch(3) > RestorePlan.popPitch(2), true)
+	check("and stay at the octave", RestorePlan.popPitch(40), 2)
+	check("a swipe through a bubble pops it", RestorePlan.pops(0, 0, 100, 0, 50, 12, 10), true)
+	check("a swipe well past it does not", RestorePlan.pops(0, 0, 100, 0, 50, 40, 10), false)
+	check("a tap beside it, within reach, pops it", RestorePlan.pops(60, 0, 60, 0, 50, 0, 5), true)
+	local x, v = 0, RestorePlan.SPONGE.press
+	local low = 0
+	for _ = 1, 120 do
+		x, v = RestorePlan.jelly(x, v, 1 / 60)
+		low = math.min(low, x)
+	end
+	check("a pressed sponge squashes", low < -0.05, true)
+	check("and is at rest within two seconds", math.abs(x) < 0.005 and math.abs(v) < 0.05, true)
+	local a, b = RestorePlan.jelly(0, RestorePlan.SPONGE.press, 1 / 20)
+	local c, d = RestorePlan.jelly(0, RestorePlan.SPONGE.press, 1 / 40)
+	c, d = RestorePlan.jelly(c, d, 1 / 40)
+	check("the spring does not depend on the frame rate", math.abs(a - c) < 0.01 and math.abs(b - d) < 0.3, true)
+	check("no lean before the nudge", RestorePlan.lean(0, 0.04), 0)
+	check("no lean after it", RestorePlan.lean(RestorePlan.LEAN.time, 0.04), 0)
+	check("the lean peaks early", RestorePlan.lean(0.17, 0.04) > RestorePlan.lean(0.4, 0.04), true)
+	check("and never passes its amount", RestorePlan.lean(0.17, 0.04) <= 0.04, true)
+end
 local report = string.format("restore plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(report .. "\n" .. table.concat(failures, "\n"))
