@@ -20,6 +20,7 @@ export type Kit = {
 	board: MeshPart?,
 	shadow: MeshPart?,
 	details: MeshPart?,
+	top: MeshPart?,
 	screws: { MeshPart },
 	pieces: { MeshPart },
 	scale: number, -- studs for one metre of the model
@@ -29,7 +30,36 @@ export type Kit = {
 
 -- "detail": the hinges, washers, screw holes, the pine shelf lip and the dark panel behind the
 -- crooked door. They are not enamel, so they are their own piece and scrubbing never repaints them.
-local GROUPS = { body = "body", detail = "details", board = "board", board_shadow = "shadow", screw_a = "screw1", screw_b = "screw2" }
+local GROUPS = { body = "body", top = "top", detail = "details", board = "board", board_shadow = "shadow", screw_a = "screw1", screw_b = "screw2" }
+
+-- Metres in the worn mesh's own units: the underside of the wooden top, less a hair. A face wholly
+-- above it belongs to the top.
+RestoreKit.TOP = 0.2365
+
+-- A MeshPart from a mesh that will not change again. A fixed copy costs the client far less of its
+-- room for editable things than the editable mesh does (measured in play, 24 Dec 2026: six editable
+-- pieces took 14 of the 19 picture-sized units the client had; fixed, they took none), so the
+-- editable mesh is destroyed as soon as the copy exists. Where no copy can be made the mesh goes
+-- into `held`, for the caller to destroy with the part.
+function RestoreKit.fixed(mesh: EditableMesh, held: { EditableMesh }): MeshPart?
+	local content = Content.fromObject(mesh)
+	local ok, result, copy = pcall(function()
+		return AssetService:CreateDataModelContentAsync(content)
+	end)
+	local fixed = ok and result == Enum.CreateContentResult.Success
+	if fixed then
+		content = copy
+	end
+	local built, part = pcall(function()
+		return AssetService:CreateMeshPartAsync(content, { CollisionFidelity = Enum.CollisionFidelity.Box })
+	end)
+	if fixed or not built or not part then
+		mesh:Destroy()
+	else
+		table.insert(held, mesh)
+	end
+	return if built then part else nil
+end
 
 -- worn: the worn counter as it stands in the room (a MeshPart on an uploaded mesh).
 -- parts: the loose parts to tell apart (centre and size in the model's metres).
@@ -100,11 +130,19 @@ function RestoreKit.split(worn: MeshPart, parts: { Part }): Kit?
 	end
 
 	-- Which group each loose part belongs to. Anything not recognised stays on the body.
-	local groups: { [string]: { number } } = { body = {}, details = {}, board = {}, shadow = {}, screw1 = {}, screw2 = {} }
+	-- The wooden top is its own piece (the widest island, and the highest of those): it stays as it is
+	-- when the front is exchanged for the clean one.
+	local topOf: Loose? = nil
+	for _, l in loose do
+		if l.hi.X - l.lo.X > 0.9 * worn.MeshSize.X and (not topOf or l.lo.Y > topOf.lo.Y) then
+			topOf = l
+		end
+	end
+	local groups: { [string]: { number } } = { body = {}, top = {}, details = {}, board = {}, shadow = {}, screw1 = {}, screw2 = {} }
 	local matched, unmatched = 0, 0
 	for _, l in loose do
 		local centre, size = (l.lo + l.hi) / 2, l.hi - l.lo
-		local role = "body"
+		local role = if l == topOf then "top" else "body"
 		local best = 0.004
 		for _, p in parts do
 			if math.abs(p.tris - #l.faces) <= 4 then
@@ -125,6 +163,7 @@ function RestoreKit.split(worn: MeshPart, parts: { Part }): Kit?
 
 	-- One new mesh per group, copied triangle for triangle, centred on its own box and in studs.
 	local pieces: { MeshPart } = {}
+	local meshes: { EditableMesh } = {}
 	local function make(name: string, list: { number }): MeshPart?
 		if #list == 0 then
 			return nil
@@ -177,11 +216,9 @@ function RestoreKit.split(worn: MeshPart, parts: { Part }): Kit?
 			mesh:SetFaceNormals(face, nn)
 			mesh:SetFaceUVs(face, nu)
 		end
-		local built, part = pcall(function()
-			return AssetService:CreateMeshPartAsync(Content.fromObject(mesh), { CollisionFidelity = Enum.CollisionFidelity.Box })
-		end)
-		if not built or not part then
-			warn("[RestoreKit] no part for " .. name .. ": " .. tostring(part))
+		local part = RestoreKit.fixed(mesh, meshes)
+		if not part then
+			warn("[RestoreKit] no part for " .. name)
 			return nil
 		end
 		part.Name = "restore_" .. name
@@ -208,6 +245,7 @@ function RestoreKit.split(worn: MeshPart, parts: { Part }): Kit?
 	local board = make("board", groups.board)
 	local shadow = make("shadow", groups.shadow)
 	local details = make("details", groups.details)
+	local top = make("top", groups.top)
 	local screws: { MeshPart } = {}
 	for i, name in { "screw1", "screw2" } do
 		local s = make(name, groups[name])
@@ -222,6 +260,7 @@ function RestoreKit.split(worn: MeshPart, parts: { Part }): Kit?
 		board = board,
 		shadow = shadow,
 		details = details,
+		top = top,
 		screws = screws,
 		pieces = pieces,
 		scale = scale,
@@ -230,6 +269,10 @@ function RestoreKit.split(worn: MeshPart, parts: { Part }): Kit?
 				p:Destroy()
 			end
 			table.clear(self.pieces)
+			for _, mesh in meshes do
+				mesh:Destroy()
+			end
+			table.clear(meshes)
 		end,
 		stats = { faces = #faces, matched = matched, unmatched = unmatched, seconds = os.clock() - began, board = #groups.board, shadow = #groups.shadow, screw1 = #groups.screw1, screw2 = #groups.screw2 },
 	}
@@ -242,6 +285,56 @@ end
 -- the counter, and in the clean counter's picture at the nearest point of the clean counter's
 -- surface. A cross-check of the packed data, and the proof's source while that data is not in
 -- the place. Returns nil when the meshes cannot be read.
+-- The approved clean counter without its wooden top, as one fixed piece standing where `like`
+-- stands: what the front becomes when the scrub is finished, with the clean model's own faces and
+-- maps. The worn top stays until it is wiped. The approved model itself is not touched: the faces
+-- come from a copy of its mesh.
+function RestoreKit.front(clean: MeshPart, like: MeshPart, held: { EditableMesh }): MeshPart?
+	local ok, mesh = pcall(function()
+		return AssetService:CreateEditableMeshAsync(clean.MeshContent)
+	end)
+	if not ok or not mesh then
+		return nil
+	end
+	local line = RestoreKit.TOP * clean.MeshSize.Y / like.MeshSize.Y
+	local lo, hi = Vector3.one * math.huge, Vector3.one * -math.huge
+	for _, f in mesh:GetFaces() do
+		local corners = mesh:GetFaceVertices(f)
+		local low = math.huge
+		for _, v in corners do
+			low = math.min(low, mesh:GetPosition(v).Y)
+		end
+		if low >= line then
+			mesh:RemoveFace(f)
+		else
+			for _, v in corners do
+				local p = mesh:GetPosition(v)
+				lo, hi = lo:Min(p), hi:Max(p)
+			end
+		end
+	end
+	mesh:RemoveUnused()
+	local centre = (lo + hi) / 2
+	local scale = clean.Size / clean.MeshSize
+	for _, v in mesh:GetVertices() do
+		mesh:SetPosition(v, (mesh:GetPosition(v) - centre) * scale)
+	end
+	local part = RestoreKit.fixed(mesh, held)
+	if not part then
+		return nil
+	end
+	part.Name = "restore_front"
+	part.Anchored = true
+	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
+	part.CastShadow = clean.CastShadow
+	part.Material = clean.Material
+	part.Color = clean.Color
+	part.CFrame = like.CFrame * CFrame.new(centre * scale)
+	RestoreKit.wear(part, clean)
+	return part
+end
 function RestoreKit.paintMap(worn: MeshPart, clean: MeshPart): buffer?
 	local ok, wm, cm = pcall(function()
 		return AssetService:CreateEditableMeshAsync(worn.MeshContent), AssetService:CreateEditableMeshAsync(clean.MeshContent)
@@ -325,18 +418,36 @@ end
 -- The body's look with its colour picture replaced by one that can be painted on; the other
 -- maps (normal, roughness, metalness) stay the approved model's own. Returns the look, or nil
 -- when it could not be made (the body then keeps the plain picture as its texture).
-function RestoreKit.paintable(body: MeshPart, like: MeshPart, picture: EditableImage): (SurfaceAppearance?, string?, { EditableImage })
+-- Gives each of `parts` a look whose colour is `picture`, so painting the picture repaints them,
+-- with the model's own bump, roughness and metal maps beside it. Returns why it could not (the
+-- parts then wear the plain picture) and the pictures it holds, for the caller to destroy.
+function RestoreKit.paintable(parts: { MeshPart }, like: MeshPart, picture: EditableImage): (string?, { EditableImage })
 	local kept: { EditableImage } = {}
+	local looks: { SurfaceAppearance } = {}
+	local function plain(why: string): (string?, { EditableImage })
+		for _, made in looks do
+			made:Destroy()
+		end
+		for _, image in kept do
+			image:Destroy()
+		end
+		table.clear(kept)
+		for _, part in parts do
+			part.TextureContent = Content.fromObject(picture)
+		end
+		return why, kept
+	end
 	local look = like:FindFirstChildOfClass("SurfaceAppearance")
 	if not look then
-		body.TextureContent = Content.fromObject(picture)
-		return nil, "the model has no surface look", kept
+		return plain("the model has no surface look")
 	end
 	-- The engine builds a look only from pictures held in memory (found in play, 24 Dec 2026:
-	-- "NormalMap value should be an EditableImage Content"), so the bump, roughness and metal
-	-- maps are read in too, no larger than the painted picture. The caller destroys them.
+	-- "NormalMap value should be an EditableImage Content"; an asset's own map and a fixed copy
+	-- were both refused), so the other maps are read in too. They never change, and a client's
+	-- room for such pictures is small, so they are held small: the bump map at 512 a side at
+	-- most, the two single-channel maps at 256.
 	local maps: { [string]: Content } = { ColorMap = Content.fromObject(picture) }
-	local function keep(key: string, content: Content)
+	local function keep(key: string, content: Content, limit: number)
 		if content == Content.none or content.SourceType == Enum.ContentSourceType.None then
 			return
 		end
@@ -346,11 +457,12 @@ function RestoreKit.paintable(body: MeshPart, like: MeshPart, picture: EditableI
 		if not ok or not image then
 			return
 		end
-		if image.Size.X > picture.Size.X then
-			local small = AssetService:CreateEditableImage({ Size = picture.Size })
+		local want = math.min(limit, picture.Size.X)
+		if image.Size.X > want then
+			local small = AssetService:CreateEditableImage({ Size = Vector2.new(want, want) })
 			if small then
-				local k = picture.Size.X / image.Size.X
-				small:DrawImageTransformed(picture.Size / 2, Vector2.new(k, k), 0, image, { CombineType = Enum.ImageCombineType.Overwrite })
+				local k = want / image.Size.X
+				small:DrawImageTransformed(Vector2.new(want / 2, want / 2), Vector2.new(k, k), 0, image, { CombineType = Enum.ImageCombineType.Overwrite })
 				image:Destroy()
 				image = small
 			end
@@ -358,24 +470,22 @@ function RestoreKit.paintable(body: MeshPart, like: MeshPart, picture: EditableI
 		table.insert(kept, image)
 		maps[key] = Content.fromObject(image)
 	end
-	keep("NormalMap", look.NormalMapContent)
-	keep("RoughnessMap", look.RoughnessMapContent)
-	keep("MetalnessMap", look.MetalnessMapContent)
-	local ok, made = pcall(function()
-		return AssetService:CreateSurfaceAppearanceAsync(maps)
-	end)
-	if not ok or not made then
-		warn("[RestoreKit] no paintable look: " .. tostring(made))
-		for _, image in kept do
-			image:Destroy()
+	keep("NormalMap", look.NormalMapContent, 512)
+	keep("RoughnessMap", look.RoughnessMapContent, 256)
+	keep("MetalnessMap", look.MetalnessMapContent, 256)
+	for _, part in parts do
+		local ok, made = pcall(function()
+			return AssetService:CreateSurfaceAppearanceAsync(maps)
+		end)
+		if not ok or not made then
+			warn("[RestoreKit] no paintable look: " .. tostring(made))
+			return plain(tostring(made))
 		end
-		table.clear(kept)
-		body.TextureContent = Content.fromObject(picture)
-		return nil, tostring(made), kept
+		made.AlphaMode = look.AlphaMode
+		made.Parent = part
+		table.insert(looks, made)
 	end
-	made.AlphaMode = look.AlphaMode
-	made.Parent = body
-	return made, nil, kept
+	return nil, kept
 end
 
 return RestoreKit

@@ -345,6 +345,9 @@ function CounterRestore.start(o: Options): any
 	local kit: RestoreKit.Kit? = nil
 	local picture: EditableImage? = nil
 	local lookImages: { EditableImage } = {}
+	local front: MeshPart? = nil
+	local frontMeshes: { EditableMesh } = {}
+	local renewed = false
 	local map: RestorePaint.Map? = nil
 	local flushBuffer: buffer? = nil
 	local rig: RestorePlan.Rig? = nil
@@ -390,7 +393,9 @@ function CounterRestore.start(o: Options): any
 		if cleanImage then
 			cleanImage:Destroy()
 		end
-		local limit = o.pictureLimit
+		-- A client holds editable pictures no larger than 1024 a side (Studio allows more), and the paint
+		-- map is made for that size.
+		local limit = o.pictureLimit or 1024
 		if image and limit and size > limit then
 			-- A smaller copy to paint on: a quarter of the texels to find, mix and send each frame.
 			local small = AssetService:CreateEditableImage({ Size = Vector2.new(limit, limit) })
@@ -419,18 +424,23 @@ function CounterRestore.start(o: Options): any
 				self.stats["kit_" .. k] = v
 			end
 			if picture then
-				local _, why, kept = RestoreKit.paintable(made.body, counter, picture)
+				local why, kept = RestoreKit.paintable(if made.top then { made.body, made.top } else { made.body }, counter, picture)
 				lookImages = kept
-				self.look = if why then "plain picture: " .. why else "with its maps"
-			else
-				RestoreKit.wear(made.body, counter)
+				self.look = if why then "plain picture: " .. why else "with " .. tostring(#kept) .. " of its maps"
 			end
 			for _, piece in made.pieces do
-				if piece ~= made.body then
+				if not (picture and (piece == made.body or piece == made.top)) then
 					RestoreKit.wear(piece, counter)
 				end
 				piece.Parent = counter.Parent
 			end
+			-- What the front becomes at the end: the approved clean counter's own faces, without its top.
+			front = RestoreKit.front(o.clean, counter, frontMeshes)
+			if front then
+				front.Transparency = 1
+				front.Parent = counter.Parent
+			end
+			self.stats.front = if front then 1 else 0
 			if made.board then
 				boardRest = cf:ToObjectSpace(made.board.CFrame)
 			end
@@ -492,10 +502,26 @@ function CounterRestore.start(o: Options): any
 	local pointer: { kind: string, object: InputObject?, from: Vector2, at: Vector2, began: number, far: number, moved: number }? = nil
 
 	-- Light over a patch of the counter's front (a cabinet, or all of it), on the kit's own sheen.
-	local function gleam(u0: number, v0: number, u1: number, v1: number, life: number, delay: number)
+	-- A patch of the screen over part of the counter's front (a cabinet, or all of it), for light.
+	local function patchOf(u0: number, v0: number, u1: number, v1: number): Frame
 		local a, b = screenOf(u0, v1), screenOf(u1, v0)
-		local host = Ui.new("Frame", { Name = "Gleam", BackgroundTransparency = 1, Position = UDim2.fromOffset(a.X, a.Y), Size = UDim2.fromOffset(b.X - a.X, b.Y - a.Y), ZIndex = 3, Parent = fxLayer })
+		return Ui.new("Frame", { Name = "Gleam", BackgroundTransparency = 1, Position = UDim2.fromOffset(a.X, a.Y), Size = UDim2.fromOffset(b.X - a.X, b.Y - a.Y), ZIndex = 3, Parent = fxLayer })
+	end
+	local function gleam(host: Frame, life: number, delay: number)
 		Shine.sheen(nil, host, { life = life, delay = delay, z = 3, peak = 0.42, corner = UDim.new(0, 8), angle = 20 })
+	end
+	-- The front becomes the approved clean counter itself, with its own faces and maps; the worn wooden
+	-- top stays. The crooked door, its hinges and the shelf's plank go with the old front.
+	local function renew()
+		if renewed or not front or not kit then
+			return
+		end
+		renewed = true
+		front.Transparency = 0
+		kit.body.Transparency = 1
+		if kit.details then
+			kit.details.Transparency = 1
+		end
 	end
 	-- A cabinet is done: a ring, twinkles, a sheen and a note that climbs with each one.
 	local function cheer(i: number)
@@ -520,7 +546,7 @@ function CounterRestore.start(o: Options): any
 		local at = UDim2.fromOffset(mid.X, mid.Y)
 		Shine.ring(nil, fxLayer, { at = at, from = wide * 0.35, to = wide * 1.15, life = 0.5, colour = Shine.MINT, peak = 0.15, z = 4 })
 		Shine.burst(nil, fxLayer, { at = at, count = 9, from = wide * 0.12, to = wide * 0.5, size = math.max(14, wide * 0.085), colours = { LOOK.foam, Shine.MINT, Shine.GOLD }, z = 4, seed = 40 + i, life = 0.7, stagger = 0.18 })
-		gleam(z.u0, z.v0, z.u1, z.v1, 0.5, T.cabinet * 0.6)
+		gleam(patchOf(z.u0, z.v0, z.u1, z.v1), 0.5, T.cabinet * 0.6)
 	end
 	-- All of them are done: a sheen across the whole front, twinkles on each cabinet in turn, confetti.
 	local function celebrate()
@@ -529,7 +555,9 @@ function CounterRestore.start(o: Options): any
 		end
 		local view = viewSize()
 		local k = view.Y / 1080
-		gleam(-1.96, -0.36, 1.96, 0.22, 0.85, 0.1)
+		local whole = patchOf(-1.96, -0.36, 1.96, 0.22)
+		Shine.flash(nil, whole, { life = 0.45, z = 3, peak = 0.25, corner = UDim.new(0, 8) })
+		gleam(whole, 0.85, 0.12)
 		for i, z in zones do
 			local mid = screenOf((z.u0 + z.u1) / 2, (z.v0 + z.v1) / 2)
 			local wide = (z.u1 - z.u0) * perMetre
@@ -568,6 +596,7 @@ function CounterRestore.start(o: Options): any
 			sponge.Visible = false
 			pointer = nil
 			held = false
+			renew()
 			celebrate()
 		elseif phase == "done" then
 			sponge.Visible = false
@@ -973,6 +1002,12 @@ function CounterRestore.start(o: Options): any
 		for _, image in lookImages do
 			image:Destroy()
 		end
+		if front then
+			front:Destroy()
+		end
+		for _, mesh in frontMeshes do
+			mesh:Destroy()
+		end
 		counter.LocalTransparencyModifier = 0
 		counter.Transparency = 0
 		camera.FieldOfView = fov0
@@ -994,6 +1029,7 @@ function CounterRestore.start(o: Options): any
 				piece.Transparency = 1
 			end
 		end
+		renew()
 		if map then
 			RestorePaint.wipe(map, RestorePaint.FRONT, -wipeHi, -wipeLo, 1)
 			flush()
