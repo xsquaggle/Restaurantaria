@@ -76,7 +76,15 @@ export type Hooks = {
 	screen: (() -> ())?,
 	-- The level-up (LevelUpCard, Sounds): one beat of it, as a voice ("note", "bell", "thump",
 	-- "whoosh", "tick", "clink"), a pitch (a playback speed: the notes of one scale) and a gain.
-	cue: ((voice: string, pitch: number, gain: number) -> ())?,
+	-- `group` (optional) is what stops it: Motion.soundStop(group).
+	cue: ((voice: string, pitch: number, gain: number, group: string?) -> ())?,
+	-- Sound by name (the sound overhaul, 24 Dec 2026: Sounds, SoundPlan): a cue of the sheet,
+	-- with what the screen knows about the moment (a step of a run, a tier); stopping a
+	-- group's sounds; and the gate a celebration waits behind until the server has said yes.
+	sound: ((name: string, opts: any?) -> ())?,
+	soundStop: ((key: string?, fade: number?) -> ())?,
+	soundWait: ((gate: string) -> ())?,
+	soundSettle: ((gate: string, yes: boolean) -> ())?,
 }
 Motion.hooks = {} :: Hooks
 
@@ -89,6 +97,27 @@ local function hook(name: string, ...: any)
 	end
 end
 Motion.hook = hook
+
+-- Sound by what the moment means (SoundPlan.CUES): Motion.sound("oven.ready"),
+-- Motion.sound("cut.made", { step = 2 }). Silent, and harmless, when no sound is installed.
+function Motion.sound(name: string, opts: any?)
+	hook("sound", name, opts)
+end
+
+-- Ends a group's sounds with a short fade (a skipped screen takes its sounds with it).
+function Motion.soundStop(key: string?, fade: number?)
+	hook("soundStop", key, fade)
+end
+
+-- A celebration waits for the server: soundWait when the request is sent, soundSettle with
+-- the answer. A cue behind a gate nobody has opened is not played.
+function Motion.soundWait(gate: string)
+	hook("soundWait", gate)
+end
+
+function Motion.soundSettle(gate: string, yes: boolean)
+	hook("soundSettle", gate, yes)
+end
 
 function Motion.reduced(): boolean
 	local player = Players.LocalPlayer

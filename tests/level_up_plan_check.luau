@@ -14,7 +14,7 @@ local Assets = require(Shared.Assets)
 local Progression = require(Shared.Progression)
 local LevelUpPlan = require(Client.LevelUpPlan)
 local MotionPlan = require(Client.MotionPlan)
-local Sounds = require(Client.Sounds)
+local SoundPlan = require(Client.SoundPlan)
 
 local failures = {}
 local passed = 0
@@ -346,18 +346,22 @@ do
 	end
 end
 
--- Sound: every beat is a voice at a pitch. Each voice has candidates and a volume, and none is
--- louder than the coin (SOUND-STYLE: never louder for a bigger reward).
+-- Sound: every beat is a voice at a pitch. Each voice has a recording and a level, and none is
+-- louder than the coin (SOUND-STYLE: never louder for a bigger reward). Since the sound
+-- overhaul (24 Dec) the voices are presets of SoundPlan and each is a "voice.<name>" cue.
 for _, voice in { "note", "bell", "thump", "whoosh", "tick" } do
-	check(voice .. ": voice exists", Sounds.IDS[voice] ~= nil, true)
-	check(voice .. ": has a volume", type((Sounds.VOLUME :: any)[voice]), "number")
-	atMost(voice .. ": no louder than the coin", (Sounds.VOLUME :: any)[voice], Sounds.VOLUME.clink)
-	check(voice .. ": ends by itself", type(Sounds.OVER[voice]), "number")
+	local preset = SoundPlan.VOICE[voice]
+	check(voice .. ": voice exists", preset ~= nil and SoundPlan.SOURCES[preset.src] ~= nil, true)
+	check(voice .. ": has a level", type(preset.gain), "number")
+	atMost(voice .. ": no louder than the coin", preset.gain, SoundPlan.VOICE.clink.gain)
+	check(voice .. ": ends by itself", type(preset.over), "number")
+	check(voice .. ": a cue plays it", SoundPlan.CUES["voice." .. voice] ~= nil, true)
 end
-atMost("a tick is softer than a tab press", Sounds.VOLUME.tick, Sounds.VOLUME.tab)
-check("the XP count climbs notes of the scale", Sounds.CLIMB[1] == 1 and Sounds.CLIMB[#Sounds.CLIMB] == 2, true)
-for i = 2, #Sounds.CLIMB do
-	check("the XP count only climbs", Sounds.CLIMB[i] > Sounds.CLIMB[i - 1], true)
+atMost("a tick is softer than a tab press", SoundPlan.VOICE.tick.gain, SoundPlan.VOICE.tab.gain)
+local climb = (SoundPlan.CUES["summary.xp.tick"].climb :: any).scale
+check("the XP count climbs notes of the scale", climb[1] == 1 and climb[#climb] == 2, true)
+for i = 2, #climb do
+	check("the XP count only climbs", climb[i] > climb[i - 1], true)
 end
 
 local summary = string.format("level-up plan checks: %d passed, %d failed", passed, #failures)

@@ -11,7 +11,7 @@
 local Client = game:GetService("StarterPlayer").StarterPlayerScripts.Client
 local NavPlan = require(Client.NavPlan)
 local MotionPlan = require(Client.MotionPlan)
-local Sounds = require(Client.Sounds)
+local SoundPlan = require(Client.SoundPlan)
 
 local failures = {}
 local passed = 0
@@ -391,11 +391,13 @@ end
 check("an unknown tab has none", NavPlan.length("Shop"), 0)
 
 ------------------------------------------------------------------------------------------
--- Sounds: the two prototype slots have candidates from the client's own sounds (no upload,
--- no permission); the serve payoff's slots are untouched (still unchosen).
+-- Sounds: the tab's click and the screens' swish are recordings that ship inside the client
+-- (no upload, no permission), each ends itself with its slot, and the serve payoff's Done
+-- stamp is still unchosen. Since the sound overhaul (24 Dec) the sheet is SoundPlan.
 
 for _, slot in { "tab", "screen" } do
-	local ids = Sounds.IDS[slot]
+	local voice = SoundPlan.VOICE[slot]
+	local ids = SoundPlan.SOURCES[voice.src].ids
 	check(slot .. ": a list of candidates", type(ids), "table")
 	local good = type(ids) == "table" and #ids > 0
 	if type(ids) == "table" then
@@ -404,13 +406,16 @@ for _, slot in { "tab", "screen" } do
 		end
 	end
 	check(slot .. ": client sounds only", good, true)
-	check(slot .. ": has a volume", type((Sounds.VOLUME :: any)[slot]), "number")
+	check(slot .. ": has a level", type(voice.gain), "number")
+	check(slot .. ": a cue asks for it", SoundPlan.CUES[SoundPlan.HOOK[slot]] ~= nil, true)
 end
-check("the swish is quieter than the click", Sounds.VOLUME.screen < Sounds.VOLUME.tab, true)
-check("the click is no louder than the coin", Sounds.VOLUME.tab <= Sounds.VOLUME.clink, true)
+check("the swish is quieter than the click", SoundPlan.VOICE.screen.gain < SoundPlan.VOICE.tab.gain, true)
+check("the click is no louder than the coin", SoundPlan.VOICE.tab.gain <= SoundPlan.VOICE.clink.gain, true)
+check("the click is over within its slot", SoundPlan.VOICE.tab.over, T.clickOver)
+check("the swish is over with the change", SoundPlan.VOICE.screen.over, T.swishOver)
 -- The clink was chosen on 16 Dec (DECISIONS.md: keep "VC coin clink 1" from the place).
-check("clink is chosen", Sounds.IDS.clink ~= "", true)
-check("stamp still unchosen", Sounds.IDS.stamp, "")
+check("clink is chosen", (SoundPlan.SOURCES.coin.ids[1] or "") ~= "", true)
+check("stamp still unchosen", #SoundPlan.CUES["receipt.stamp"].layers, 0)
 
 local summary = string.format("nav plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then

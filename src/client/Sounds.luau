@@ -1,210 +1,158 @@
 --!strict
--- Sound slots. Astra's SOUND-STYLE.md sets the character: small, rounded, short sounds around
--- the loudness of a press, never louder for a bigger reward, and everything still reads with
--- the sound off.
+-- Sound behind Motion's hooks (sound overhaul, Phase 1, 24 Dec 2026). What plays is written
+-- in SoundPlan (the cue sheet), how it is played in SoundEngine (limits, buses, gates, volume)
+-- and through what in SoundDriver. This module only joins them to the game: it starts the
+-- engine and fills the hooks the screens call.
 --
--- The serve payoff (Lawson 2026-12-02: coins that "count up with the satisfying clink
--- sound"): a small, rounded, bright-but-soft coin tink (60 to 120 ms, never one sound per
--- coin, very small pitch steps that reset with each payout) and one soft paper thump as the
--- Done stamp lands. No sound has been chosen for these yet: an id stays empty until candidates
--- from the Roblox library have been auditioned in Studio, and an empty slot is silent.
+-- A screen asks for a sound by what the moment means:
+--   Motion.sound("oven.ready")                       a cue of SoundPlan.CUES
+--   Motion.sound("cut.made", { step = 2 })           the second of a run
+--   Motion.soundStop("levelup")                      a skipped screen takes its sounds with it
+--   Motion.soundWait("perk") / Motion.soundSettle("perk", accepted)
+--                                                    a celebration waits for the server's yes
+-- The hooks of before (press, tab, screen, clink, stamp, coinTick, xpTick, impact, complete
+-- and cue, a voice at a pitch) still work and now go through the same engine: SoundPlan.HOOK
+-- says which cue each of them asks for, and a voice is a "voice.<name>" cue.
 --
--- Between screens (Lawson 2026-12-03, PROTOTYPE, played only while NavPlan.SCREEN_CHANGE is
--- on): `tab`, the "cushioned wooden/card click, a tiny rounded tap" of an accepted tab press
--- (35 to 80 ms, the reference level), and `screen`, a soft, quiet swish as the screens change.
--- Their candidates are sounds that ship inside the Roblox client (rbxasset), so they need no
--- upload and no permission. PROPOSALS: nobody has heard them in this game yet, and they were
--- picked by name without Studio. A slot may list several candidates; the first that loads is
--- the one played (the client's file names differ between .wav and .mp3 across versions), and
--- a slot none of whose candidates load stays silent. Replace or reorder after an audition.
--- Studio check 2026-12-03: all of them load; clickfast.wav is 288 ms long and swoosh.wav
--- 432 ms (350 ms at its speed), both longer than the slot asks for, so each slot now ends its
--- sound itself (Sounds.OVER): a fade over the tail, done by the limit. Still unheard by Lawson.
+-- History, kept because the choices still stand. The coin is "VC coin clink 1" (kept on
+-- 16 Dec, DECISIONS.md). The click and the swoosh ship inside the Roblox client (rbxasset), so
+-- they need no upload and no permission (Lawson 2026-12-03, the between-screens prototype;
+-- Studio check that day: clickfast.wav is 288 ms and swoosh.wav 432 ms, so their slots end
+-- them early). The two notes are single notes from MuseScore General in the Roblox library
+-- (level-up, 21 Dec). The Done stamp has no sound chosen and is silent. NOBODY HAS HEARD ANY
+-- OF IT ON THE CLAUDE SIDE: Lawson judges sound by ear.
 --
--- The level-up (Lawson 2026-12-20: sound design left to Claude; his approved sequence of
--- 2026-12-21): every beat of it is a cue, a voice at a pitch and a gain (Motion.hooks.cue,
--- fired by LevelUpCard on its own clock). The voices are few and all tuned to one scale (C, the
--- five notes C D E G A), so beats that land together make a chord and a run of beats climbs:
--- richer toward the landing and the pick, never louder for a bigger reward.
---   note   a marimba note (the sample is C4, played an octave up): letters, names, the pick
---   bell   a vibraphone note (C5): the landing, the pick, the level pill
---   thump  the marimba two octaves down: a soft low knock under a landing
---   whoosh the client's swoosh: the summary dropping, the panel unfolding, the reward flying
---   tick   the tab's cushioned click: the old number worrying, cards dealt, a card pressed
---   clink  the coin clink: Bigger tips
--- The two notes are single notes from MuseScore General (MIT licence) in the Roblox library,
--- uploaded by a verified creator; if one does not load, the temple block of the earlier card
--- stands in. PROPOSALS: checked in Studio for loading and length only. Nobody has heard them in
--- the game; Lawson judges them by ear.
---
--- The slots of the shift summary (same voices, same key; PROPOSALS, unheard): `press`, a
--- button going down (the tab click, quieter; a tab does not click twice); `coinTick` and
--- `xpTick`, the count-ups (a soft clink; a marimba note that climbs the scale a little and
--- stops); `impact`, something landing (a low knock); `complete`, a count finishing (two notes).
+-- Studio-only test switches (LocalPlayer attributes; ignored in a live game):
+--   RestaurantariaSoundDriver  "graph" or "classic": play through that driver alone
+--   RestaurantariaSoundLog     true: RestaurantariaSoundReport is kept filled with the log
+--                              (every slot loaded or missing, every cue asked and played)
 
-local SoundService = game:GetService("SoundService")
-local TweenService = game:GetService("TweenService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 
 local Motion = require(script.Parent.Motion)
-local NavPlan = require(script.Parent.NavPlan)
+local SoundDriver = require(script.Parent.SoundDriver)
+local SoundEngine = require(script.Parent.SoundEngine)
+local SoundPlan = require(script.Parent.SoundPlan)
 
 local Sounds = {}
 
--- "rbxassetid://<id>" or "rbxasset://sounds/<file>" once chosen; "" is silent. A list is a set
--- of candidates in order of preference.
-Sounds.IDS = {
-	clink = "rbxassetid://73232555352581", -- proposal: "VC coin clink 1" (Vanta Systems), not yet heard by Lawson
-	stamp = "",
-	tab = { "rbxasset://sounds/clickfast.wav", "rbxasset://sounds/clickfast.mp3", "rbxasset://sounds/switch.wav", "rbxasset://sounds/switch.mp3" },
-	screen = { "rbxasset://sounds/swoosh.wav", "rbxasset://sounds/swoosh.mp3" },
-	-- The voices (see above).
-	note = { "rbxassetid://108443995904245", "rbxassetid://9120917438" }, -- "MIDI Marimba_C4"
-	bell = { "rbxassetid://112438902160302", "rbxassetid://108443995904245" }, -- "MIDI Vibraphone_C5"
-	thump = { "rbxassetid://108443995904245", "rbxassetid://9120917438" },
-	whoosh = { "rbxasset://sounds/swoosh.wav", "rbxasset://sounds/swoosh.mp3" },
-	tick = { "rbxasset://sounds/clickfast.wav", "rbxasset://sounds/clickfast.mp3", "rbxasset://sounds/switch.wav", "rbxasset://sounds/switch.mp3" },
-} :: { [string]: string | { string } }
--- Starting values to tune in audition: the swish sits well under the click.
-Sounds.VOLUME = { clink = 0.45, stamp = 0.5, tab = 0.3, screen = 0.14, note = 0.3, bell = 0.2, thump = 0.42, whoosh = 0.13, tick = 0.2 }
--- Playback speed of a slot (1 when absent): the swish a little quicker and higher (the file
--- then runs 350 ms; Sounds.OVER ends it with the 220 ms change).
-Sounds.SPEED = { screen = 1.25, note = 2, thump = 0.5 } :: { [string]: number }
--- Seconds after which a slot's sound is over, whatever the file's length (absent: the whole
--- file plays). The volume fades to nothing over the last NavPlan.T.soundFade of it. PROPOSAL,
--- unheard: remove a line here to hear the candidate whole.
-Sounds.OVER = { tab = NavPlan.T.clickOver, screen = NavPlan.T.swishOver, note = 0.7, bell = 1.1, thump = 0.55, whoosh = 0.4, tick = NavPlan.T.clickOver } :: { [string]: number }
--- Each later clink of one payout plays this much higher, reset with the next payout (at most
--- four beats: +9 %, "very small bounded pitch steps"). A starting value to tune in audition.
-Sounds.PITCH_STEP = 0.03
--- The count-ups of the summary: a tick of XP climbs these notes of the scale (playback speeds)
--- one step every few ticks and stays on the last; a pause starts it again.
-Sounds.CLIMB = { 1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2 }
-Sounds.CLIMB_EVERY = 3
-Sounds.CLIMB_RESET = 0.6
+local engine: SoundEngine.Engine? = nil
 
-local installed = false
+-- The running engine (nil before install).
+function Sounds.engine(): SoundEngine.Engine?
+	return engine
+end
 
--- Fills Motion's hooks for the slots that have a sound. Safe to call more than once.
+-- The player's own controls. Safe before install: the values are kept and applied then.
+local wanted = { volume = SoundPlan.VOLUME_DEFAULT, muted = false }
+
+function Sounds.setVolume(volume: number)
+	wanted.volume = math.clamp(volume, 0, 1)
+	if engine then
+		engine:setVolume(wanted.volume)
+	end
+end
+
+function Sounds.setMuted(muted: boolean)
+	wanted.muted = muted
+	if engine then
+		engine:setMuted(muted)
+	end
+end
+
+function Sounds.volume(): number
+	return wanted.volume
+end
+
+function Sounds.muted(): boolean
+	return wanted.muted
+end
+
+-- Starts the engine and fills Motion's hooks. Safe to call more than once.
 function Sounds.install()
-	if installed then
+	if engine then
 		return
 	end
-	installed = true
-	local made: { [string]: { Sound } } = {}
-	for name, ids in Sounds.IDS do
-		local list: { string } = if type(ids) == "table" then ids else { ids :: string }
-		for i, id in list do
-			if id ~= "" then
-				local s = Instance.new("Sound")
-				s.Name = string.format("Sfx_%s_%d", name, i)
-				s.SoundId = id
-				s.Volume = (Sounds.VOLUME :: any)[name] or 0.5
-				s.Parent = SoundService
-				made[name] = made[name] or {}
-				table.insert(made[name], s)
-			end
-		end
+	local player = Players.LocalPlayer
+	local studio = RunService:IsStudio()
+	local prefer = if studio and player then player:GetAttribute("RestaurantariaSoundDriver") else nil
+	local e = SoundEngine.new({
+		driver = SoundDriver.auto(if type(prefer) == "string" then prefer else nil),
+		reduced = Motion.reduced,
+	})
+	engine = e
+	e:start()
+	e:setVolume(wanted.volume)
+	e:setMuted(wanted.muted)
+
+	local hooks = Motion.hooks
+	local HOOK = SoundPlan.HOOK
+	hooks.sound = function(name: string, opts: any?)
+		e:play(name, opts)
 	end
-	-- The first candidate of a slot that has loaded (nil while none has: silence).
-	local function ready(name: string): Sound?
-		for _, s in made[name] or {} do
-			if s.IsLoaded and s.TimeLength > 0 then
-				return s
-			end
-		end
-		return nil
+	hooks.soundStop = function(key: string?, fade: number?)
+		e:stop(key, fade)
 	end
-	-- A copy per play, so close beats never cut each other off.
-	local function play(name: string, speed: number, gain: number?)
-		local s = ready(name)
-		if not s then
-			return
-		end
-		local c = s:Clone()
-		c.Volume = s.Volume * (gain or 1)
-		c.PlaybackSpeed = speed * (Sounds.SPEED[name] or 1)
-		c.Parent = SoundService
-		c.Ended:Once(function()
-			c:Destroy()
+	hooks.soundWait = function(gate: string)
+		e:wait(gate)
+	end
+	hooks.soundSettle = function(gate: string, yes: boolean)
+		e:settle(gate, yes == true)
+	end
+	-- The hooks of before.
+	hooks.cue = function(voice: string, pitch: number, gain: number, group: string?)
+		e:play("voice." .. tostring(voice), { pitch = pitch, gain = SoundPlan.db(gain or 1), group = group })
+	end
+	hooks.press = function()
+		e:play(HOOK.press)
+	end
+	hooks.tab = function()
+		e:play(HOOK.tab)
+	end
+	hooks.screen = function()
+		e:play(HOOK.screen)
+	end
+	hooks.clink = function(beat: number, beats: number)
+		e:play(HOOK.clink, { step = beat, of = beats })
+	end
+	hooks.stamp = function()
+		e:play(HOOK.stamp)
+	end
+	hooks.coinTick = function(_n: number)
+		e:play(HOOK.coinTick)
+	end
+	hooks.xpTick = function(_n: number)
+		e:play(HOOK.xpTick)
+	end
+	hooks.impact = function(name: string)
+		e:play((HOOK.impact :: any)[name] or HOOK.impact.other)
+	end
+	hooks.complete = function(name: string)
+		e:play((HOOK.complete :: any)[name] or HOOK.complete.other)
+	end
+
+	if studio then
+		-- Once things have had time to load: what the sheet gets wrong and what never loaded.
+		task.delay(8, function()
+			for _, problem in SoundPlan.problems() do
+				warn("[Sound] cue sheet: " .. problem)
+			end
+			local missing = e:missing()
+			if #missing > 0 then
+				warn("[Sound] not loaded: " .. table.concat(missing, ", "))
+			end
 		end)
-		c:Play()
-		local over = Sounds.OVER[name]
-		if over then
-			local fade = over * NavPlan.T.soundFade
-			local out = TweenInfo.new(fade, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, over - fade)
-			TweenService:Create(c, out, { Volume = 0 }):Play()
-			task.delay(over, function()
-				-- Still there: the file is longer than the slot allows.
-				if c.Parent then
-					c:Destroy()
+		if player then
+			task.spawn(function()
+				while true do
+					task.wait(2)
+					if player:GetAttribute("RestaurantariaSoundLog") == true then
+						player:SetAttribute("RestaurantariaSoundReport", e:report())
+					end
 				end
 			end)
 		end
-	end
-	if made.clink then
-		Motion.hooks.clink = function(beat: number, _beats: number)
-			play("clink", 1 + (beat - 1) * Sounds.PITCH_STEP)
-		end
-	end
-	if made.stamp then
-		Motion.hooks.stamp = function()
-			play("stamp", 1)
-		end
-	end
-	if made.screen then
-		Motion.hooks.screen = function()
-			play("screen", 1)
-		end
-	end
-	-- The level-up's beats: a voice at a pitch (a note of the scale as a playback speed) and a
-	-- gain (a share of the voice's own volume).
-	Motion.hooks.cue = function(voice: string, pitch: number, gain: number)
-		play(voice, pitch, gain)
-	end
-	-- A button going down. A tab plays its own click when the press is accepted, so it does not
-	-- click here as well.
-	local lastPress = -math.huge
-	Motion.hooks.press = function()
-		lastPress = os.clock()
-		play("tick", 1, 0.7)
-	end
-	if made.tab then
-		Motion.hooks.tab = function()
-			if os.clock() - lastPress > 0.3 then
-				play("tab", 1)
-			end
-		end
-	end
-	Motion.hooks.coinTick = function(_n: number)
-		play("clink", 1.06, 0.4)
-	end
-	local climb, climbAt = 0, -math.huge
-	Motion.hooks.xpTick = function(_n: number)
-		local clock = os.clock()
-		climb = if clock - climbAt > Sounds.CLIMB_RESET then 0 else climb + 1
-		climbAt = clock
-		local step = math.min(#Sounds.CLIMB, 1 + climb // Sounds.CLIMB_EVERY)
-		play("note", Sounds.CLIMB[step], 0.45)
-	end
-	Motion.hooks.impact = function(name: string)
-		if name == "coins" then
-			play("thump", 1.5, 0.6)
-		elseif name == "rank" then
-			play("thump", 1, 0.9)
-			play("note", 1, 0.6)
-		else
-			play("thump", 1, 0.7)
-		end
-	end
-	Motion.hooks.complete = function(name: string)
-		local first, second = 5 / 4, 3 / 2
-		if name == "coins" then
-			first, second = 3 / 2, 2
-		end
-		play("note", first, 0.7)
-		task.delay(0.08, function()
-			play("note", second, 0.7)
-		end)
 	end
 end
 
