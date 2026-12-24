@@ -23,7 +23,9 @@
 -- OF IT ON THE CLAUDE SIDE: Lawson judges sound by ear.
 --
 -- Studio-only test switches (LocalPlayer attributes; ignored in a live game):
---   RestaurantariaSoundDriver  "graph" or "classic": play through that driver alone
+--   RestaurantariaSoundDriver  "graph" or "classic": play through that driver alone (read once
+--                              as the game starts; also read from SoundService, where it
+--                              can be set in Edit before Play)
 --   RestaurantariaSoundLog     true: RestaurantariaSoundReport is kept filled with the log
 --                              (every slot loaded or missing, every cue asked and played)
 -- and the tools of SoundLab: the Booth (F2: hear any cue by itself), play by name, and the
@@ -31,6 +33,7 @@
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
 
 local Motion = require(script.Parent.Motion)
 local SoundDriver = require(script.Parent.SoundDriver)
@@ -79,7 +82,15 @@ function Sounds.install()
 	end
 	local player = Players.LocalPlayer
 	local studio = RunService:IsStudio()
-	local prefer = if studio and player then player:GetAttribute("RestaurantariaSoundDriver") else nil
+	-- The driver switch is read once, here. On the player it has to be there before the game
+	-- starts; on SoundService it can be set in Edit before pressing Play (and taken off after).
+	local prefer: any = nil
+	if studio then
+		prefer = if player then player:GetAttribute("RestaurantariaSoundDriver") else nil
+		if type(prefer) ~= "string" then
+			prefer = SoundService:GetAttribute("RestaurantariaSoundDriver")
+		end
+	end
 	local e = SoundEngine.new({
 		driver = SoundDriver.auto(if type(prefer) == "string" then prefer else nil),
 		reduced = Motion.reduced,
