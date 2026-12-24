@@ -1074,13 +1074,17 @@ function CounterRestore.start(o: Options): any
 	local last = Motion.now()
 	local function frame()
 		local now = Motion.now()
-		local dt = math.clamp(now - last, 0, 0.1)
+		local raw = now - last
+		local dt = math.clamp(raw, 0, 0.1)
 		last = now
 		if not self.prepared then
 			return -- nothing moves until the pieces are ready
 		end
 		self.stats.frames = (self.stats.frames or 0) + 1
 		self.stats.dtMax = math.max(self.stats.dtMax or 0, dt)
+		-- The longest frame of each phase, unclamped (a frame's length is known one frame later).
+		local spent = "dt_" .. (self.framePhase or "enter")
+		self.stats[spent] = math.max(self.stats[spent] or 0, raw)
 
 		-- The camera settles; with reduced motion it is simply there.
 		local e = if reduced then 1 else MotionPlan.easeInOut(math.clamp((now - self.began) / T.enter, 0, 1))
@@ -1234,6 +1238,7 @@ function CounterRestore.start(o: Options): any
 		flush()
 		effects(now)
 		floats(now)
+		self.framePhase = self.phase
 	end
 
 	-- ------------------------------------------------------------------ ends

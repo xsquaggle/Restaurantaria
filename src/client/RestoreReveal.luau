@@ -114,7 +114,8 @@ function RestoreReveal.show(o: Options): Card
 	local settled = false
 
 	local root = Ui.new("Frame", { Name = "Reveal", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 7, Parent = o.parent })
-	local veil = Ui.new("TextButton", { Name = "Veil", Text = "", AutoButtonColor = false, BackgroundColor3 = Theme.Colour.ink, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = root })
+	-- The veil runs past the screen's safe area, so no strip of the room is left undimmed at the top.
+	local veil = Ui.new("TextButton", { Name = "Veil", Text = "", AutoButtonColor = false, BackgroundColor3 = Theme.Colour.ink, BackgroundTransparency = 1, BorderSizePixel = 0, Position = UDim2.fromOffset(0, -200), Size = UDim2.new(1, 0, 1, 400), ZIndex = 1, Parent = root })
 	local rays = Shine.rays(root, { at = centre, radius = math.max(view.X, view.Y) * 0.62, count = 14, colour = Shine.WARM, opacity = 0.34, z = 2 })
 	rays.setLevel(0)
 	local bubbleLayer = Ui.new("Frame", { Name = "Bubbles", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = root })
