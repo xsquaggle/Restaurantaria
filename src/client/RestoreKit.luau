@@ -246,6 +246,10 @@ function RestoreKit.paintMap(worn: MeshPart, clean: MeshPart): buffer?
 	end
 	local faces = wm:GetFaces()
 	local out = buffer.create(12 + #faces * 76)
+	-- The two meshes were imported at different scales (the worn one in metres, the clean one in
+	-- studs; found in play, 24 Dec 2026): a point of the worn mesh is looked up in the clean
+	-- mesh's own units.
+	local k = clean.MeshSize / worn.MeshSize
 	local n = 0
 	for _, f in faces do
 		local vs = wm:GetFaceVertices(f)
@@ -265,7 +269,7 @@ function RestoreKit.paintMap(worn: MeshPart, clean: MeshPart): buffer?
 			continue
 		end
 		local centre = (corners[1] + corners[2] + corners[3]) / 3
-		local face = cm:FindClosestPointOnSurface(centre)
+		local face = cm:FindClosestPointOnSurface(centre * k)
 		local qs, qu = cm:GetFaceVertices(face), cm:GetFaceUVs(face)
 		local q1 = cm:GetPosition(qs[1])
 		local e0, e1 = cm:GetPosition(qs[2]) - q1, cm:GetPosition(qs[3]) - q1
@@ -284,7 +288,7 @@ function RestoreKit.paintMap(worn: MeshPart, clean: MeshPart): buffer?
 			buffer.writef32(out, o + 24 + (i - 1) * 8, p.X)
 			buffer.writef32(out, o + 24 + (i - 1) * 8 + 4, if top then p.Z else p.Y)
 			-- The clean triangle's own flat mapping, carried out to this corner.
-			local e2 = p - q1
+			local e2 = p * k - q1
 			local d20, d21 = e2:Dot(e0), e2:Dot(e1)
 			local b = (d11 * d20 - d01 * d21) / denom
 			local c = (d00 * d21 - d01 * d20) / denom
