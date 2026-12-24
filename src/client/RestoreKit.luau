@@ -64,6 +64,51 @@ end
 -- worn: the worn counter as it stands in the room (a MeshPart on an uploaded mesh).
 -- parts: the loose parts to tell apart (centre and size in the model's metres).
 -- Returns nil when the mesh cannot be read (no Mesh / Image APIs, or out of memory).
+-- A new mesh holding the given faces of `source`, moved so that `centre` is its origin, and scaled.
+local function copy(source: EditableMesh, list: { number }, centre: Vector3, scale: Vector3): EditableMesh?
+	local made, mesh = pcall(function()
+		return AssetService:CreateEditableMesh()
+	end)
+	if not made or not mesh then
+		return nil
+	end
+	local vmap: { [number]: number } = {}
+	local nmap: { [number]: number } = {}
+	local umap: { [number]: number } = {}
+	for _, f in list do
+		local vs = source:GetFaceVertices(f)
+		local ns = source:GetFaceNormals(f)
+		local us = source:GetFaceUVs(f)
+		local nv, nn, nu = table.create(3), table.create(3), table.create(3)
+		for i = 1, 3 do
+			local v = vs[i]
+			local id = vmap[v]
+			if not id then
+				id = mesh:AddVertex((source:GetPosition(v) - centre) * scale)
+				vmap[v] = id
+			end
+			nv[i] = id
+			local n = ns[i]
+			id = nmap[n]
+			if not id then
+				id = mesh:AddNormal(source:GetNormal(n) :: Vector3)
+				nmap[n] = id
+			end
+			nn[i] = id
+			local u = us[i]
+			id = umap[u]
+			if not id then
+				id = mesh:AddUV(source:GetUV(u) :: Vector2)
+				umap[u] = id
+			end
+			nu[i] = id
+		end
+		local face = mesh:AddTriangle(nv[1], nv[2], nv[3])
+		mesh:SetFaceNormals(face, nn)
+		mesh:SetFaceUVs(face, nu)
+	end
+	return mesh
+end
 function RestoreKit.split(worn: MeshPart, parts: { Part }): Kit?
 	local began = os.clock()
 	local ok, source = pcall(function()
@@ -175,46 +220,9 @@ function RestoreKit.split(worn: MeshPart, parts: { Part }): Kit?
 			end
 		end
 		local centre = (lo + hi) / 2
-		local made, mesh = pcall(function()
-			return AssetService:CreateEditableMesh()
-		end)
-		if not made or not mesh then
+		local mesh = copy(source, list, centre, Vector3.one * scale)
+		if not mesh then
 			return nil
-		end
-		local vmap: { [number]: number } = {}
-		local nmap: { [number]: number } = {}
-		local umap: { [number]: number } = {}
-		for _, f in list do
-			local vs = faceVerts[f]
-			local ns = source:GetFaceNormals(f)
-			local us = source:GetFaceUVs(f)
-			local nv, nn, nu = table.create(3), table.create(3), table.create(3)
-			for i = 1, 3 do
-				local v = vs[i]
-				local id = vmap[v]
-				if not id then
-					id = mesh:AddVertex((place[v] - centre) * scale)
-					vmap[v] = id
-				end
-				nv[i] = id
-				local n = ns[i]
-				id = nmap[n]
-				if not id then
-					id = mesh:AddNormal(source:GetNormal(n) :: Vector3)
-					nmap[n] = id
-				end
-				nn[i] = id
-				local u = us[i]
-				id = umap[u]
-				if not id then
-					id = mesh:AddUV(source:GetUV(u) :: Vector2)
-					umap[u] = id
-				end
-				nu[i] = id
-			end
-			local face = mesh:AddTriangle(nv[1], nv[2], nv[3])
-			mesh:SetFaceNormals(face, nn)
-			mesh:SetFaceUVs(face, nu)
 		end
 		local part = RestoreKit.fixed(mesh, meshes)
 		if not part then
@@ -290,34 +298,37 @@ end
 -- maps. The worn top stays until it is wiped. The approved model itself is not touched: the faces
 -- come from a copy of its mesh.
 function RestoreKit.front(clean: MeshPart, like: MeshPart, held: { EditableMesh }): MeshPart?
-	local ok, mesh = pcall(function()
+	local ok, source = pcall(function()
 		return AssetService:CreateEditableMeshAsync(clean.MeshContent)
 	end)
-	if not ok or not mesh then
+	if not ok or not source then
 		return nil
 	end
+	-- A mesh read from an asset cannot lose faces in a running game ("EditableMesh is fixed-size",
+	-- found in play, 24 Dec 2026), so the faces that stay are copied into a new one.
 	local line = RestoreKit.TOP * clean.MeshSize.Y / like.MeshSize.Y
+	local list: { number } = {}
 	local lo, hi = Vector3.one * math.huge, Vector3.one * -math.huge
-	for _, f in mesh:GetFaces() do
-		local corners = mesh:GetFaceVertices(f)
+	for _, f in source:GetFaces() do
+		local corners = source:GetFaceVertices(f)
 		local low = math.huge
 		for _, v in corners do
-			low = math.min(low, mesh:GetPosition(v).Y)
+			low = math.min(low, source:GetPosition(v).Y)
 		end
-		if low >= line then
-			mesh:RemoveFace(f)
-		else
+		if low < line then
+			table.insert(list, f)
 			for _, v in corners do
-				local p = mesh:GetPosition(v)
+				local p = source:GetPosition(v)
 				lo, hi = lo:Min(p), hi:Max(p)
 			end
 		end
 	end
-	mesh:RemoveUnused()
 	local centre = (lo + hi) / 2
 	local scale = clean.Size / clean.MeshSize
-	for _, v in mesh:GetVertices() do
-		mesh:SetPosition(v, (mesh:GetPosition(v) - centre) * scale)
+	local mesh = copy(source, list, centre, scale)
+	source:Destroy()
+	if not mesh then
+		return nil
 	end
 	local part = RestoreKit.fixed(mesh, held)
 	if not part then

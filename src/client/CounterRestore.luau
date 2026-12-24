@@ -435,7 +435,9 @@ function CounterRestore.start(o: Options): any
 				piece.Parent = counter.Parent
 			end
 			-- What the front becomes at the end: the approved clean counter's own faces, without its top.
-			front = RestoreKit.front(o.clean, counter, frontMeshes)
+			-- It is a flourish: without it the scrubbed front simply stays.
+			local fronted, clean = pcall(RestoreKit.front, o.clean, counter, frontMeshes)
+			front = if fronted then clean else nil
 			if front then
 				front.Transparency = 1
 				front.Parent = counter.Parent
