@@ -162,14 +162,21 @@ function RestoreReveal.show(o: Options): Card
 	picture(o.clean, strip, "After", size)
 	local clip = Ui.new("Frame", { Name = "BeforeClip", BackgroundTransparency = 1, ClipsDescendants = true, Size = UDim2.fromOffset(inner, stripH), ZIndex = 2, Parent = strip })
 	local before = picture(o.worn, clip, "Before", size)
-	local function tag(text: string, right: boolean): TextLabel
+	-- A small label in a corner of the picture; the function it gives back sets how much of it shows.
+	local function tag(text: string, right: boolean): (number) -> ()
 		local label = Ui.text({ Name = text, Text = text, FontFace = Theme.Font.bodyBold, TextSize = Theme.Type.secondary, TextColor3 = Theme.Colour.label, TextXAlignment = if right then Enum.TextXAlignment.Right else Enum.TextXAlignment.Left, AnchorPoint = Vector2.new(if right then 1 else 0, 0), Position = UDim2.new(if right then 1 else 0, if right then -8 else 8, 0, 5), Size = UDim2.fromOffset(120, 18), ZIndex = 3, Parent = strip })
-		Widgets.outline(Theme.Colour.labelStroke, 0.14, Theme.Type.secondary).Parent = label
-		return label
+		local edge = Widgets.outline(Theme.Colour.labelStroke, 0.14, Theme.Type.secondary)
+		edge.Parent = label
+		return function(see: number)
+			label.TextTransparency = 1 - see
+			edge.Transparency = 1 - see
+		end
 	end
 	local afterTag, beforeTag = tag("AFTER", false), tag("BEFORE", true)
 	local knob = math.max(22, math.round(30 * u))
-	local line = Ui.new("Frame", { Name = "Line", BackgroundColor3 = Theme.Colour.white, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(math.max(3, math.round(4 * u)), stripH), ZIndex = 4, Parent = strip })
+	-- The line and its knob sit over the picture, not inside it, so the knob is whole at either end.
+	local over = Ui.new("Frame", { Name = "Over", BackgroundTransparency = 1, Position = UDim2.fromOffset(pad, stripY), Size = UDim2.fromOffset(inner, stripH), Visible = false, ZIndex = 4, Parent = paper })
+	local line = Ui.new("Frame", { Name = "Line", BackgroundColor3 = Theme.Colour.white, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(math.max(3, math.round(4 * u)), stripH), ZIndex = 4, Parent = over })
 	Ui.new("Frame", { Name = "Knob", BackgroundColor3 = Shine.GOLD, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(knob, knob), ZIndex = 4, Parent = line }, {
 		Ui.round(),
 		Ui.stroke(Theme.Colour.labelStroke, 2),
@@ -183,8 +190,8 @@ function RestoreReveal.show(o: Options): Card
 		clip.Size = UDim2.fromOffset(inner - x, stripH)
 		before.Position = UDim2.fromOffset(-x, 0)
 		line.Position = UDim2.fromOffset(x, stripH / 2)
-		afterTag.TextTransparency = 1 - math.clamp((wipe - 0.12) / 0.15, 0, 1)
-		beforeTag.TextTransparency = 1 - math.clamp((0.88 - wipe) / 0.15, 0, 1)
+		afterTag(math.clamp((wipe - 0.12) / 0.15, 0, 1))
+		beforeTag(math.clamp((0.88 - wipe) / 0.15, 0, 1))
 	end
 	setWipe(0)
 
@@ -325,6 +332,7 @@ function RestoreReveal.show(o: Options): Card
 	end })
 	table.insert(beats, { at = T.strip, run = function()
 		strip.Visible = true
+		over.Visible = true
 		spring(stripGrow, 0.6, 0.45)
 	end })
 	table.insert(beats, { at = T.sweep, run = function()
