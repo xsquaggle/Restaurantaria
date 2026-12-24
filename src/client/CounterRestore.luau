@@ -547,6 +547,11 @@ function CounterRestore.start(o: Options): any
 		end
 	end
 
+	-- How far along the counter a cabinet's cleaning reaches: a little past its frame, and for an
+	-- end cabinet to the counter's own end, so no rusty end piece is left beside a clean cabinet.
+	local function reach(z: RestorePlan.Zone): (number, number)
+		return if z.u0 < -1.6 then -2 else z.u0 - 0.03, if z.u1 > 1.6 then 2 else z.u1 + 0.03
+	end
 	local function clampFace(u: number, v: number): (number, number)
 		local lo, hi = math.huge, -math.huge
 		for _, z in zones do
@@ -802,10 +807,11 @@ function CounterRestore.start(o: Options): any
 			local q = math.clamp((now - sweepAt) / T.sweep, 0, 1)
 			local lo, hi = math.huge, -math.huge
 			for _, z in zones do
-				lo, hi = math.min(lo, z.u0 - 0.03), math.max(hi, z.u1 + 0.03)
+				local from, to = reach(z)
+				lo, hi = math.min(lo, from), math.max(hi, to)
 			end
-			local reach = math.max(sweepFrom - lo, hi - sweepFrom) * MotionPlan.easeOut(q)
-			local a, b = math.max(lo, sweepFrom - reach), math.min(hi, sweepFrom + reach)
+			local spread = math.max(sweepFrom - lo, hi - sweepFrom) * MotionPlan.easeOut(q)
+			local a, b = math.max(lo, sweepFrom - spread), math.min(hi, sweepFrom + spread)
 			if map then
 				RestorePaint.wipe(map, RestorePaint.FRONT, -b, -a, 1)
 			end
@@ -897,7 +903,8 @@ function CounterRestore.start(o: Options): any
 		end
 		if map then
 			for _, z in zones do
-				RestorePaint.wipe(map, RestorePaint.FRONT, -(z.u1 + 0.03), -(z.u0 - 0.03), 1)
+				local from, to = reach(z)
+				RestorePaint.wipe(map, RestorePaint.FRONT, -to, -from, 1)
 			end
 			flush()
 		end
