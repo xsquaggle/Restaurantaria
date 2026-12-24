@@ -56,6 +56,7 @@ export type Options = {
 	gui: Instance, -- where the restoration's own ScreenGui goes
 	zones: { string }?, -- which cabinets are scrubbed ("left", "centre", "right"); all when absent
 	studioMap: boolean?, -- read the paint map from the meshes in the place (RestoreKit.paintMap), not from the packed data
+	pictureLimit: number?, -- paint on a picture at most this many pixels a side (the uploaded worn picture is 2048)
 	onDone: ((skipped: boolean) -> ())?,
 	stay: boolean?, -- keep the finished scene up after onDone (the proof), until destroy()
 }
@@ -381,6 +382,17 @@ function CounterRestore.start(o: Options): any
 		local cleanImage, cleanPixels, cleanSize = pixelsOf(if cleanLook then cleanLook.ColorMapContent else o.clean.TextureContent)
 		if cleanImage then
 			cleanImage:Destroy()
+		end
+		local limit = o.pictureLimit
+		if image and limit and size > limit then
+			-- A smaller copy to paint on: a quarter of the texels to find, mix and send each frame.
+			local small = AssetService:CreateEditableImage({ Size = Vector2.new(limit, limit) })
+			if small then
+				small:DrawImageTransformed(Vector2.new(limit / 2, limit / 2), Vector2.new(limit / size, limit / size), 0, image, { CombineType = Enum.ImageCombineType.Overwrite })
+				image:Destroy()
+				image, size = small, limit
+				wornPixels = small:ReadPixelsBuffer(Vector2.zero, small.Size)
+			end
 		end
 		self.stats.picture = size
 		if image and wornPixels and cleanPixels then
