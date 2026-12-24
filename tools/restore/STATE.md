@@ -21,6 +21,19 @@
 - Known gaps of the proof: the body wears the painted picture without its normal, roughness and metalness maps (`CreateSurfaceAppearanceAsync` fell back; reason not yet read); 2048 painting not tried; letting go after the first screw (it hangs) was only seen offline; reduced motion and a real phone not tried; sounds are placeholders.
 - The import file of the separated pieces, the fallback without the image tool, the other two cabinets, the hardware, the avatar's wipe, the reveal, the purchase wiring, real sounds (the sound thread supplies them; cue names in `RestorePlan.CUE` stay).
 
+**In hand now** (Lawson, 24 Dec 15:59 UTC, thread message cmsg_01DNUATMmw2nc8JBpy4HHpRSWnSh8xz5W3KCRGBRaJn8ar)
+
+His words: "restore the bump and shine detail during scrubbing, wire the remaining two cabinets, and show SQUEAKY CLEAN only after all three are done. Preserve the localized scrub, corrected clean colours and rigid board behavior, and address the visible seam where the wired cabinet meets the rest... check current usage and coordinate sole Studio ownership before using Studio; work offline while another thread owns it. No paid credits or publishing. Report what you test, what remains untried, and what is saved or pushed. Keep the sponge and suds as stand-ins until the approved artwork is available. Make the restoration feel rewarding for the time and care the player puts into it, with an exceptionally polished, visually pleasing transformation."
+
+Plan, in order:
+
+1. Bump and shine: `RestoreKit.paintable` fell back to a plain texture. Record the error text in the kit's stats, read it in play, and make `CreateSurfaceAppearanceAsync` take the worn model's normal, roughness and metalness maps beside the painted colour picture.
+2. Three cabinets: the runner starts all zones (no `zones` argument). Hinges, washers, screw holes, the pine shelf lip and the dark panel behind the crooked door are NOT enamel: give them their own piece (`details`, static worn look) so scrubbing does not repaint them; `pack_data.py` must list the `detail` parts. They are put right in the hardware finish (Milestone B), not here.
+3. "SQUEAKY CLEAN!" only when all three are done: `RestorePlan.ready` already asks for three quarters of everything and half of each; check it in play with one cabinet left dirty.
+4. The seam: with all three wired the finishing wipe runs the whole counter; give `RestorePaint.wipe` a soft leading edge so the wipe is not a hard line while it moves.
+5. Reward and polish inside this step: a sparkle and a note when each cabinet passes its share, a sheen across the clean front at the end (Shine's existing pieces), all from the kit.
+6. Then in Studio, Play-only: all three cabinets by mouse and touch, the detail maps, one cabinet left dirty, Skip, stills and a clip at both sizes. Ask the coordinator for sole Studio ownership first; read usage first.
+
 **To resume the Studio proof** (ask the coordinator for a Play-only window first)
 
 1. `python3 -I tools/restore/proof/strip.py <folder>` for the compact copies.
