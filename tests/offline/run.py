@@ -18,6 +18,7 @@ DEFAULT_CHECKS = [
     "tests/tutorial_bonus_check.luau",
     "tests/save_settlement_check.luau",
     "tests/save_backend_check.luau",
+    "tests/sound_setting_check.luau",
     "tests/load_retry_check.luau",
     "tests/summary_lines_check.luau",
     "tests/motion_check.luau",

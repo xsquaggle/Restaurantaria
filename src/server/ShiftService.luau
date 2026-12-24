@@ -758,9 +758,19 @@ function ShiftService.stop(player: Player, deadline: number?): string?
 	return shift.settlement
 end
 
--- stop, then release the player's profile.
+-- stop, then release the player's profile. A sound setting the save does not hold yet is
+-- written first, in one small write, when there is time left for it (never past the deadline:
+-- the shift's own save always comes first, and a setting is the least of what is kept).
+ShiftService.SOUND_FLUSH_SECONDS = 5
 function ShiftService.leave(player: Player, deadline: number?): string?
-	local settlement = ShiftService.stop(player, deadline)
+	local limit = deadline or os.clock() + LEAVE_SECONDS
+	local settlement = ShiftService.stop(player, limit)
+	if SaveService.soundUnsaved(player) and os.clock() + ShiftService.SOUND_FLUSH_SECONDS <= limit then
+		local ok, err = pcall(SaveService.flushSound, player)
+		if not ok then
+			warn("[Save] sound setting: " .. tostring(err))
+		end
+	end
 	SaveService.release(player)
 	return settlement
 end
@@ -1014,6 +1024,17 @@ function Actions.choosePerk(shift: Shift, args: any, session: Session): (boolean
 	end)
 end
 
+-- The player's own sound setting (the game's volume, 0 to 100, and its mute), kept so the
+-- next visit starts the way this one was left. Taken at any time, during a shift or after it.
+-- It writes nothing by itself (SaveService.setSound): it goes into the save with the next
+-- change, or as the player leaves, so it can never hold up a purchase or a shift's save.
+function Actions.setSound(_shift: Shift, args: any, session: Session): (boolean, string?)
+	if not SaveService.setSound(session.player, args.volume, args.muted) then
+		return false, "bad sound setting"
+	end
+	return true, nil
+end
+
 -- Commits a finished shift's receipt again after a failed save.
 function Actions.retrySave(shift: Shift, _args: any, session: Session): (boolean, string?)
 	if not shift.finished then
@@ -1059,7 +1080,7 @@ local function takeToken(session: Session): boolean
 end
 
 -- The actions a finished shift still takes.
-local BETWEEN_SHIFTS = { newShift = true, retrySave = true, buyUpgrade = true, choosePerk = true }
+local BETWEEN_SHIFTS = { newShift = true, retrySave = true, buyUpgrade = true, choosePerk = true, setSound = true }
 
 -- Entry point for every client intent. seq must strictly increase per session, which
 -- rejects replayed or duplicated requests.
@@ -1204,6 +1225,9 @@ function ShiftService.snapshot(player: Player, seen: number?): any
 		-- The pizzeria's progress (Progression): what the coin shop and the level-up card show.
 		-- The client never decides any of it.
 		progress = if profile then ShiftService.progress(profile.data, session) else nil,
+		-- The player's own sound setting ({ volume 0 to 100, muted }), nil until they set one:
+		-- the client takes it once, when it joins.
+		sound = SaveService.soundOf(player),
 	}
 end
 

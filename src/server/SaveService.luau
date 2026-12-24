@@ -28,11 +28,18 @@ local RETRIES = 3
 -- belong to the pizzeria while it is the only business. A save written by a newer version
 -- than this server knows is played without saving (status "newer"), never written over.
 local VERSION = 2
-local KNOWN_FIELDS = { version = true, tips = true, xp = true, shiftsCompleted = true, recentShiftIds = true, unlockedRecipes = true, tutorialBonusPaid = true, tutorialBonusReceipt = true, businesses = true }
+local KNOWN_FIELDS = { version = true, tips = true, xp = true, shiftsCompleted = true, recentShiftIds = true, unlockedRecipes = true, tutorialBonusPaid = true, tutorialBonusReceipt = true, businesses = true, settings = true }
+-- `settings` was added on 24 Dec 2026 (the sound overhaul) and is optional: it is written only
+-- once the player has moved the game's own volume or its mute, so every earlier save loads and
+-- is written back as it was. It holds settings.sound = { volume (0 to 100), muted }; any other
+-- key inside `settings` or inside `sound` is kept and written back unchanged.
 -- `bought` and `met` were added on 23 Dec 2026 and are optional: `bought` is written only once
 -- an upgrade is bought on a server that knows it, `met` only once such an upgrade's welcome is
 -- met, so every earlier save loads and is written back as it was.
 local KNOWN_BUSINESS_FIELDS = { upgrades = true, perks = true, served = true, bought = true, met = true }
+
+-- The game's own volume, a whole number of percent, and its mute.
+export type Sound = { volume: number, muted: boolean }
 
 -- tutorialBonusReceipt records which shift the one-time bonus was paid to and how much, so a
 -- retry after a lost reply reports the same payment instead of guessing.
@@ -53,6 +60,11 @@ export type Data = {
 	pizzeriaUnknown: { [string]: any },
 	-- Upgrade ids this server does not sell (bought on a newer one): kept and written back.
 	unknownUpgrades: { string },
+	-- The player's own sound setting (optional; see KNOWN_FIELDS), and what else `settings` and
+	-- its `sound` held, written back unchanged.
+	sound: Sound?,
+	settingsUnknown: { [string]: any },
+	soundUnknown: { [string]: any },
 	-- The version the save was written with, when newer than SaveService.VERSION.
 	newer: number?,
 }
@@ -113,6 +125,8 @@ local function defaultData(): Data
 		otherBusinesses = {},
 		pizzeriaUnknown = {},
 		unknownUpgrades = {},
+		settingsUnknown = {},
+		soundUnknown = {},
 	}
 end
 
@@ -125,6 +139,33 @@ local function count(v: any): number
 	return math.floor(v)
 end
 SaveService.count = count
+
+-- A sound setting from untrusted values (a save, or a client's request): nil unless the volume
+-- is a number from 0 to 100; the volume as a whole percent, and muted only for a plain true.
+function SaveService.soundFrom(volume: any, muted: any): Sound?
+	if type(volume) ~= "number" or volume ~= volume or volume < 0 or volume > 100 then
+		return nil
+	end
+	return { volume = math.floor(volume + 0.5), muted = muted == true }
+end
+
+-- What each player has asked for this session, until a write carries it into the save. Kept
+-- beside the profiles (not in them: a recovered or reloaded profile is a new table).
+local wantedSound: { [Player]: Sound } = {}
+
+-- Puts the player's asked-for sound setting into `data`; true when that changed it.
+local function applySound(player: Player, data: Data): boolean
+	local want = wantedSound[player]
+	if not want then
+		return false
+	end
+	local have = data.sound
+	if have and have.volume == want.volume and have.muted == want.muted then
+		return false
+	end
+	data.sound = { volume = want.volume, muted = want.muted }
+	return true
+end
 
 -- The pizzeria's progress from a save: known upgrade ids once each; one known perk per level
 -- (from 2), the first one listed winning.
@@ -244,6 +285,24 @@ local function sanitize(raw: any): Data
 				end
 			end
 		end
+		-- The player's sound setting: a volume that is a number from 0 to 100 (rounded to a
+		-- whole percent) with its mute; anything else reads as never set.
+		if type(raw.settings) == "table" then
+			for k, v in raw.settings do
+				if k ~= "sound" then
+					data.settingsUnknown[k] = v
+				end
+			end
+			local sound = raw.settings.sound
+			if type(sound) == "table" then
+				for k, v in sound do
+					if k ~= "volume" and k ~= "muted" then
+						data.soundUnknown[k] = v
+					end
+				end
+				data.sound = SaveService.soundFrom(sound.volume, sound.muted)
+			end
+		end
 		-- Saves from before unlocks existed, or with nothing known left, start from the
 		-- starting recipes.
 		if type(raw.unlockedRecipes) == "table" then
@@ -296,6 +355,19 @@ local function encode(data: Data): any
 	out.tutorialBonusPaid = data.tutorialBonusPaid
 	out.tutorialBonusReceipt = if data.tutorialBonusReceipt then table.clone(data.tutorialBonusReceipt) else nil
 	out.businesses = businesses
+	-- Only when there is something to keep: a save that never had settings gets none.
+	if data.sound or next(data.soundUnknown) ~= nil or next(data.settingsUnknown) ~= nil then
+		local settings: { [any]: any } = table.clone(data.settingsUnknown)
+		if data.sound or next(data.soundUnknown) ~= nil then
+			local sound: { [any]: any } = table.clone(data.soundUnknown)
+			if data.sound then
+				sound.volume = data.sound.volume
+				sound.muted = data.sound.muted
+			end
+			settings.sound = sound
+		end
+		out.settings = settings
+	end
 	return out
 end
 SaveService.encode = encode
@@ -525,6 +597,7 @@ function SaveService.change(player: Player, change: (Data) -> string): ChangeOut
 		if result ~= "changed" and result ~= "unchanged" then
 			return { state = "refused", message = result }
 		end
+		applySound(player, profile.data)
 		return { state = "session", message = profile.message }
 	end
 	local refusal: string? = nil
@@ -540,9 +613,14 @@ function SaveService.change(player: Player, change: (Data) -> string): ChangeOut
 			end
 			local r = change(data)
 			if r == "changed" then
+				-- The player's sound setting rides along with any write (setSound).
+				applySound(player, data)
 				return encode(data)
 			elseif r ~= "unchanged" then
 				refusal = r
+			elseif applySound(player, data) then
+				-- Nothing else to do, but the sound setting is new: that alone is written.
+				return encode(data)
 			end
 			return nil
 		end)
@@ -559,8 +637,53 @@ function SaveService.change(player: Player, change: (Data) -> string): ChangeOut
 	return { state = "saved" }
 end
 
+-- The player's own sound setting (the game's volume, 0 to 100, and its mute). Asking never
+-- writes by itself, so a slider can never crowd the save or hold up a purchase: the setting
+-- goes into the save with the next change that is written anyway (a purchase, a perk choice)
+-- and, failing that, in one small write when the player leaves (flushSound). False for values
+-- that are not a setting, and for a player with no profile.
+function SaveService.setSound(player: Player, volume: any, muted: any): boolean
+	local sound = SaveService.soundFrom(volume, muted)
+	if not sound or not SaveService.profiles[player] then
+		return false
+	end
+	wantedSound[player] = sound
+	return true
+end
+
+-- The setting the player's game should use: what they asked for this session, else what the
+-- save holds; nil when neither (the game's default).
+function SaveService.soundOf(player: Player): Sound?
+	local profile = SaveService.profiles[player]
+	local sound = wantedSound[player] or (if profile then profile.data.sound else nil)
+	return if sound then { volume = sound.volume, muted = sound.muted } else nil
+end
+
+-- True while the player has asked for a setting their save does not hold yet.
+function SaveService.soundUnsaved(player: Player): boolean
+	local profile = SaveService.profiles[player]
+	local want = wantedSound[player]
+	if not profile or not want then
+		return false
+	end
+	local have = profile.data.sound
+	return not (have and have.volume == want.volume and have.muted == want.muted)
+end
+
+-- Writes an unsaved sound setting, once (the player is leaving). Nothing to write, or a
+-- profile that is not saving: no store call. Returns the write's outcome, or nil for none.
+function SaveService.flushSound(player: Player): ChangeOutcome?
+	if not SaveService.soundUnsaved(player) then
+		return nil
+	end
+	return SaveService.change(player, function(_data)
+		return "unchanged"
+	end)
+end
+
 function SaveService.release(player: Player)
 	SaveService.profiles[player] = nil
+	wantedSound[player] = nil
 end
 
 return SaveService
