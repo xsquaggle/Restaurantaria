@@ -1,6 +1,6 @@
 # Counter restoration: where it stands
 
-24 December 2026, 15:57 UTC. Branch `claude/project-thread-ookma5`. Kept short, so a cut-off session loses nothing.
+24 December 2026, 15:52 UTC. Branch `claude/project-thread-ookma5`. Kept short, so a cut-off session loses nothing.
 
 **Done**
 
@@ -9,7 +9,7 @@
 - Offline on the real models (`tools/restore/storyboard.py`, `clip.py`): the board's rig and the texel map check out; three faults found in pictures and fixed.
 - Studio, Play-only and unsaved, at 1918x1080 and 667x374: the scene's camera, lettering, stand-in sponge and foam, mouse, touch, hold-to-scrub, Skip and hand-back.
 
-**Proved in the game, 24 Dec 15:40 to 15:55 UTC** (Play-only, unsaved, after Lawson switched on "Allow Mesh / Image APIs")
+**Proved in the game, 24 Dec 15:40 to 15:51 UTC** (Play-only, unsaved, after Lawson switched on "Allow Mesh / Image APIs")
 
 - The board comes off by drag and by tap, with mouse (1918x1080) and with touch (iphone_7, 667x374): it swings on its upper screw and drops, rigid.
 - The rust leaves only under the sponge and takes the clean counter's own colours; "SQUEAKY CLEAN!" at three quarters, then one wipe finishes the right cabinet to the counter's end. Skip from the board ends on the same counter with no loose piece showing.
