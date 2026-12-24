@@ -93,6 +93,9 @@ function CounterRestore.start(o: Options): any
 	local toolLayer = Ui.new("Frame", { Name = "Tool", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = root })
 	local wordLayer = Ui.new("Frame", { Name = "Words", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = root })
 	local scratch = Widgets.scratch(wordLayer)
+	-- On this side of the counter the room has no floor: a warm band grounds the counter and carries the buttons.
+	local floor = Ui.new("Frame", { Name = "Floor", BackgroundColor3 = Theme.Light.warmRoom, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 0), ZIndex = 1, Parent = root })
+	Ui.new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.35, 0.3), NumberSequenceKeypoint.new(1, 0.12) }), Parent = floor })
 
 	-- ------------------------------------------------------------------ the counter in view
 	local zFace = -0.46 * scale -- the cabinet fronts, in the counter's own space
@@ -737,6 +740,7 @@ function CounterRestore.start(o: Options): any
 		camera.CameraType = Enum.CameraType.Scriptable
 		camera.CFrame = cf0:Lerp(cf1, e)
 		camera.FieldOfView = fov0 + (fov1 - fov0) * e
+		floor.Size = UDim2.new(1, 0, 0, math.max(0, viewSize().Y - local2(cf * Vector3.new(0, -counter.Size.Y / 2, -counter.Size.Z / 2)).Y + 18))
 
 		if self.phase == "enter" and now - phaseAt >= T.enter + T.look and self.prepared then
 			enter("board")

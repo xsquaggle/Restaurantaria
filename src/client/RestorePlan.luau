@@ -544,7 +544,10 @@ end
 -- The camera: the game's own Order camera, tipped down onto the counter's front and closed in
 -- until the counter is `fill` of the screen's width. Returns the vertical field of view in
 -- degrees for an eye `back` studs in front of a counter `width` studs wide.
-RestorePlan.CAMERA = { fill = 0.9, aimDown = 0.52 } -- aimDown: the aim, as a share of the counter's height below its top
+-- aimDown: the aim, as a share of the counter's height below its top. A little above the top
+-- (negative) puts the counter in the lower half of the screen, with the words above it and a
+-- strip under it for the buttons.
+RestorePlan.CAMERA = { fill = 0.9, aimDown = -0.086 }
 
 function RestorePlan.fieldOfView(width: number, back: number, aspect: number, fill: number): number
 	local halfWide = math.atan(width / 2 / fill / back)
