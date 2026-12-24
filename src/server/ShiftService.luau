@@ -83,6 +83,9 @@ type Shift = {
 	-- Orders are dealt by the day (Recipes.dayOrder); not under the mixed-orders test setting,
 	-- which keeps the written list, and left out by older tests.
 	dealt: boolean?,
+	-- This shift's own deal of the day's orders (Recipes.dealOf of its id), so a day played
+	-- again asks them afresh. Left out (older tests): the day alone deals.
+	deal: number?,
 	-- The day's card (DayCards id), nil on a plain day.
 	card: string?,
 	-- The save's first shift. Its first served order may earn the one-time tutorial bonus,
@@ -179,8 +182,9 @@ function ShiftService.newShift(player: Player): Shift
 	local dealt = not Config.Dev.mixedOrders
 	-- No card under a failed load: the day counted there is not the save's.
 	local card = if Config.Shift.dayCards and dealt and not (profile and profile.status == "failed") then DayCards.forDay(day, #menu) else nil
+	local id = HttpService:GenerateGUID(false)
 	return {
-		id = HttpService:GenerateGUID(false),
+		id = id,
 		menu = menu,
 		ingredients = Recipes.ingredientsFor(menu),
 		customerCount = DayCards.guests(card, customerCountFor(player, effects), #Config.Shift.arrivals),
@@ -197,6 +201,7 @@ function ShiftService.newShift(player: Player): Shift
 		xp = 0,
 		day = day,
 		dealt = dealt,
+		deal = Recipes.dealOf(id),
 		card = if card then card.id else nil,
 		tutorial = isTutorial(player),
 		tutorialBonus = nil,
@@ -277,14 +282,15 @@ function ShiftService.tick(session: Session): boolean
 				names[c.name:lower()] = true
 			end
 		end
-		-- Who comes first moves on with the day (Lawson, 23 Dec 2026: the days felt scripted):
-		-- the same guests, in another order. The first day keeps its order.
-		local look = CustomerLooks.pick(session.player, present, visits, names, i + math.max(0, shift.day - 1))
+		-- Who comes first moves on with the day (Lawson, 23 Dec 2026: the days felt scripted),
+		-- and with the shift's deal, so a day played again opens with other guests too: the
+		-- same guests, in another order. The first day keeps its order.
+		local look = CustomerLooks.pick(session.player, present, visits, names, i + (if shift.day > 1 then shift.day - 1 + (shift.deal or 0) else 0))
 		if not look then
 			break
 		end
 		local order = DayCards.order(card, shift.menu, i, function(n: number)
-			return if shift.dealt then Recipes.dayOrder(shift.menu, shift.day, n) else Recipes.menuOrder(shift.menu, n)
+			return if shift.dealt then Recipes.dayOrder(shift.menu, shift.day, n, shift.deal) else Recipes.menuOrder(shift.menu, n)
 		end)
 		table.insert(shift.customers, {
 			id = shift.nextId,
