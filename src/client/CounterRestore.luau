@@ -29,6 +29,7 @@ local MotionPlan = require(script.Parent.MotionPlan)
 local RestoreKit = require(script.Parent.RestoreKit)
 local RestorePaint = require(script.Parent.RestorePaint)
 local RestorePlan = require(script.Parent.RestorePlan)
+local RestoreReveal = require(script.Parent.RestoreReveal)
 local Shine = require(script.Parent.Shine)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
@@ -58,6 +59,7 @@ export type Options = {
 	zones: { string }?, -- which cabinets are scrubbed ("left", "centre", "right"); all when absent
 	studioMap: boolean?, -- read the paint map from the meshes in the place (RestoreKit.paintMap), not from the packed data
 	pictureLimit: number?, -- paint on a picture at most this many pixels a side (the uploaded worn picture is 2048)
+	percent: number?, -- the patience bonus the ending card shows; 10 unless given
 	onDone: ((skipped: boolean) -> ())?,
 	stay: boolean?, -- keep the finished scene up after onDone (the proof), until destroy()
 }
@@ -356,6 +358,8 @@ function CounterRestore.start(o: Options): any
 	local pips: { { at: UDim2, px: number, gui: Frame, edge: UIStroke, grow: UIScale } } = {}
 	local pipsLit = 0
 	local buzzes: { [string]: HapticEffect } = {}
+	local reveal: RestoreReveal.Card? = nil
+	local topAt: number? = nil
 	local map: RestorePaint.Map? = nil
 	local flushBuffer: buffer? = nil
 	local rig: RestorePlan.Rig? = nil
@@ -768,6 +772,40 @@ function CounterRestore.start(o: Options): any
 			buzz("done")
 			nudge(RestorePlan.LEAN.finish)
 			celebrate()
+		elseif phase == "reveal" then
+			-- The ending card. The wooden top is wiped as it arrives (a stand-in for the avatar's wipe).
+			skip.frame.Visible = false
+			hint.Text = ""
+			if title then
+				title.root:Destroy()
+				title = nil
+			end
+			for _, pip in pips do
+				pip.gui.Visible = false
+			end
+			topAt = Motion.now()
+			reveal = RestoreReveal.show({
+				parent = root,
+				scratch = scratch,
+				worn = counter,
+				clean = o.clean,
+				percent = o.percent or 10,
+				reduced = reduced,
+				cue = function(name: string, step: number?)
+					local c = RestorePlan.CUE[name]
+					if c then
+						Motion.hook("cue", c.voice, c.pitch * (step or 1), c.gain)
+					end
+				end,
+				buzz = buzz,
+				onClose = function()
+					if reveal then
+						reveal.destroy()
+						reveal = nil
+					end
+					enter("done")
+				end,
+			})
 		elseif phase == "done" then
 			sponge.Visible = false
 			skip.frame.Visible = false
@@ -1134,11 +1172,29 @@ function CounterRestore.start(o: Options): any
 			end
 			-- The finish holds for the sheen and the confetti before it hands on.
 			if now - sweepAt >= (if reduced then T.sweep else math.max(T.sweep, T.glow)) then
-				enter("done")
+				enter("reveal")
 			end
 		end
 
 		-- The pieces that follow the clock.
+		if self.phase == "reveal" then
+			if topAt and map then
+				local q = math.clamp((now - topAt) / RestorePlan.REVEAL.top, 0, 1)
+				local along = -SCRUB.past + 2 * SCRUB.past * MotionPlan.easeInOut(q)
+				RestorePaint.wipe(map, RestorePaint.TOP, -along, SCRUB.past, 1, if q < 1 then T.wipeSoft else 0)
+				if not reduced and q < 1 and now - glintAt > 0.05 then
+					glintAt = now
+					local at = screenOf(math.clamp(along, -1.9, 1.9), 0.4, -0.25 * scale)
+					Shine.twinkle(nil, fxLayer, { at = UDim2.fromOffset(at.X, at.Y), size = math.max(14, 30 * perMetre / 408), colour = LOOK.foam, halo = Shine.GOLD, z = 4, life = 0.45 })
+				end
+				if q >= 1 then
+					topAt = nil
+				end
+			end
+			if reveal then
+				reveal.step(now)
+			end
+		end
 		if kit then
 			for i, s in kit.screws do
 				local began = screwAt[i]
@@ -1211,6 +1267,10 @@ function CounterRestore.start(o: Options): any
 		for _, effect in buzzes do
 			effect:Destroy()
 		end
+		if reveal then
+			reveal.destroy()
+			reveal = nil
+		end
 		counter.LocalTransparencyModifier = 0
 		counter.Transparency = 0
 		camera.FieldOfView = fov0
@@ -1221,6 +1281,15 @@ function CounterRestore.start(o: Options): any
 	-- on how the restoration ended.
 	function self.skip()
 		if self.done or destroyed then
+			return
+		end
+		if self.phase == "reveal" then
+			-- The scrub is done: leaving the card is not skipping.
+			if reveal then
+				reveal.destroy()
+				reveal = nil
+			end
+			enter("done")
 			return
 		end
 		self.skipped = true
@@ -1235,6 +1304,7 @@ function CounterRestore.start(o: Options): any
 		renew()
 		if map then
 			RestorePaint.wipe(map, RestorePaint.FRONT, -wipeHi, -wipeLo, 1)
+			RestorePaint.wipe(map, RestorePaint.TOP, -SCRUB.past, SCRUB.past, 1)
 			flush()
 		end
 		table.clear(bits)

@@ -36,6 +36,7 @@ FILES = [
     ("RestorePaint", "src/client/RestorePaint.luau"),
     ("RestoreKit", "src/client/RestoreKit.luau"),
     ("CounterRestore", "src/client/CounterRestore.luau"),
+    ("RestoreReveal", "src/client/RestoreReveal.luau"),
     ("RestoreProofRunner", "tools/restore/proof/runner.luau"),
 ]
 for name, path in FILES:

@@ -325,6 +325,19 @@ do
 	check("the lean peaks early", RestorePlan.lean(0.17, 0.04) > RestorePlan.lean(0.4, 0.04), true)
 	check("and never passes its amount", RestorePlan.lean(0.17, 0.04) <= 0.04, true)
 end
+-- The ending card's beats come in order and fit inside its total (24 Dec 2026).
+do
+	local R = RestorePlan.REVEAL
+	local order = { R.card, R.stars, R.stars + 2 * R.starGap, R.title, R.strip, R.sweep, R.reward, R.count, R.payoff, R.button, R.total }
+	local rising = true
+	for i = 2, #order do
+		rising = rising and order[i] > order[i - 1]
+	end
+	check("the card's beats come in order", rising, true)
+	check("the count ends on the payoff", math.abs(R.count + R.countFor - R.payoff) < 1e-9, true)
+	check("the line has crossed before the bonus appears", R.sweep + R.sweepFor <= R.reward, true)
+	check("the staging is short", R.total <= 3.5, true)
+end
 local report = string.format("restore plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(report .. "\n" .. table.concat(failures, "\n"))

@@ -650,6 +650,24 @@ RestorePlan.BUZZ = {
 	tick = { { 0, 0.35 }, { 45, 0 } },
 	done = { { 0, 0.55 }, { 70, 0.2 }, { 150, 0 } },
 } :: { [string]: { { number } } }
+-- The ending card's beats, in seconds after the finish hands over (RestoreReveal).
+RestorePlan.REVEAL = {
+	top = 0.45, -- the wooden top's wipe
+	card = 0.25, -- the card slams in
+	stars = 0.6, -- the first badge lands
+	starGap = 0.13,
+	title = 1.0,
+	strip = 1.15, -- the before-and-after pops up
+	sweep = 1.3, -- its line starts across
+	sweepFor = 0.7,
+	reward = 2.05, -- the bonus and its meter appear
+	count = 2.15, -- the bonus starts to count
+	countFor = 0.6,
+	payoff = 2.75, -- the last step of the count: the burst and the confetti
+	button = 3.0,
+	total = 3.3,
+	glint = 2.4, -- seconds between glints on the button
+}
 RestorePlan.CAMERA = { fill = 0.9, aimDown = -0.086 }
 
 function RestorePlan.fieldOfView(width: number, back: number, aspect: number, fill: number): number
@@ -671,6 +689,11 @@ RestorePlan.CUE = {
 	clean = { voice = "note", pitch = 3 / 2, gain = 0.4 },
 	squeaky = { voice = "note", pitch = 2, gain = 0.5 },
 	pop = { voice = "note", pitch = 2, gain = 0.28 },
+	card = { voice = "thump", pitch = 0.9, gain = 0.4 },
+	star = { voice = "note", pitch = 3 / 2, gain = 0.4 },
+	swish = { voice = "tick", pitch = 0.5, gain = 0.22 },
+	count = { voice = "tick", pitch = 1.6, gain = 0.2 },
+	reward = { voice = "note", pitch = 2, gain = 0.5 },
 } :: { [string]: { voice: string, pitch: number, gain: number } }
 
 return RestorePlan
