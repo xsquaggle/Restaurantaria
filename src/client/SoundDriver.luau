@@ -22,6 +22,8 @@ local SoundService = game:GetService("SoundService")
 
 local SoundPlan = require(script.Parent.SoundPlan)
 
+local studio = RunService:IsStudio()
+
 local SoundDriver = {}
 
 -- Moves a Volume to a value over some seconds, replacing a move already running there. One
@@ -181,9 +183,21 @@ function SoundDriver.graph(parent: Instance)
 		return if chosen then chosen.player.TimeLength else nil
 	end
 
+	function driver.lead(src: string): number
+		local chosen = best(src)
+		return if chosen then SoundPlan.lead(src, chosen.order) else 0
+	end
+
+	-- Studio only: where a slot's last sound really was 50 ms after a start that was not at
+	-- the head of its file, for the loading log (a start that was ignored reads near 0.05 s).
+	local seen: { [string]: string } = {}
+
 	function driver.describe(src: string): string
 		local chosen = best(src)
-		return if chosen then string.format("graph, candidate %d of %s", chosen.order, chosen.id) else "graph, nothing loaded"
+		if not chosen then
+			return "graph, nothing loaded"
+		end
+		return string.format("graph, candidate %d of %s", chosen.order, chosen.id) .. (if seen[src] then "; " .. seen[src] else "")
 	end
 
 	function driver.play(src: string, bus: string, volume: number, speed: number, from: number?, to: number?): any?
@@ -209,10 +223,19 @@ function SoundDriver.graph(parent: Instance)
 		free.wire.TargetInstance = faders[bus] or faders.outcome
 		player.Volume = volume
 		player.PlaybackSpeed = speed
-		-- Equal ends mean the whole recording.
-		player.PlaybackRegion = NumberRange.new(from or 0, to or (if from then 100000 else 0))
-		player.TimePosition = from or 0
+		-- Equal ends mean the whole recording; a start alone runs to the recording's end.
+		local start = from or 0
+		player.PlaybackRegion = NumberRange.new(start, to or (if start > 0 then math.max(player.TimeLength, start + 0.01) else 0))
+		player.TimePosition = start
 		player:Play()
+		if start > 0 and studio then
+			local turn = free.turn
+			task.delay(0.05, function()
+				if free.turn == turn then
+					seen[src] = string.format("last asked to start %.3f s in, was %.3f s in 50 ms later (speed %.2f)", start, player.TimePosition, speed)
+				end
+			end)
+		end
 		return { slot = free, turn = free.turn }
 	end
 
@@ -304,6 +327,11 @@ function SoundDriver.classic(parent: Instance)
 		return if sound then sound.TimeLength else nil
 	end
 
+	function driver.lead(src: string): number
+		local sound, order = best(src)
+		return if sound then SoundPlan.lead(src, order) else 0
+	end
+
 	function driver.describe(src: string): string
 		local sound, order = best(src)
 		return if sound then string.format("classic, candidate %d of %s", order, sound.SoundId) else "classic, nothing loaded"
@@ -320,8 +348,12 @@ function SoundDriver.classic(parent: Instance)
 		copy.Volume = volume
 		copy.PlaybackSpeed = speed
 		if from or to then
+			-- A start alone runs to the recording's end. Play() begins at the last position a
+			-- script set, so the start is given both ways.
+			local start = from or 0
 			copy.PlaybackRegionsEnabled = true
-			copy.PlaybackRegion = NumberRange.new(from or 0, to or 100000)
+			copy.PlaybackRegion = NumberRange.new(start, to or math.max(sound.TimeLength, start + 0.01))
+			copy.TimePosition = start
 		end
 		copy.Parent = root
 		copy.Ended:Once(function()
@@ -408,6 +440,11 @@ function SoundDriver.auto(prefer: string?)
 	function driver.length(src: string): number?
 		local way = route(src)
 		return if way then way.length(src) else nil
+	end
+
+	function driver.lead(src: string): number
+		local way = route(src)
+		return if way then way.lead(src) else 0
 	end
 
 	function driver.describe(src: string): string

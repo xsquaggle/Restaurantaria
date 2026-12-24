@@ -83,6 +83,7 @@ function SoundEngine.new(config: Config)
 	self.lastVariant = {} :: { [string]: number }
 	self.climbs = {} :: { [string]: { count: number, at: number } }
 	self.gates = {} :: { [string]: number }
+	self.faulted = false
 	self.ducks = {} :: { [string]: { { depth: number } } }
 	self.stats = {} :: { [string]: Stat }
 	self.recent = {} :: { string }
@@ -246,15 +247,26 @@ local function startLayer(self: Engine, inst: Inst, layer: SoundPlan.Layer, pitc
 		speed *= 1 + (self.random() * 2 - 1) * layer.bend
 	end
 	speed = math.clamp(speed, 0.05, 20)
-	-- Never above a recording's full volume: louder is the mixer's job, not a cue's.
-	local handle = self.driver.play(layer.src, r.bus, SoundPlan.linear(math.min(db, 0)), speed, layer.from, layer.to)
+	-- Where its sound begins: the layer's own `from`, or past the silence at the head of the
+	-- recording that loaded (SoundPlan.SOURCES `lead`), so it is heard when it is asked for.
+	local from = layer.from or (if self.driver.lead then self.driver.lead(layer.src) else 0)
+	-- Never above a recording's full volume: louder is the mixer's job, not a cue's. A driver
+	-- that throws is counted and named once, never the caller's error: sound must not stop a
+	-- button from doing its work.
+	local played, handle = pcall(self.driver.play, layer.src, r.bus, SoundPlan.linear(math.min(db, 0)), speed, if from > 0 then from else nil, layer.to)
+	if not played then
+		if not self.faulted then
+			self.faulted = true
+			warn("[Sound] the driver could not play " .. tostring(layer.src) .. ": " .. tostring(handle))
+		end
+		handle = nil
+	end
 	if handle == nil then
 		drop(self, name, "failed")
 		settleInst(self, inst)
 		return
 	end
 	local length = self.driver.length(layer.src) or UNKNOWN_LENGTH
-	local from = layer.from or 0
 	local to = math.min(layer.to or length, length)
 	local natural = math.max(0.01, (to - from) / speed)
 	local voice: Voice = { inst = inst, handle = handle, bus = r.bus, priority = r.priority, started = self.now(), alive = true }

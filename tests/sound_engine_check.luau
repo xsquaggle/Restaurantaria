@@ -33,7 +33,10 @@ end
 
 -- A driver that plays nothing and remembers everything.
 local function fakeDriver()
-	local d: any = { name = "stand-in", loaded = {}, plays = {}, busVolume = {}, masterVolume = nil, down = {}, lengths = {} }
+	local d: any = { name = "stand-in", loaded = {}, plays = {}, busVolume = {}, masterVolume = nil, down = {}, lengths = {}, leads = {} }
+	function d.lead(src: string): number
+		return d.leads[src] or 0
+	end
 	function d.load(src: string, ids: { string }, pool: number)
 		d.loaded[src] = { ids = ids, pool = pool }
 	end
@@ -90,6 +93,59 @@ local function dropped(engine: any, name: string, why: string): number
 end
 
 ------------------------------------------------------------------------------------------
+-- A recording with silence at its head is started where its sound begins (Studio reading,
+-- 24 Dec: the client's click begins 0.119 s into its file, and its slot ended it after 80 ms,
+-- so no click was ever heard). A recording that sounds at once is played whole, a layer's own
+-- start wins, and the sound's length is counted from where it began.
+do
+	local engine, driver = fresh()
+	driver.leads.click = 0.116
+	driver.lengths.click = 0.288
+	driver.leads.swoosh = 0.14
+	driver.lengths.swoosh = 0.432
+	engine:play("ui.press")
+	local press = driver.plays[#driver.plays]
+	near("the click starts where its sound begins", press.from, 0.116)
+	check("and runs to its end", press.to, nil)
+	engine:play("oven.ready")
+	check("a recording that sounds at once is played whole", driver.plays[#driver.plays].from, nil)
+	task.wait(2)
+	-- The air voice may sound for 0.4 s; the swoosh has 0.292 s left after its silence, so it
+	-- ends by itself then, not after the whole file's 0.432 s.
+	engine:play("ui.screen")
+	engine:play("voice.whoosh")
+	local air = driver.plays[#driver.plays]
+	near("the swoosh starts where its sound begins", air.from, 0.14)
+	task.wait(0.292 + 0.05 - 0.01)
+	check("still counted just before its end", air.stops, 0)
+	task.wait(0.02)
+	check("off the books at its end, counted from its start", air.stops, 1)
+	near("an end by itself has no fade", air.fade, 0)
+end
+-- A driver without the question (an older stand-in) is asked nothing and plays whole.
+do
+	local engine, driver = fresh()
+	driver.lead = nil
+	check("no lead to ask for: still played", engine:play("ui.press"), true)
+	check("from the head", driver.plays[#driver.plays].from, nil)
+end
+-- A driver that throws is the sound's problem, never the caller's.
+do
+	local engine, driver = fresh()
+	driver.play = function()
+		error("the audio object said no")
+	end
+	local ok = pcall(function()
+		engine:play("ui.press")
+		engine:play("oven.ready")
+	end)
+	check("a throwing driver does not reach the caller", ok, true)
+	check("it is counted as failed", dropped(engine, "ui.press", "failed"), 1)
+	check("each time", dropped(engine, "oven.ready", "failed"), 1)
+	check("and nothing is left on the books", engine:sounding(), 0)
+end
+
+------------------------------------------------------------------------------------------
 -- Starting: every recording is asked for, the mixer sits at the sheet's levels.
 
 do
@@ -140,7 +196,7 @@ do
 	local p = driver.plays[1]
 	check("Ready is the bell", p.src, "vibes")
 	check("Ready is on the alert bus", p.bus, "alert")
-	near("Ready at its level", p.volume, 0.2 * 0.55)
+	near("Ready at its level", p.volume, 0.2 * 1.2)
 	near("Ready at its pitch", p.speed, 1.5)
 	task.wait(0.4 / 1.5 - 0.01)
 	check("a short recording is left alone", p.stops, 0)

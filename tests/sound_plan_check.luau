@@ -117,10 +117,10 @@ local OLD = {
 	note = { 0.3, 2, 0.7 },
 	bell = { 0.2, 1, 1.1 },
 	thump = { 0.42, 0.5, 0.55 },
-	whoosh = { 0.13, 1, 0.4 },
+	whoosh = { 0.32, 1, 0.4 }, -- 0.13 until the Lab's reading (24 Dec): lifted 8 dB
 	tick = { 0.2, 1, NavPlan.T.clickOver },
 	tab = { 0.3, 1, NavPlan.T.clickOver },
-	screen = { 0.14, 1.25, NavPlan.T.swishOver },
+	screen = { 0.34, 1.25, NavPlan.T.swishOver }, -- 0.14 until then
 }
 for name, old in OLD do
 	local voice = SoundPlan.VOICE[name]
@@ -408,6 +408,55 @@ do
 	end
 	check("restoration clean: three ring together", clean.voices, 3)
 	check("restoration squeaky: no run", SoundPlan.stepPitch(SoundPlan.CUES["restore.squeaky"], 3), 1)
+end
+
+------------------------------------------------------------------------------------------
+-- What the Sound Lab read in Studio on 24 Dec 2026 is in the sheet, and the sheet acts on it.
+do
+	local S = SoundPlan.SOURCES
+	for src, source in S do
+		check(src .. ": its peak is measured", type(source.peak) == "number" and source.peak <= 0, true)
+		if source.lead then
+			check(src .. ": a lead-in for every candidate", #source.lead, #source.ids)
+		end
+	end
+	-- The click begins to sound 0.119 s into its file and has rung out by 0.165 s: it is
+	-- started just before, and all of it lies inside the 80 ms its slot allows, before the
+	-- fade over the slot's tail. (Before: played from the head, ended at 80 ms, never heard.)
+	local lead = SoundPlan.lead("click", 1)
+	check("the click starts just before its first sound", lead > 0.10 and lead <= 0.119, true)
+	local over = SoundPlan.VOICE.tick.over :: number
+	check("it was over before it began, played from the head", over < 0.119, true)
+	check("its sound now ends before the slot's fade", (0.165 - lead) <= over * (1 - SoundPlan.FADE_SHARE) + 0.002, true)
+	check("the second click candidate has its own", SoundPlan.lead("click", 3) > 0.03 and SoundPlan.lead("click", 3) <= 0.049, true)
+	check("the swoosh starts just before its first sound", SoundPlan.lead("swoosh", 1) > 0.12 and SoundPlan.lead("swoosh", 1) <= 0.152, true)
+	check("a recording that sounds at once has none", SoundPlan.lead("coin", 1), 0)
+	check("nor the marimba", SoundPlan.lead("marimba", 1), 0)
+	check("an unknown slot has none", SoundPlan.lead("nothing", 1), 0)
+	check("an unknown candidate has none", SoundPlan.lead("click", 9), 0)
+
+	-- As heard: the recording's own peak plus the layer's gain.
+	local function heard(layer: any): number
+		return (S[layer.src].peak :: number) + layer.gain
+	end
+	local ready, knock = SoundPlan.CUES["oven.ready"].layers[1], SoundPlan.CUES["oven.overdone"].layers[1]
+	check("Ready is no longer far under the other calls", heard(knock) - heard(ready) <= 4, true)
+	check("nor above them", heard(ready) <= heard(knock), true)
+	check("the warning's clicks are as loud as a tab's click or louder", heard(SoundPlan.CUES["oven.warning"].layers[1]) >= heard(SoundPlan.CUES["ui.tab"].layers[1]) - 0.5, true)
+	check("taking a pizza out can be heard", heard(SoundPlan.CUES["oven.out"].layers[1]) >= -26, true)
+	local air, press = SoundPlan.voiceLayer("whoosh"), SoundPlan.CUES["ui.press"].layers[1]
+	check("air is no louder than a button press", heard(air) <= heard(press), true)
+	check("and within 6 dB of one", heard(press) - heard(air) <= 6, true)
+	-- Nothing in the sheet asks for more than a recording's full volume.
+	local over0 = 0
+	for _, cue in SoundPlan.CUES do
+		for _, layer in cue.layers do
+			if layer.gain > 0 then
+				over0 += 1
+			end
+		end
+	end
+	check("no layer above full volume", over0, 0)
 end
 
 local summary = string.format("sound plan checks: %d passed, %d failed", passed, #failures)

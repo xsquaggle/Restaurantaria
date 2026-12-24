@@ -409,7 +409,13 @@ for _, slot in { "tab", "screen" } do
 	check(slot .. ": has a level", type(voice.gain), "number")
 	check(slot .. ": a cue asks for it", SoundPlan.CUES[SoundPlan.HOOK[slot]] ~= nil, true)
 end
-check("the swish is quieter than the click", SoundPlan.VOICE.screen.gain < SoundPlan.VOICE.tab.gain, true)
+-- As heard: the recording's measured peak plus the voice's gain (the swoosh is stored 11.6 dB
+-- under the click, Sound Lab reading of 24 Dec 2026).
+check(
+	"the swish is quieter than the click",
+	SoundPlan.VOICE.screen.gain + (SoundPlan.SOURCES.swoosh.peak :: number) < SoundPlan.VOICE.tab.gain + (SoundPlan.SOURCES.click.peak :: number),
+	true
+)
 check("the click is no louder than the coin", SoundPlan.VOICE.tab.gain <= SoundPlan.VOICE.clink.gain, true)
 check("the click is over within its slot", SoundPlan.VOICE.tab.over, T.clickOver)
 check("the swish is over with the change", SoundPlan.VOICE.screen.over, T.swishOver)

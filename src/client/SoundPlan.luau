@@ -46,20 +46,36 @@ end
 ------------------------------------------------------------------------------------------
 -- Sources: the recordings. A slot lists candidates in order of preference; the first that
 -- loads is the one played, and a slot none of whose candidates load is silent (and is named
--- in the loading log). `pool` is how many copies may sound at once. `peak` is the measured
--- peak of the recording in dB (the Sound Lab fills it in; nil until it has been measured).
+-- in the loading log). `pool` is how many copies may sound at once.
+--
+-- MEASURED in Studio by the Sound Lab, 24 Dec 2026 (first candidate of each slot):
+--   `peak`  the recording's peak in dB. The marimba is stored 13 dB hotter than the swoosh,
+--           so a voice's share says little by itself: what is heard is peak + gain.
+--   `lead`  seconds of silence at the head of each candidate, in the order of `ids`. The
+--           client's click begins to sound 0.119 s into its file (switch 0.049 s) and the
+--           swoosh 0.152 s; the others at once. A sound is started there, just before the
+--           first of it, so it is heard at the moment that asks for it. Until this was
+--           measured the click was ended after 80 ms (VOICE `over`), before it had begun:
+--           no click in the game was ever heard.
 -- CLEARANCE: none of the three uploaded recordings has a clearance record yet (creator,
 -- licence, date checked); they are what the game shipped with before the overhaul.
 
-export type Source = { ids: { string }, pool: number?, peak: number?, note: string }
+export type Source = { ids: { string }, pool: number?, peak: number?, lead: { number }?, note: string }
 
 SoundPlan.SOURCES = {
-	coin = { ids = { "rbxassetid://73232555352581" }, pool = 4, note = '"VC coin clink 1", group Vanta Systems' },
-	marimba = { ids = { "rbxassetid://108443995904245", "rbxassetid://9120917438" }, pool = 12, note = '"MIDI Marimba_C4"; second: the temple block of the earlier card' },
-	vibes = { ids = { "rbxassetid://112438902160302", "rbxassetid://108443995904245" }, pool = 6, note = '"MIDI Vibraphone_C5"; second: the marimba' },
-	click = { ids = { "rbxasset://sounds/clickfast.wav", "rbxasset://sounds/clickfast.mp3", "rbxasset://sounds/switch.wav", "rbxasset://sounds/switch.mp3" }, pool = 6, note = "ships inside the Roblox client: no upload, no permission" },
-	swoosh = { ids = { "rbxasset://sounds/swoosh.wav", "rbxasset://sounds/swoosh.mp3" }, pool = 4, note = "ships inside the Roblox client: no upload, no permission" },
+	coin = { ids = { "rbxassetid://73232555352581" }, pool = 4, peak = -7.7, note = '"VC coin clink 1", group Vanta Systems' },
+	marimba = { ids = { "rbxassetid://108443995904245", "rbxassetid://9120917438" }, pool = 12, peak = -1.3, note = '"MIDI Marimba_C4"; second: the temple block of the earlier card' },
+	vibes = { ids = { "rbxassetid://112438902160302", "rbxassetid://108443995904245" }, pool = 6, peak = -3.4, note = '"MIDI Vibraphone_C5"; second: the marimba' },
+	click = { ids = { "rbxasset://sounds/clickfast.wav", "rbxasset://sounds/clickfast.mp3", "rbxasset://sounds/switch.wav", "rbxasset://sounds/switch.mp3" }, pool = 6, peak = -2.4, lead = { 0.116, 0.116, 0.046, 0.046 }, note = "ships inside the Roblox client: no upload, no permission" },
+	swoosh = { ids = { "rbxasset://sounds/swoosh.wav", "rbxasset://sounds/swoosh.mp3" }, pool = 4, peak = -14.0, lead = { 0.14, 0.14 }, note = "ships inside the Roblox client: no upload, no permission" },
 } :: { [string]: Source }
+
+-- Where candidate `order` of a slot begins to sound, in seconds of its file (0: at once).
+function SoundPlan.lead(src: string, order: number?): number
+	local source = SoundPlan.SOURCES[src]
+	local lead = if source and source.lead then source.lead[order or 1] else nil
+	return if type(lead) == "number" and lead > 0 then lead else 0
+end
 
 ------------------------------------------------------------------------------------------
 -- Buses: the mixer's groups, loudest job first. `level` is the group's own trim in dB and
@@ -241,10 +257,13 @@ SoundPlan.VOICE = {
 	note = { src = "marimba", gain = SoundPlan.db(0.3), pitch = 2, over = 0.7 },
 	bell = { src = "vibes", gain = SoundPlan.db(0.2), pitch = 1, over = 1.1 },
 	thump = { src = "marimba", gain = SoundPlan.db(0.42), pitch = 0.5, over = 0.55 },
-	whoosh = { src = "swoosh", gain = SoundPlan.db(0.13), pitch = 1, over = 0.4 },
+	-- The two air voices were 0.13 and 0.14 until the Lab's reading: with the swoosh stored at
+	-- a peak of -14 dB they were heard near -32 dB, some 20 dB under the notes. Lifted 8 dB,
+	-- to about the level of a button press.
+	whoosh = { src = "swoosh", gain = SoundPlan.db(0.32), pitch = 1, over = 0.4 },
 	tick = { src = "click", gain = SoundPlan.db(0.2), pitch = 1, over = NavPlan.T.clickOver },
 	tab = { src = "click", gain = SoundPlan.db(0.3), pitch = 1, over = NavPlan.T.clickOver },
-	screen = { src = "swoosh", gain = SoundPlan.db(0.14), pitch = 1.25, over = NavPlan.T.swishOver },
+	screen = { src = "swoosh", gain = SoundPlan.db(0.34), pitch = 1.25, over = NavPlan.T.swishOver },
 } :: { [string]: Voice }
 
 -- A layer written as the old calls were: voice, pitch, share of the voice's volume, delay.
@@ -283,12 +302,16 @@ SoundPlan.CUES = {
 	-- The oven calling. Told apart with the eyes shut: Ready is one high ring that hangs,
 	-- Overdone two mid knocks, Burnt one low knock that stops dead, the warning a dry double
 	-- tick that quickens. Only Ready rings the bell at this pitch (see `problems`).
-	["oven.ready"] = { means = "a pizza is ready to take out", class = "alert", group = "oven", layers = { v("bell", 1.5, 0.55) }, duck = { tool = -5, room = -6 }, hold = 0.6 },
+	-- Levels from the Lab's reading (24 Dec): Ready was heard 14 dB under Overdone and Burnt
+	-- (-33 against -19 dB on average) and is lifted to 5 dB under them, about as loud to the
+	-- ear for a higher note; the warning's two clicks are lifted 4 dB; taking a pizza out was
+	-- at -40 dB, under anything a phone plays, and is now the plain air voice.
+	["oven.ready"] = { means = "a pizza is ready to take out", class = "alert", group = "oven", layers = { v("bell", 1.5, 1.2) }, duck = { tool = -5, room = -6 }, hold = 0.6 },
 	["oven.overdone"] = { means = "a pizza has gone past ready", class = "alert", group = "oven", layers = { v("thump", 1.5, 0.6, 0, 0.3), v("thump", 1.5, 0.5, 0.15, 0.3) }, duck = { tool = -5, room = -6 }, hold = 0.5 },
 	["oven.burnt"] = { means = "a pizza has burnt", class = "alert", group = "oven", layers = { v("thump", 0.8, 0.7, 0, 0.22), v("thump", 0.53, 0.5, 0, 0.3) }, duck = { tool = -5, room = -6 }, hold = 0.5 },
-	["oven.warning"] = { means = "a pizza is about to burn", class = "alert", group = "oven", priority = 80, layers = { v("tick", 1, 1), v("tick", 1, 1, 0.09) }, voices = 2 },
+	["oven.warning"] = { means = "a pizza is about to burn", class = "alert", group = "oven", priority = 80, layers = { v("tick", 1, 1.6), v("tick", 1, 1.6, 0.09) }, voices = 2 },
 	["oven.in"] = { means = "a pizza is in the oven", class = "outcome", layers = { v("thump", 1.2, 0.45) } },
-	["oven.out"] = { means = "a pizza is taken out of the oven", class = "confirm", gate = "takeOut", layers = { v("whoosh", 1.1, 0.4) } },
+	["oven.out"] = { means = "a pizza is taken out of the oven", class = "confirm", gate = "takeOut", layers = { v("whoosh", 1.1, 1) } },
 	["oven.on"] = { means = "an oven is switched on", class = "outcome", layers = { v("thump", 1, 0.9), v("note", 1, 0.6) } },
 
 	---------------------------------------------------------------------------------------
