@@ -559,9 +559,11 @@ function ResultReceipt.build(parent: Instance, size: Vector2, model: any, look: 
 					local all = Motion.fader(frame)
 					all:hide()
 					all:show(T.reducedFade)
+					-- Nothing counts up, but the pay and the stamp still have their sounds.
 					if #tl.beats > 0 then
-						Motion.hook("clink", 1, #tl.beats)
+						Motion.sound("receipt.coin")
 					end
+					Motion.sound("receipt.stamp", { at = 0.3 })
 					return
 				end
 				local slide = px(T.enterSlide)
@@ -604,7 +606,7 @@ function ResultReceipt.build(parent: Instance, size: Vector2, model: any, look: 
 						if i > 1 or at > tl.coinShow then
 							Motion.pop(coinScale, 1, T.coinBump, 0.16)
 						end
-						Motion.hook("clink", i, #tl.beats)
+						Motion.sound("receipt.coin", { step = i, of = #tl.beats })
 					end)
 				end
 				-- The note, then the stamp comes down.
@@ -621,7 +623,7 @@ function ResultReceipt.build(parent: Instance, size: Vector2, model: any, look: 
 						stamp.Rotation = T.stampTilt + (T.stampRest - T.stampTilt) * MotionPlan.easeOut(q)
 						stamp.GroupTransparency = 1 - math.min(1, q / 0.35)
 					end)
-					Motion.hook("stamp")
+					Motion.sound("receipt.stamp")
 				end)
 			else
 				for i, at in tl.rows do

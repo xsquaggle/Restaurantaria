@@ -29,6 +29,7 @@ local Motion = require(script.Parent.Motion)
 local MotionPlan = require(script.Parent.MotionPlan)
 local SaveLine = require(script.Parent.SaveLine)
 local Shine = require(script.Parent.Shine)
+local SoundPlan = require(script.Parent.SoundPlan)
 local SummaryLines = require(script.Parent.SummaryLines)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
@@ -1153,7 +1154,7 @@ local function celebrateRank(show: Show, pr: Motion.Presentation?)
 		return
 	end
 	show.rankCelebrated = true
-	Motion.hook("impact", "rank")
+	Motion.sound("summary.rank")
 	local view = show.view
 	local T = Motion.T
 	local scale = Motion.scale(view.rank)
@@ -1249,7 +1250,16 @@ local function lockIn(show: Show)
 	local view, model = show.view, show.model
 	writeXpLabel(view, model)
 	writeBar(view, model)
-	if show.closed or not show.light then
+	if show.closed then
+		return
+	end
+	if not show.light then
+		-- Reduced motion: no light, but a new level the save has now accepted still has its
+		-- sound, once.
+		if model.bar and model.bar.counted and model.bar.rankUp and not show.rankCelebrated then
+			show.rankCelebrated = true
+			Motion.sound("summary.rank")
+		end
 		return
 	end
 	local T = Motion.T
@@ -1379,9 +1389,6 @@ local function atRest(show: Show)
 		end
 	end)
 end
-
--- The notes the guests arrive on: one scale, climbing (the level-up's own, Sounds).
-local GUEST_SCALE = { 1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2 }
 
 -- Where `gui`'s middle is, in the card's own pixels.
 local function middleOf(view: View, gui: GuiObject): Vector2
@@ -1614,7 +1621,7 @@ local function fill(show: Show, duration: number)
 	end, function()
 		show.filling = false
 		writeBar(view, show.model)
-		Motion.hook("complete", "xp")
+		Motion.sound("summary.xp.done")
 	end)
 end
 
@@ -1736,7 +1743,19 @@ function SummaryCard.show(view: View, model: any, cue: any?, onRest: (() -> ())?
 	end
 
 	if reduced then
-		-- A short fade of the whole card; every value is final already.
+		-- A short fade of the whole card; every value is final already. Nothing counts or
+		-- flies, but the card still says what happened: the card, the coins, the XP and a new
+		-- level the save has accepted, one after another (SoundPlan.reducedSummary). They ride
+		-- the effects' clock, so a skip or the card leaving takes the rest with it.
+		local levelled = model.bar ~= nil and model.bar.counted == true and model.bar.rankUp == true
+		if levelled then
+			show.rankCelebrated = true
+		end
+		for _, beat in SoundPlan.reducedSummary({ coins = model.coins + model.bonus, xp = model.xpEarned, levelled = levelled }) do
+			show.fx:at(beat.at, function()
+				Motion.sound(beat.cue)
+			end)
+		end
 		local f = Motion.fader(view.card, { view.status })
 		SaveLine.appear(view.saveLine, T.reducedFade)
 		pr:own(f.key, function()
@@ -1822,7 +1841,7 @@ function SummaryCard.show(view: View, model: any, cue: any?, onRest: (() -> ())?
 	SaveLine.appear(view.saveLine, T.panelFade)
 	Motion.pop(cardScale, T.panelFrom, T.panelPeak, T.panelEnter)
 	Motion.settle(view.card, T.panelRise, T.panelEnter)
-	Motion.hook("impact", "panel")
+	Motion.sound("summary.panel")
 	if lit then
 		-- The edge glow lands with the card (the same pop and rise), so it hugs the edge.
 		local edgeRoot = view.edge.root
@@ -1965,7 +1984,7 @@ function SummaryCard.show(view: View, model: any, cue: any?, onRest: (() -> ())?
 					Motion.trace("phase", "guests")
 				end
 				Motion.pop(scale, 0.3, 1.16, T.guestPop)
-				Motion.hook("cue", "note", GUEST_SCALE[(i - 1) % #GUEST_SCALE + 1], 0.5)
+				Motion.sound("summary.guest", { step = i })
 			end)
 			if mark and markScale then
 				pr:at(at + T.guestBadge, function()
@@ -2003,7 +2022,7 @@ function SummaryCard.show(view: View, model: any, cue: any?, onRest: (() -> ())?
 				view.coinGlow.set(0.6 + 0.4 * e, 1 - (1 - T.coinGlowRest) * e)
 			end)
 		end
-		Motion.hook("impact", "coins")
+		Motion.sound("summary.coins")
 	end)
 
 	-- Coin count: the row swells a little and the coin's glow brightens while sparkles catch
@@ -2030,13 +2049,13 @@ function SummaryCard.show(view: View, model: any, cue: any?, onRest: (() -> ())?
 					if n ~= landed then
 						landed = n
 						view.coins.Text = coinText(MotionPlan.landedTotal(show.model.coins, n, #flights))
-						Motion.hook("clink", n, #flights)
+						Motion.sound("summary.coin", { step = n, of = #flights })
 						Motion.pop(holderScale, 1, 1.12, 0.14)
 					end
 				end, function()
 					show.coinState = "done"
 					view.coins.Text = coinText(show.model.coins)
-					Motion.hook("complete", "coins")
+					Motion.sound("summary.coins.done")
 				end)
 				coinFlights(show, pr, flights, coins.duration)
 			else
@@ -2044,7 +2063,7 @@ function SummaryCard.show(view: View, model: any, cue: any?, onRest: (() -> ())?
 					view.coins.Text = coinText(n)
 				end, "coinTick", function()
 					show.coinState = "done"
-					Motion.hook("complete", "coins")
+					Motion.sound("summary.coins.done")
 				end)
 			end
 			Motion.run(earnScale, coins.duration, function(p)
@@ -2339,6 +2358,9 @@ end
 -- anything.
 function SummaryCard.finish(show: Show)
 	local pr = show.pr
+	local skipped = pr ~= nil and pr.alive
+	-- Coins the skip cuts short (read before the motion ends: its end marks them counted).
+	local owed = skipped and show.coinState ~= "done" and show.model.coins > 0
 	if pr and pr.alive then
 		pr:finish()
 	end
@@ -2346,6 +2368,16 @@ function SummaryCard.finish(show: Show)
 	local fx = show.fx
 	if fx and fx.alive then
 		fx:finish()
+	end
+	-- The card's sounds go with what they followed: a skip, or the card leaving, ends what was
+	-- sounding on a short fade (a press on a card at rest leaves the last ring alone), and
+	-- coins that were still to come are counted in at once with one clink, as the grade
+	-- card's skip does.
+	if skipped or show.closed then
+		Motion.soundStop("summary")
+	end
+	if owed and not show.closed then
+		Motion.sound("summary.settled")
 	end
 	show.filling = false
 	if show.refilling and show.view.fillClip then

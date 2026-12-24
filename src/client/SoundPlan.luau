@@ -238,6 +238,7 @@ SoundPlan.CUES = {
 	["ui.press"] = { means = "a button goes down", class = "touch", layers = { v("tick", 1, 0.7) }, voices = 3 },
 	["ui.tab"] = { means = "a tab is chosen", class = "touch", layers = { v("tab") }, quiet = { "ui.press", 0.3 } },
 	["ui.screen"] = { means = "the screens change", class = "travel", layers = { v("screen") } },
+	["ui.refused"] = { means = "the server said no to what was pressed", class = "refuse", layers = { v("thump", 1, 0.5) } },
 
 	---------------------------------------------------------------------------------------
 	-- The oven calling. Told apart with the eyes shut: Ready is one high ring that hangs,
@@ -246,7 +247,7 @@ SoundPlan.CUES = {
 	["oven.ready"] = { means = "a pizza is ready to take out", class = "alert", group = "oven", layers = { v("bell", 1.5, 0.55) }, duck = { tool = -5, room = -6 }, hold = 0.6 },
 	["oven.overdone"] = { means = "a pizza has gone past ready", class = "alert", group = "oven", layers = { v("thump", 1.5, 0.6, 0, 0.3), v("thump", 1.5, 0.5, 0.15, 0.3) }, duck = { tool = -5, room = -6 }, hold = 0.5 },
 	["oven.burnt"] = { means = "a pizza has burnt", class = "alert", group = "oven", layers = { v("thump", 0.8, 0.7, 0, 0.22), v("thump", 0.53, 0.5, 0, 0.3) }, duck = { tool = -5, room = -6 }, hold = 0.5 },
-	["oven.warning"] = { means = "a pizza is about to burn", class = "alert", group = "oven", priority = 80, layers = { v("tick", 1, 1), v("tick", 1, 1, 0.12) }, voices = 2 },
+	["oven.warning"] = { means = "a pizza is about to burn", class = "alert", group = "oven", priority = 80, layers = { v("tick", 1, 1), v("tick", 1, 1, 0.09) }, voices = 2 },
 	["oven.in"] = { means = "a pizza is in the oven", class = "outcome", layers = { v("thump", 1.2, 0.45) } },
 	["oven.out"] = { means = "a pizza is taken out of the oven", class = "confirm", gate = "takeOut", layers = { v("whoosh", 1.1, 0.4) } },
 	["oven.on"] = { means = "an oven is switched on", class = "outcome", layers = { v("thump", 1, 0.9), v("note", 1, 0.6) } },
@@ -271,7 +272,7 @@ SoundPlan.CUES = {
 	-- The serve payoff and the receipt.
 	["receipt.coin"] = { means = "a line of the receipt pays", class = "count", layers = { v("clink") }, climb = { step = 0.03, max = 4, reset = 0.6 }, gap = 0.05 },
 	["receipt.stamp"] = { means = "the Done stamp lands", class = "outcome", layers = {} }, -- unchosen: silent until a sound is picked
-	["wallet.coin"] = { means = "a coin lands in the wallet", class = "count", layers = { v("clink") }, gap = 0.05 },
+	["result.coin"] = { means = "the pay of a plain result card lands", class = "count", layers = { v("clink") }, gap = 0.05 },
 
 	---------------------------------------------------------------------------------------
 	-- The grade card.
@@ -296,9 +297,10 @@ SoundPlan.CUES = {
 		class = "outcome",
 		group = "grade",
 		voices = 1,
-		layers = { v("thump", 1.3, 0.55), v("note", NOTE.G5, 0.6, 0.03) },
-		-- Plain, or with the crown.
+		layers = { v("thump", 1.3, 0.55) },
+		-- Plain, with a party, with the crown.
 		tiers = {
+			{ v("thump", 1.3, 0.55) },
 			{ v("thump", 1.3, 0.55), v("note", NOTE.G5, 0.6, 0.03) },
 			{ v("thump", 1.3, 0.55), v("note", NOTE.G5, 0.6, 0.03), v("bell", NOTE.E6, 0.5, 0.07) },
 		},
@@ -309,13 +311,14 @@ SoundPlan.CUES = {
 	---------------------------------------------------------------------------------------
 	-- Shift Complete.
 	["summary.panel"] = { means = "the Shift Complete card lands", class = "outcome", group = "summary", layers = { v("thump", 1, 0.7) }, voices = 1 },
-	["summary.guest"] = { means = "a guest of the shift is counted", class = "outcome", group = "summary", layers = { v("note", 1, 0.5) }, scale = { NOTE.C5, NOTE.E5, NOTE.G5, NOTE.A5, NOTE.C6 }, wrap = true, voices = 5 },
+	["summary.guest"] = { means = "a guest of the shift is counted", class = "outcome", group = "summary", layers = { v("note", 1, 0.5) }, scale = { 1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2 }, wrap = true, voices = 8 },
 	["summary.coins"] = { means = "the coins of the shift arrive", class = "outcome", group = "summary", layers = { v("thump", 1.5, 0.6) }, voices = 1 },
 	["summary.coin"] = { means = "a coin of the shift lands in the total", class = "count", group = "summary", layers = { v("clink") }, climb = { step = 0.03, max = 4, reset = 0.6 }, gap = SoundPlan.COIN_GAP, closing = SoundPlan.COIN_CLOSING },
 	["summary.coin.tick"] = { means = "the coin total counts up", class = "count", group = "summary", layers = { v("clink", 1.06, 0.4) } },
 	["summary.coins.done"] = { means = "the coin total is final", class = "outcome", group = "summary", layers = { v("note", 3 / 2, 0.7), v("note", 2, 0.7, 0.08) }, voices = 1 },
 	["summary.xp.tick"] = { means = "the XP counts up", class = "count", group = "summary", layers = { v("note", 1, 0.45) }, climb = { scale = { 1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2 }, every = 3, reset = 0.6 }, voices = 4 },
 	["summary.xp.done"] = { means = "the XP is final", class = "outcome", group = "summary", layers = { v("note", 5 / 4, 0.7), v("note", 3 / 2, 0.7, 0.08) }, voices = 1 },
+	["summary.settled"] = { means = "the rewards were skipped to their totals", class = "outcome", group = "summary", layers = { v("clink") }, voices = 1 },
 	["summary.rank"] = { means = "a new level is reached", class = "outcome", group = "summary", layers = { v("thump", 1, 0.9), v("note", 1, 0.6) }, voices = 1 },
 
 	---------------------------------------------------------------------------------------
@@ -331,6 +334,39 @@ SoundPlan.CUES = {
 	-- The level-up. Its long run before the choice still asks for voices (below) until Phase 2
 	-- rebuilds it; the choice itself is named, because it waits for the server.
 	["levelup.card.press"] = { means = "a perk card is pressed", class = "touch", group = "levelup", layers = { v("tick", 1, 0.7) } },
+	-- The pick is a celebration, so it waits behind the gate for the save's yes (the card asks
+	-- for it once the choice is saved, never at the press). Its notes are the card's own of
+	-- before, written here against the moment the chosen card springs.
+	["levelup.pick"] = {
+		means = "the perk choice is saved: the pick is yours",
+		class = "confirm",
+		gate = "perk",
+		group = "levelup",
+		voices = 1,
+		layers = {
+			v("note", NOTE.C5, 0.75),
+			v("note", NOTE.E5, 0.75, 0.055),
+			v("note", NOTE.G5, 0.75, 0.11),
+			v("note", NOTE.C6, 0.75, 0.165),
+			v("note", NOTE.E6, 0.75, 0.22),
+			v("bell", NOTE.G6, 0.5, 0.3),
+		},
+	},
+	["levelup.pick.own"] = {
+		means = "the chosen perk's own sound",
+		class = "confirm",
+		gate = "perk",
+		group = "levelup",
+		voices = 1,
+		layers = { v("note", NOTE.G5, 0.55, 0.12), v("note", NOTE.A5, 0.55, 0.23), v("note", NOTE.C6, 0.55, 0.34) },
+		-- By how the perk's picture moves: 1 coins flip, 2 the bell rattles, 3 anything else.
+		tiers = {
+			{ v("clink", 1.04, 0.5, 0.1), v("clink", 1.08, 0.5, 0.2), v("clink", 1.12, 0.5, 0.28), v("clink", 1.16, 0.5, 0.4), v("clink", 1.2, 0.5, 0.5) },
+			{ v("tick", 1.9, 0.4, 0.05), v("tick", 1.9, 0.4, 0.1), v("tick", 1.9, 0.4, 0.15), v("tick", 1.9, 0.4, 0.2), v("tick", 1.9, 0.4, 0.25), v("tick", 1.9, 0.4, 0.3), v("tick", 1.9, 0.4, 0.35) },
+			{ v("note", NOTE.G5, 0.55, 0.12), v("note", NOTE.A5, 0.55, 0.23), v("note", NOTE.C6, 0.55, 0.34) },
+		},
+	},
+	["levelup.pick.check"] = { means = "the check stamps onto the chosen perk", class = "confirm", gate = "perk", group = "levelup", voices = 1, layers = { v("thump", 1.4, 0.45), v("note", NOTE.C6, 0.5, 0.02) } },
 	["levelup.refused"] = { means = "the perk choice was refused", class = "refuse", group = "levelup", layers = { v("note", 0.7, 0.5), v("note", 0.53, 0.5, 0.11) } },
 
 	---------------------------------------------------------------------------------------

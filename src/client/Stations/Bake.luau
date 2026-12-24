@@ -430,14 +430,18 @@ function Bake.new(ctx: any, container: Frame)
 			local pizza = slot.pizza
 			if pizza and not ctx.pending[pizza.id] then
 				ctx.pending[pizza.id] = true
-				-- The door: a soft rush of air and the oven gives a little.
-				Motion.hook("cue", "whoosh", 1.1, 0.4)
+				-- The door: the oven gives a little under the press at once; the rush of air waits
+				-- for the server's yes (no sound claims a take-out that can still be refused), and
+				-- a no has a dry knock of its own.
+				Motion.soundWait("takeOut")
 				if not Motion.reduced() then
 					Motion.pop(Motion.scale(slot.oven), 1, 1.025, 0.22)
 				end
 				ctx.refresh()
 				ctx.send("takeOut", { pizzaId = pizza.id }, function(ok)
 					ctx.pending[pizza.id] = nil
+					Motion.soundSettle("takeOut", ok == true)
+					Motion.sound(if ok then "oven.out" else "ui.refused")
 					if ok then
 						ctx.selectTicket(pizza.ticketId)
 						ctx.nudge("Cut")
@@ -553,7 +557,7 @@ function Bake.new(ctx: any, container: Frame)
 			ctx.freshOven = false
 			slot.state = "working"
 			slot.button:setHighlighted(false)
-			Motion.hook("impact", "rank")
+			Motion.sound("oven.on")
 			if Motion.reduced() then
 				paint(slot, 1)
 			else
@@ -580,13 +584,16 @@ function Bake.new(ctx: any, container: Frame)
 		-- with a knock (only while the station is looking, and only in its first moments).
 		if slot.arrived ~= pizza.id then
 			slot.arrived = pizza.id
-			if seconds < ARRIVE_WITHIN and not Motion.reduced() then
+			if seconds < ARRIVE_WITHIN and Motion.reduced() then
+				-- Nothing slides, but the oven still says it has the pizza.
+				Motion.sound("oven.in")
+			elseif seconds < ARRIVE_WITHIN then
 				local rack = slot.view.frame
 				Motion.run(rack, ARRIVE, function(p: number)
 					rack.Position = UDim2.fromScale(0.5 - 1.2 * (1 - MotionPlan.easeOut(p)), StationLayout.OVEN.centreY)
 				end, function()
 					rack.Position = UDim2.fromScale(0.5, StationLayout.OVEN.centreY)
-					Motion.hook("cue", "thump", 1.2, 0.45)
+					Motion.sound("oven.in")
 					Motion.pop(Motion.scale(slot.oven), 1, 1.02, 0.2)
 				end)
 			end

@@ -234,13 +234,17 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		return made.root, Motion.scale(made.root)
 	end
 
-	-- A purchase the server has accepted: coins leave the wallet for the card, one clink each,
-	-- and the stamp comes down on the last. Reduced motion: the stamp alone, at rest.
+	-- A purchase the server has accepted: coins leave the wallet for the card, a few of them
+	-- sounding, and the stamp comes down on the last with the purchase's own sound (SoundPlan
+	-- "shop.bought": no longer the oven's Ready bell). Reduced motion: the stamp alone, at
+	-- rest. This runs only when the snapshot shows the upgrade owned, which is the server's
+	-- yes: that is what opens the sound's gate.
 	local function bought(entry: Card)
 		local mark, markScale = stamp(entry)
+		Motion.soundSettle("purchase", true)
 		if Motion.reduced() then
-			-- The stamp is simply there; the purchase still has its bell.
-			Motion.hook("cue", "bell", 1.5, 0.5)
+			-- The stamp is simply there; the purchase still has its sound.
+			Motion.sound("shop.bought")
 			return
 		end
 		markScale.Scale = 0.001
@@ -266,10 +270,9 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 					coin.Position = UDim2.fromOffset(at.X, at.Y - lift * math.sin(math.pi * p))
 				end, function()
 					coin:Destroy()
-					Motion.hook("clink", i, COINS)
+					Motion.sound("shop.coin", { step = i, of = COINS })
 					if i == COINS and mark.Parent then
-						Motion.hook("cue", "thump", 1, 0.55)
-						Motion.hook("cue", "bell", 1.5, 0.5)
+						Motion.sound("shop.bought")
 						Motion.pop(markScale, 1.9, 0.92, 0.28)
 						Motion.pop(Motion.scale(entry.frame), 1, 1.03, 0.26)
 						Shine.burst(nil, entry.well, {
@@ -361,10 +364,14 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 			-- Reserved against a second activation while the server decides (Reply 24).
 			entry.pending = true
 			entry.buy:setEnabled(false)
-			send(upgrade.id, function(_ok: boolean)
+			send(upgrade.id, function(ok: boolean)
 				entry.pending = false
 				-- The reply's snapshot has already refreshed the shop (owned, or the wallet as it
-				-- really is); a refused purchase gets its Buy back.
+				-- really is); a refused purchase gets its Buy back, and says so with a dry knock
+				-- (the yes has its own moment: `bought`).
+				if not ok then
+					Motion.sound("ui.refused")
+				end
 				if root.Parent then
 					entry.buy:setEnabled(true)
 				end
@@ -414,7 +421,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 				scale.Scale = 0.001
 				Motion.after(entry.frame, lead + (order - 1) * DEAL_GAP, function()
 					if entry.frame.Parent then
-						Motion.hook("cue", "note", 1 + 0.12 * order, 0.35)
+						Motion.sound("shop.deal", { step = order + 1 })
 						Motion.pop(scale, 0.8, 1.05, 0.24)
 					end
 				end)
@@ -477,11 +484,12 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	view:refresh(snap)
 	if Motion.reduced() then
 		root.GroupTransparency = 0
-		Motion.hook("cue", "whoosh", 1, 0.35)
+		-- Air: the sheet drops it under reduced motion.
+		Motion.sound("shop.open")
 	else
 		TweenService:Create(root, FADE, { GroupTransparency = 0 }):Play()
 		-- The panel lands and its cards are dealt onto it.
-		Motion.hook("cue", "whoosh", 1, 0.35)
+		Motion.sound("shop.open")
 		Motion.pop(Motion.scale(panel), 0.94, 1.02, 0.26)
 		deal(0.12)
 	end

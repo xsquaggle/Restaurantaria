@@ -55,8 +55,6 @@ local Stations = {
 	Cut = require(script.Parent.Stations.Cut),
 }
 local STATION_ORDER = { "Order", "Topping", "Bake", "Cut" }
--- What an oven sounds like when it calls out: voice, pitch, gain (Sounds' cue voices).
-local OVEN_CUE: { [string]: { any } } = { ready = { "bell", 1.5, 0.55 }, overdone = { "note", 0.75, 0.5 }, burnt = { "thump", 0.8, 0.6 } }
 -- Tab labels players read, where they differ from the station key.
 local STATION_LABEL = { Topping = "Make" }
 
@@ -1494,7 +1492,7 @@ function ctx.ticketFlight(id: number, from: Vector2?)
 	end
 	if Motion.reduced() then
 		-- Nothing moves, but the order still has its sound (the standard keeps cues).
-		Motion.hook("cue", "thump", 1.5, 0.3)
+		Motion.sound("order.ticket.land")
 		return
 	end
 	local FLIGHT = 0.34
@@ -1505,7 +1503,7 @@ function ctx.ticketFlight(id: number, from: Vector2?)
 	local hang = Motion.scale(ticket)
 	local function settle()
 		if ticket.Parent then
-			Motion.hook("cue", "thump", 1.5, 0.3)
+			Motion.sound("order.ticket.land")
 			Motion.pop(hang, 0.9, 1.04, 0.24)
 		end
 	end
@@ -1544,7 +1542,7 @@ function ctx.ticketFlight(id: number, from: Vector2?)
 	local grow = Ui.new("UIScale", { Scale = 0.16, Parent = paper })
 	-- The ticket itself waits out of sight until the paper lands on it.
 	hang.Scale = 0.001
-	Motion.hook("cue", "whoosh", 1.3, 0.35)
+	Motion.sound("order.ticket.fly")
 	local lift = math.max(36, math.abs(to.X - start.X) * 0.12)
 	Motion.run(paper, FLIGHT, function(p: number)
 		local e = p * p * (3 - 2 * p) -- ease in and out
@@ -2458,7 +2456,9 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 		local f = fader :: Motion.Fader
 		local function enter()
 			if reduced then
+				-- Nothing moves, but the pay still has its sound.
 				f:rest()
+				Motion.sound("result.coin")
 				return
 			end
 			local cardScale = Motion.scale(toast)
@@ -2471,7 +2471,7 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 			Motion.after(Motion.keyOf(coin, "land"), T.payDelay, function()
 				if toast.Parent then
 					Motion.pop(coinScale, T.payFrom, T.payPeak, T.payPop)
-					Motion.hook("clink", 1, 1)
+					Motion.sound("result.coin")
 				end
 			end)
 		end
@@ -2682,17 +2682,12 @@ RunService.RenderStepped:Connect(function()
 		-- stepping up, wherever the player is, with the pill, the Bake count and the oven's
 		-- own plate giving a start each time. The ticks play under reduced motion too.
 		ctx.ovenWarn = ctx.ovenWarn or {}
-		ctx.ovenWarnKey = ctx.ovenWarnKey or {}
-		ctx.ovenWarnKey[i] = ctx.ovenWarnKey[i] or {}
 		local burnIn = baking and baking.burnIn
 		if burnIn ~= ctx.ovenWarn[i] then
 			ctx.ovenWarn[i] = burnIn
 			if burnIn and not snap.finished then
-				local pitch = 1 + math.max(0, 4 - burnIn) * 0.12
-				Motion.hook("cue", "tick", pitch, 1)
-				Motion.after(ctx.ovenWarnKey[i], 0.09, function()
-					Motion.hook("cue", "tick", pitch, 1)
-				end)
+				-- The double tick is one cue (SoundPlan "oven.warning"); the pitch steps up here.
+				Motion.sound("oven.warning", { pitch = 1 + math.max(0, 4 - burnIn) * 0.12 })
 				if not Motion.reduced() then
 					Motion.pop(Motion.scale(slot.frame), 1, 1.12, 0.22)
 					Motion.pop(Motion.scale(ui.tabs.Bake.badge), 1, 1.25, 0.22)
@@ -2704,16 +2699,14 @@ RunService.RenderStepped:Connect(function()
 			end
 		end
 		-- An oven that reaches Ready, Overdone or Burnt calls out wherever the player is
-		-- (HudPlan.ovenCall, once per state): its pill pops and it rings, a bell for Ready, a
-		-- low note past it, a knock when burnt; the Bake station answers with its own plate.
+		-- (HudPlan.ovenCall, once per state): its pill pops and it calls, each state with a call
+		-- of its own that no other moment uses (SoundPlan "oven.ready", "oven.overdone",
+		-- "oven.burnt"); the Bake station answers with its own plate.
 		ctx.ovenSaid = ctx.ovenSaid or {}
 		local said, call = HudPlan.ovenCall(ctx.ovenSaid[i], pizza and pizza.id, baking and baking.state)
 		ctx.ovenSaid[i] = said
 		if call and not snap.finished then
-			local cue = OVEN_CUE[call]
-			if cue then
-				Motion.hook("cue", cue[1], cue[2], cue[3])
-			end
+			Motion.sound("oven." .. call)
 			if not Motion.reduced() then
 				Motion.pop(Motion.scale(slot.frame), 1, if call == "ready" then 1.16 else 1.1, 0.3)
 			end

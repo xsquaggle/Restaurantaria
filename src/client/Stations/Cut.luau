@@ -340,7 +340,7 @@ function Cut.new(ctx: any, container: Frame)
 	-- should show an 'Incomplete, redo' pop-up with a little error sound"): his words on the
 	-- pizza itself, in the kit's lettering on Astra's cream chip, for as long as the chip and the
 	-- strip say how to put it right. A new press takes it away at once.
-	local redo: any = { key = {}, soundKey = {}, holder = nil }
+	local redo: any = { key = {}, holder = nil }
 	function redo.hide()
 		local holder = redo.holder
 		if holder then
@@ -409,15 +409,12 @@ function Cut.new(ctx: any, container: Frame)
 		refusedUntil = os.clock() + REFUSAL_HOLD
 		paintGuide()
 		if why == "refused" then
-			-- The little error sound: two soft notes stepping down (a proposal nobody has heard;
-			-- it plays under reduced motion too).
-			Motion.hook("cue", "note", 0.7, 0.5)
-			Motion.after(redo.soundKey, 0.11, function()
-				Motion.hook("cue", "note", 0.53, 0.5)
-			end)
+			-- The little error sound: two soft notes stepping down (SoundPlan "cut.refused"; a
+			-- proposal nobody has heard; it plays under reduced motion too).
+			Motion.sound("cut.refused")
 			redo.show(Vector2.new(pizzaX, pizzaY), pizzaSize)
 		else
-			Motion.hook("cue", "thump", 1, 0.5)
+			Motion.sound("cut.full")
 		end
 		if not Motion.reduced() then
 			Motion.run(wobbleKey, 0.36, function(p)
@@ -427,9 +424,10 @@ function Cut.new(ctx: any, container: Frame)
 			end)
 		end
 	end
-	-- A cut that landed: the count pops with a tick a step up the scale each time; the last cut
-	-- the order needs rings, and Serve hops.
-	local CUT_SCALE = { 1, 9 / 8, 5 / 4, 3 / 2 }
+	-- A cut that landed: the count pops with a tick a step up the scale each time (the scale is
+	-- the cue's own, SoundPlan "cut.made"); the last cut the order needs rings, and Serve hops.
+	-- Several cuts landed by one drag sound this far apart, one contact each.
+	local CUT_CONTACT_GAP = 0.09
 	local seenPizza: number? = nil
 	local seenCuts = 0
 
@@ -1061,8 +1059,18 @@ function Cut.new(ctx: any, container: Frame)
 				short.clear()
 			end
 			if seenPizza == current.id and cuts > seenCuts then
-				local done = cuts == customer.order.slices // 2
-				Motion.hook("cue", if done then "bell" else "tick", if done then 2 else CUT_SCALE[math.min(cuts, #CUT_SCALE)], if done then 0.6 else 0.7)
+				-- One contact for every cut the server has credited: a drag that landed several
+				-- plays each in turn, a moment apart, and the order's last cut ends on a sound of
+				-- its own (SoundPlan "cut.made", "cut.done").
+				local needed = customer.order.slices // 2
+				for n = seenCuts + 1, cuts do
+					local at = (n - seenCuts - 1) * CUT_CONTACT_GAP
+					if n == needed then
+						Motion.sound("cut.done", { at = at })
+					else
+						Motion.sound("cut.made", { step = n, at = at })
+					end
+				end
 				-- Crumbs for a cut that went through the crust; the red flash for one that did not.
 				local landed = current.cuts[cuts]
 				if type(landed) == "table" and type(landed.completeness) == "number" and landed.completeness < Config.Cut.completeFull then

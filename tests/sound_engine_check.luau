@@ -202,20 +202,20 @@ do
 	check("a cue with no sound chosen is not played", engine:play("receipt.stamp"), false)
 	check("and is counted", dropped(engine, "receipt.stamp", "silent"), 1)
 	driver.down.coin = true
-	check("a cue is taken up while its recording loads", engine:play("wallet.coin"), true)
+	check("a cue is taken up while its recording loads", engine:play("result.coin"), true)
 	check("but nothing sounds", #driver.plays, 0)
-	check("and the missing recording is counted", dropped(engine, "wallet.coin", "missing"), 1)
+	check("and the missing recording is counted", dropped(engine, "result.coin", "missing"), 1)
 	check("and named", engine:missing()[1], "coin")
 	check("and nothing is left on the books", #engine.insts, 0)
 	driver.down.coin = nil
 	driver.refuse = true
 	task.wait(1)
-	engine:play("wallet.coin")
-	check("a driver that cannot play is counted", dropped(engine, "wallet.coin", "failed"), 1)
+	engine:play("result.coin")
+	check("a driver that cannot play is counted", dropped(engine, "result.coin", "failed"), 1)
 	check("and nothing is left on the books", #engine.insts, 0)
 	local report = engine:report()
 	check("the log names the driver", string.find(report, "stand-in", 1, true) ~= nil, true)
-	check("the log lists what was asked", string.find(report, "wallet.coin", 1, true) ~= nil, true)
+	check("the log lists what was asked", string.find(report, "result.coin", 1, true) ~= nil, true)
 	check("the log says why", string.find(report, "missing 1", 1, true) ~= nil, true)
 end
 
@@ -254,7 +254,7 @@ do
 	SoundPlan.CUES["test.drop"] = nil
 	-- A tally: three contacts may ring; the fourth lets the oldest go.
 	for _ = 1, 4 do
-		engine:play("wallet.coin")
+		engine:play("result.coin")
 		task.wait(0.06)
 	end
 	check("a tally plays its fourth contact", #driver.plays, 7)

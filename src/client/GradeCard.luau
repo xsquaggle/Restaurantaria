@@ -43,7 +43,6 @@ local BADGE = "ui_grade_badge"
 local RAY = "fx_ray_beam"
 local SPARKLE = "fx_sparkle"
 local PUFF = "fx_flour_puff_sheet"
-local NOTE = { C5 = 1, E5 = 5 / 4, G5 = 3 / 2, A5 = 5 / 3, C6 = 2, E6 = 5 / 2 }
 
 local GradeCard = {}
 
@@ -361,34 +360,20 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 		return Vector2.new(at.X / unit, at.Y / unit)
 	end
 
-	-- Sound, on the card's clock, in the level-up's scale.
-	type Cue = { at: number, voice: string, pitch: number, gain: number }
+	-- Sound, on the card's clock: each beat asks for a cue by what it means, and the sheet
+	-- (SoundPlan "grade.*") says what plays. The grade lands by the size of its party and the
+	-- stamp by whether it carries a crown.
+	type Cue = { at: number, name: string, opts: any? }
 	local cues: { Cue } = {}
-	local function cue(at: number, voice: string, pitch: number, gain: number)
-		table.insert(cues, { at = GradePlan.unwarp(T, at), voice = voice, pitch = pitch, gain = gain })
+	local function cue(at: number, name: string, opts: any?)
+		table.insert(cues, { at = GradePlan.unwarp(T, at), name = name, opts = opts })
 	end
-	cue(T.fly, "whoosh", 1.3, 0.6)
-	cue(T.ring, "tick", 1.4, 0.4)
-	cue(T.hit, "thump", if party >= 2 then 0.9 else 1.2, if party >= 1 then 0.9 else 0.5)
-	if party >= 1 then
-		cue(T.hit + 0.04, "note", NOTE.C5, 0.6)
-		cue(T.hit + 0.04, "note", NOTE.E5, 0.6)
-	end
-	if party >= 2 then
-		cue(T.hit + 0.04, "note", NOTE.G5, 0.6)
-	end
-	if party >= 3 then
-		cue(T.hit + 0.08, "bell", NOTE.C6, 0.5)
-	end
-	cue(T.stampHit, "thump", 1.3, 0.55)
-	if party >= 1 then
-		cue(T.stampHit + 0.03, "note", NOTE.G5, 0.6)
-	end
-	if band.crown then
-		cue(T.stampHit + 0.07, "bell", NOTE.E6, 0.5)
-	end
+	cue(T.fly, "grade.fly")
+	cue(T.ring, "grade.ring")
+	cue(T.hit, "grade.hit", { tier = party + 1 })
+	cue(T.stampHit, "grade.stamp", { tier = if band.crown then 3 elseif party >= 1 then 2 else 1 })
 	for i = 1, #rows do
-		cue(T.parts + (i - 1) * FEEL.cardGap, "tick", 1.2 + i * 0.05, 0.35)
+		cue(T.parts + (i - 1) * FEEL.cardGap, "grade.part", { step = i })
 	end
 
 	local t0 = Motion.now()
@@ -564,7 +549,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 		end
 		if count > landed then
 			for n = landed + 1, count do
-				Motion.hook("clink", n, flying)
+				Motion.sound("grade.coin", { step = n, of = flying })
 				if stage and stage.landed then
 					stage.landed(n, flying)
 				end
@@ -605,7 +590,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 		now = clock - t0
 		for _, c in cues do
 			if c.at > before and c.at <= now then
-				Motion.hook("cue", c.voice, c.pitch, c.gain)
+				Motion.sound(c.name, c.opts)
 			end
 		end
 		render(now)
@@ -622,6 +607,8 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	view = {
 		holder = holder,
 		destroy = function(_v: View)
+			-- Taken away before its time: it takes its sounds with it.
+			Motion.soundStop("grade")
 			close()
 		end,
 		-- A tap: straight to everything shown; when everything is shown, it leaves.
@@ -633,10 +620,12 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 				t0 = Motion.now() - T.ready
 				now = T.ready
 				leaveAt = T.ready + 1.2
-				-- The coins still to come are counted in at once, with one clink.
+				-- What was sounding ends with the part that was skipped; the coins still to come
+				-- are counted in at once, with one clink.
+				Motion.soundStop("grade")
 				if landed < flying then
 					landed = flying
-					Motion.hook("clink", flying, flying)
+					Motion.sound("grade.coin", { step = flying, of = flying })
 					if stage and stage.landed then
 						stage.landed(flying, flying)
 					end

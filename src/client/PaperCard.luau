@@ -259,15 +259,16 @@ local function plaque(parent: GuiObject, width: number, stars: number): (ImageLa
 end
 
 -- A star just earned: the stars already there pop onto the plaque one after another, each a
--- note higher; the new one lands last and larger, with a gold burst and a bell. Nothing moves
--- with reduced motion (the stars are simply there).
+-- note higher; the new one lands last and larger, with a gold burst and a sound of its own
+-- (SoundPlan "star.earned": no longer the oven's Ready bell). Nothing moves with reduced
+-- motion (the stars are simply there).
 local function starMoment(stars: { ImageLabel }, px: number)
 	if #stars == 0 then
 		return
 	end
 	if Motion.reduced() then
-		-- The stars are simply there; the new one still has its bell.
-		Motion.hook("cue", "bell", 1.5, 0.6)
+		-- The stars are simply there; the new one still has its sound.
+		Motion.sound("star.earned")
 		return
 	end
 	for i, star in stars do
@@ -279,7 +280,7 @@ local function starMoment(stars: { ImageLabel }, px: number)
 				return
 			end
 			if last then
-				Motion.hook("cue", "bell", 1.5, 0.6)
+				Motion.sound("star.earned")
 				Motion.pop(scale, 0.4, 1.35, 0.36)
 				Shine.burst(nil, star, {
 					at = UDim2.fromScale(0.5, 0.5),
@@ -292,7 +293,7 @@ local function starMoment(stars: { ImageLabel }, px: number)
 					seed = 7,
 				})
 			else
-				Motion.hook("cue", "note", 1 + 0.12 * i, 0.4)
+				Motion.sound("star.note", { step = i + 1 })
 				Motion.pop(scale, 0.5, 1.18, 0.24)
 			end
 		end)

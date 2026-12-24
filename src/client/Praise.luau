@@ -269,9 +269,7 @@ function Praise.land(host: GuiObject, o: { at: Vector2, span: number, rest: Vect
 	local L = Praise.LAND
 	-- The grade card's stamp in the same chord, a step lighter. Proposals; unheard.
 	local function cues()
-		Motion.hook("cue", "thump", 1.3, 0.5)
-		Motion.hook("cue", "note", 3 / 2, 0.55)
-		Motion.hook("cue", "bell", 5 / 2, 0.45)
+		Motion.sound("make.excellent")
 	end
 	if Motion.reduced() then
 		cues()

@@ -38,9 +38,13 @@
 -- its corners are much tighter than this panel's, so it is not used here).
 -- Not built: the large blurred pieces close to the camera (no pre-blurred art), vibration.
 --
--- Sound: every beat is a cue (Motion.hooks.cue: a voice, a pitch, a gain), all notes of one
--- scale, climbing toward the landing and the pick (Sounds). Reduced motion keeps the order and
--- the sound and drops the travel, the shake and the freezes. A tap skips the arrival.
+-- Sound: every beat of the arrival is a cue (Motion.hooks.cue: a voice, a pitch, a gain), all
+-- notes of one scale, climbing toward the landing (Sounds). The choice is named in the cue
+-- sheet (SoundPlan "levelup.*"): the press, the pick and the refusal. The pick is a
+-- celebration, so it sounds only once the save has the choice (Lawson, 24 Dec 2026: "Avoid
+-- celebrating actions before server confirmation."). Reduced motion keeps the order and the
+-- sound and drops the travel (and the air that goes with it), the shake and the freezes. A tap
+-- skips the arrival, and a skip or the card being taken away ends what was sounding.
 
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -82,6 +86,8 @@ local SHADOW = "fx_contact_shadow"
 local NOTE = { G4 = 3 / 4, C5 = 1, D5 = 9 / 8, E5 = 5 / 4, G5 = 3 / 2, A5 = 5 / 3, C6 = 2, D6 = 9 / 4, E6 = 5 / 2, G6 = 3 }
 -- How each perk's picture moves when it is dealt, when its card hops and when it is picked.
 local MOVES: { [string]: string } = { biggerTips = "flip", morePatience = "rattle", lunchRush = "hop" }
+-- The pick's own sound by that move (the tiers of SoundPlan "levelup.pick.own"; any other: 3).
+local PICK_SOUND: { [string]: number } = { flip = 1, rattle = 2 }
 
 local LevelUpCard = {}
 
@@ -696,6 +702,9 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	local chosen: { k: number, tc: number }? = nil
 	local undo: { k: number, v0: number, at: number }? = nil
 	local saved = false
+	-- When the pick was heard to begin, less the press: the press itself when the save's yes
+	-- came before the card sprang, later when it came late (the pick has its moment either way).
+	local heardAt = -math.huge
 	local homeAt: number? = nil
 	local refusedAt = -math.huge
 	local refusedCard = 0
@@ -915,7 +924,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		end)
 		hit.MouseButton1Down:Connect(function()
 			if mayPress() then
-				Motion.hook("cue", "tick", 1, 0.7)
+				Motion.sound("levelup.card.press")
 				c.downTo = 1
 			end
 		end)
@@ -1154,7 +1163,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	local function fire(list: { Cue }, a: number, b: number)
 		for _, c in list do
 			if c.at > a and c.at <= b then
-				Motion.hook("cue", c.voice, c.pitch, c.gain)
+				Motion.hook("cue", c.voice, c.pitch, c.gain, "levelup")
 			end
 		end
 	end
@@ -1935,6 +1944,9 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 	-- The clock.
 	local view: View
 	local loopKey = {}
+	-- True once the level-up has left by itself (its last notes ring out; taken away early,
+	-- its sounds go with it).
+	local left = false
 
 	local function restore()
 		-- The screen around the level-up, as it was.
@@ -1984,6 +1996,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		if gone then
 			return
 		end
+		left = true
 		view:destroy()
 		if onGone then
 			onGone()
@@ -2018,12 +2031,13 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			cards[k].slot.ZIndex = k
 			refusedCard = k
 			refusedAt = now
+			Motion.sound("levelup.refused")
 			armAt = now + 0.2
 			askRow.Visible = false
 			failNote.Visible = true
 		end
 		-- The reward goes home once the save has the choice and the pick has had its moment.
-		if chosen and saved and not undo and not homeAt and now - chosen.tc >= (if reduced then 0.4 else PICK.hold) then
+		if chosen and saved and not undo and not homeAt and now - math.max(chosen.tc, heardAt) >= (if reduced then 0.4 else PICK.hold) then
 			homeAt = now
 			Motion.trace("phase", "levelHome")
 			if not reduced then
@@ -2071,6 +2085,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			t0 = Motion.now() - READY
 			now = READY
 			armAt = READY + FEEL.skipReady
+			Motion.soundStop("levelup")
 			Motion.trace("phase", "levelSkip")
 		end
 	end
@@ -2078,11 +2093,28 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		skip()
 	end)
 
+	-- The save has the choice: now the pick may be heard. In step with the card when the yes
+	-- came before it sprang; from this moment when it came later.
+	local function accept()
+		if saved or not chosen then
+			return
+		end
+		saved = true
+		local lead = if reduced then 0 else PICK.press
+		local wait = math.max(0, chosen.tc + lead - now)
+		heardAt = now + wait - lead
+		Motion.soundSettle("perk", true)
+		Motion.sound("levelup.pick", { at = wait })
+		Motion.sound("levelup.pick.own", { at = wait, tier = PICK_SOUND[cards[chosen.k].move] or 3 })
+		Motion.sound("levelup.pick.check", { at = wait + PICK.checkAt + PICK.checkIn })
+	end
+
 	choose = function(i: number)
 		local c = cards[i]
 		chosen = { k = i, tc = now }
 		undo = nil
 		saved = false
+		heardAt = -math.huge
 		homeAt = nil
 		refusedCard = 0
 		c.slot.ZIndex = 10
@@ -2099,35 +2131,19 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		answer.Size = UDim2.fromOffset(w + 4, math.ceil(L.chooseText * 1.3))
 		lay(answerRow, { { gui = answer, w = w, gap = 0 }, { gui = answerNote, w = askNoteW, gap = noteGap } })
 		Motion.trace("phase", "levelChoose")
-		-- Five notes up and a bell, then the perk's own sound.
-		local at = now + (if reduced then 0 else PICK.press)
-		for j, note in { NOTE.C5, NOTE.E5, NOTE.G5, NOTE.C6, NOTE.E6 } do
-			lateCue(at + (j - 1) * 0.055, "note", note, 0.75)
-		end
-		lateCue(at + 0.3, "bell", NOTE.G6, 0.5)
-		if c.move == "flip" then
-			for j, delay in { 0.1, 0.2, 0.28, 0.4, 0.5 } do
-				lateCue(at + delay, "clink", 1 + j * 0.04, 0.5)
-			end
-		elseif c.move == "rattle" then
-			for j = 0, 6 do
-				lateCue(at + 0.05 + j * 0.05, "tick", 1.9, 0.4)
-			end
-		else
-			for j, note in { NOTE.G5, NOTE.A5, NOTE.C6 } do
-				lateCue(at + 0.12 + (j - 1) * 0.11, "note", note, 0.55)
-			end
-		end
-		lateCue(at + PICK.checkAt + PICK.checkIn, "thump", 1.4, 0.45)
-		lateCue(at + PICK.checkAt + PICK.checkIn + 0.02, "note", NOTE.C6, 0.5)
+		-- The pick's sounds (five notes up and a bell, the perk's own sound, the check) wait for
+		-- the save: nothing celebrates before the server has said yes.
+		Motion.soundWait("perk")
 		onChoose(c.id, function(ok: boolean)
 			if gone or not chosen or chosen.k ~= i or undo then
 				return
 			end
 			if ok then
-				saved = true
+				accept()
 			else
-				-- Refused: the pick runs back, then the card shakes its head (step).
+				-- Refused: the pick runs back, then the card shakes its head (step), which is
+				-- where the refusal sounds.
+				Motion.soundSettle("perk", false)
 				late = {}
 				undo = { k = i, v0 = math.clamp(now - chosen.tc - PICK.press, 0, 0.9), at = now }
 				Motion.trace("phase", "levelRefused")
@@ -2144,6 +2160,10 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 			end
 			gone = true
 			Motion.stop(loopKey, false)
+			if not left then
+				-- Taken away before its time: it takes its sounds with it.
+				Motion.soundStop("levelup")
+			end
 			restore()
 			v.holder:Destroy()
 		end,
@@ -2153,7 +2173,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		end,
 		confirm = function(_v: View)
 			if chosen and not undo then
-				saved = true
+				accept()
 			end
 		end,
 	}
@@ -2161,6 +2181,7 @@ function LevelUpCard.show(parent: Instance, area: Vector2, compact: boolean, cho
 		if not gone then
 			gone = true
 			Motion.stop(loopKey, false)
+			Motion.soundStop("levelup")
 			restore()
 		end
 	end)
