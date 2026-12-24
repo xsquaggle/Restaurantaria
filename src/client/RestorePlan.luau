@@ -407,7 +407,7 @@ RestorePlan.SCRUB = {
 	assist = 0.62, -- hold-to-scrub: metres a second along its path
 	assistWave = 0.14, -- how far its path swings up and down
 	assistRows = 2.2, -- waves per metre
-	spongeLift = 34, -- touch: the sponge is drawn this many pixels above the finger
+	spongeLift = 34, -- touch: the sponge is drawn at most this many pixels above the finger
 	underBoard = 0.6, -- how much less weathered the paint under the board is ("the wood protected that area")
 	underSoft = 0.02, -- and how softly that strip ends, in metres
 }

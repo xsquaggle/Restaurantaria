@@ -575,7 +575,8 @@ function CounterRestore.start(o: Options): any
 	-- Where the sponge is drawn for a pointer: on the pointer for a mouse, a little above a finger.
 	local function contact(p: { kind: string, at: Vector2 }): Vector2
 		if p.kind == "touch" then
-			return p.at - Vector2.new(0, math.max(SCRUB.spongeLift, spongeSize().Y * 0.55))
+			-- Less on a small phone, where the cabinet is only as tall as two fingers (seen in play at 667 x 375).
+			return p.at - Vector2.new(0, math.clamp(spongeSize().Y * 0.45, 18, SCRUB.spongeLift))
 		end
 		return p.at
 	end
