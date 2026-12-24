@@ -325,17 +325,38 @@ end
 -- The body's look with its colour picture replaced by one that can be painted on; the other
 -- maps (normal, roughness, metalness) stay the approved model's own. Returns the look, or nil
 -- when it could not be made (the body then keeps the plain picture as its texture).
-function RestoreKit.paintable(body: MeshPart, like: MeshPart, picture: EditableImage): (SurfaceAppearance?, string?)
+function RestoreKit.paintable(body: MeshPart, like: MeshPart, picture: EditableImage): (SurfaceAppearance?, string?, { EditableImage })
+	local kept: { EditableImage } = {}
 	local look = like:FindFirstChildOfClass("SurfaceAppearance")
 	if not look then
 		body.TextureContent = Content.fromObject(picture)
-		return nil, "the model has no surface look"
+		return nil, "the model has no surface look", kept
 	end
+	-- The engine builds a look only from pictures held in memory (found in play, 24 Dec 2026:
+	-- "NormalMap value should be an EditableImage Content"), so the bump, roughness and metal
+	-- maps are read in too, no larger than the painted picture. The caller destroys them.
 	local maps: { [string]: Content } = { ColorMap = Content.fromObject(picture) }
 	local function keep(key: string, content: Content)
-		if content ~= Content.none and content.SourceType ~= Enum.ContentSourceType.None then
-			maps[key] = content
+		if content == Content.none or content.SourceType == Enum.ContentSourceType.None then
+			return
 		end
+		local ok, image = pcall(function()
+			return AssetService:CreateEditableImageAsync(content)
+		end)
+		if not ok or not image then
+			return
+		end
+		if image.Size.X > picture.Size.X then
+			local small = AssetService:CreateEditableImage({ Size = picture.Size })
+			if small then
+				local k = picture.Size.X / image.Size.X
+				small:DrawImageTransformed(picture.Size / 2, Vector2.new(k, k), 0, image, { CombineType = Enum.ImageCombineType.Overwrite })
+				image:Destroy()
+				image = small
+			end
+		end
+		table.insert(kept, image)
+		maps[key] = Content.fromObject(image)
 	end
 	keep("NormalMap", look.NormalMapContent)
 	keep("RoughnessMap", look.RoughnessMapContent)
@@ -345,12 +366,16 @@ function RestoreKit.paintable(body: MeshPart, like: MeshPart, picture: EditableI
 	end)
 	if not ok or not made then
 		warn("[RestoreKit] no paintable look: " .. tostring(made))
+		for _, image in kept do
+			image:Destroy()
+		end
+		table.clear(kept)
 		body.TextureContent = Content.fromObject(picture)
-		return nil, tostring(made)
+		return nil, tostring(made), kept
 	end
 	made.AlphaMode = look.AlphaMode
 	made.Parent = body
-	return made, nil
+	return made, nil, kept
 end
 
 return RestoreKit

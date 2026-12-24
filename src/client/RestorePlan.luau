@@ -26,6 +26,8 @@ RestorePlan.T = {
 	screw = 0.55, -- a popped screw's flight
 	ready = 0.25, -- scrubbed enough and nothing held: the finish starts after this
 	wipeSoft = 0.14, -- metres: how softly the finishing wipe's edge comes on while it moves
+	cabinet = 0.45, -- a cabinet that is mostly scrubbed finishes itself in this long
+	glow = 1.3, -- the finish holds this long, for the sheen and the confetti
 	sweep = 0.6, -- what is left dissolves, as one wipe from the sponge outward
 	done = 0.5, -- the proof's own ending: a beat on the clean cabinet
 }
@@ -411,6 +413,9 @@ RestorePlan.SCRUB = {
 	spongeLift = 34, -- touch: the sponge is drawn at most this many pixels above the finger
 	underBoard = 0.6, -- how much less weathered the paint under the board is ("the wood protected that area")
 	underSoft = 0.02, -- and how softly that strip ends, in metres
+	past = 2.3, -- metres from the middle: beyond the counter's ends, so an end cabinet's wipe has no edge on it
+	onto = 0.08, -- how far a cabinet's own wipe runs onto the upright beside it
+	edge = 0.07, -- and how softly it fades there
 }
 
 export type Zone = { name: string, u0: number, v0: number, u1: number, v1: number }
@@ -479,6 +484,27 @@ function RestorePlan.share(cover: Cover, zone: number?): number
 		return cover.have[zone] / cover.total[zone]
 	end
 	return cover.count / cover.all
+end
+-- Counts a whole cabinet as scrubbed: a cabinet that is mostly done finishes itself.
+function RestorePlan.fill(cover: Cover, zone: number): number
+	local seen = cover.seen[zone]
+	local new = 0
+	for k = 1, cover.total[zone] do
+		if not seen[k] then
+			seen[k] = true
+			new += 1
+		end
+	end
+	cover.have[zone] += new
+	cover.count += new
+	return new
+end
+
+-- How far a cabinet's own finishing wipe runs along the face: past the counter's end at an end
+-- cabinet, and a little onto the upright between two cabinets, where it fades (SCRUB.edge).
+function RestorePlan.reach(z: Zone): (number, number)
+	local S = RestorePlan.SCRUB
+	return if z.u0 < -1.6 then -S.past else z.u0 - S.onto, if z.u1 > 1.6 then S.past else z.u1 + S.onto
 end
 
 -- Enough: three quarters of everything, and no cabinet left mostly dirty.

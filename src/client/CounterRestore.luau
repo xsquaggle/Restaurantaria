@@ -29,6 +29,7 @@ local MotionPlan = require(script.Parent.MotionPlan)
 local RestoreKit = require(script.Parent.RestoreKit)
 local RestorePaint = require(script.Parent.RestorePaint)
 local RestorePlan = require(script.Parent.RestorePlan)
+local Shine = require(script.Parent.Shine)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
 local Widgets = require(script.Parent.Widgets)
@@ -343,10 +344,16 @@ function CounterRestore.start(o: Options): any
 	-- ------------------------------------------------------------------ the pieces
 	local kit: RestoreKit.Kit? = nil
 	local picture: EditableImage? = nil
+	local lookImages: { EditableImage } = {}
 	local map: RestorePaint.Map? = nil
 	local flushBuffer: buffer? = nil
 	local rig: RestorePlan.Rig? = nil
 	local cover = RestorePlan.cover(zones)
+	local wipeLo, wipeHi = math.huge, -math.huge
+	for _, z in zones do
+		local from, to = RestorePlan.reach(z)
+		wipeLo, wipeHi = math.min(wipeLo, from), math.max(wipeHi, to)
+	end
 	local boardRest, screwRest = CFrame.new(), {} :: { CFrame }
 	local screwAt: { number? } = {}
 	local shadowGoing: number? = nil
@@ -412,7 +419,8 @@ function CounterRestore.start(o: Options): any
 				self.stats["kit_" .. k] = v
 			end
 			if picture then
-				local _, why = RestoreKit.paintable(made.body, counter, picture)
+				local _, why, kept = RestoreKit.paintable(made.body, counter, picture)
+				lookImages = kept
 				self.look = if why then "plain picture: " .. why else "with its maps"
 			else
 				RestoreKit.wear(made.body, counter)
@@ -479,8 +487,57 @@ function CounterRestore.start(o: Options): any
 	local assistAlong, assistZone = 0, 1
 	local lastU: number?, lastV: number? = nil, nil
 	local cabinetDone: { boolean } = {}
+	local wiping: { [number]: { at: number, from: number } } = {}
+	local glintAt = 0
 	local pointer: { kind: string, object: InputObject?, from: Vector2, at: Vector2, began: number, far: number, moved: number }? = nil
 
+	-- Light over a patch of the counter's front (a cabinet, or all of it), on the kit's own sheen.
+	local function gleam(u0: number, v0: number, u1: number, v1: number, life: number, delay: number)
+		local a, b = screenOf(u0, v1), screenOf(u1, v0)
+		local host = Ui.new("Frame", { Name = "Gleam", BackgroundTransparency = 1, Position = UDim2.fromOffset(a.X, a.Y), Size = UDim2.fromOffset(b.X - a.X, b.Y - a.Y), ZIndex = 3, Parent = fxLayer })
+		Shine.sheen(nil, host, { life = life, delay = delay, z = 3, peak = 0.42, corner = UDim.new(0, 8), angle = 20 })
+	end
+	-- A cabinet is done: a ring, twinkles, a sheen and a note that climbs with each one.
+	local function cheer(i: number)
+		local z = zones[i]
+		local done = 0
+		for k in zones do
+			if cabinetDone[k] then
+				done += 1
+			end
+		end
+		local c = RestorePlan.CUE.clean
+		Motion.hook("cue", c.voice, c.pitch * (1 + 0.125 * (done - 1)), c.gain)
+		local left = #zones - done
+		if left > 0 then
+			hint.Text = if left == 1 then "One more to go!" else tostring(left) .. " more to go!"
+		end
+		if reduced then
+			return
+		end
+		local mid = screenOf((z.u0 + z.u1) / 2, (z.v0 + z.v1) / 2)
+		local wide = (z.u1 - z.u0) * perMetre
+		local at = UDim2.fromOffset(mid.X, mid.Y)
+		Shine.ring(nil, fxLayer, { at = at, from = wide * 0.35, to = wide * 1.15, life = 0.5, colour = Shine.MINT, peak = 0.15, z = 4 })
+		Shine.burst(nil, fxLayer, { at = at, count = 9, from = wide * 0.12, to = wide * 0.5, size = math.max(14, wide * 0.085), colours = { LOOK.foam, Shine.MINT, Shine.GOLD }, z = 4, seed = 40 + i, life = 0.7, stagger = 0.18 })
+		gleam(z.u0, z.v0, z.u1, z.v1, 0.5, T.cabinet * 0.6)
+	end
+	-- All of them are done: a sheen across the whole front, twinkles on each cabinet in turn, confetti.
+	local function celebrate()
+		if reduced then
+			return
+		end
+		local view = viewSize()
+		local k = view.Y / 1080
+		gleam(-1.96, -0.36, 1.96, 0.22, 0.85, 0.1)
+		for i, z in zones do
+			local mid = screenOf((z.u0 + z.u1) / 2, (z.v0 + z.v1) / 2)
+			local wide = (z.u1 - z.u0) * perMetre
+			Shine.burst(nil, fxLayer, { at = UDim2.fromOffset(mid.X, mid.Y), count = 6, from = wide * 0.1, to = wide * 0.46, size = math.max(14, wide * 0.09), colours = { LOOK.foam, Shine.GOLD, Shine.MINT }, z = 4, seed = 70 + i, life = 0.8, delay = 0.1 + 0.12 * i, stagger = 0.2 })
+		end
+		local line = if title then title.root.Position.Y.Offset else view.Y * 0.13
+		Shine.confetti(nil, root, { at = UDim2.fromOffset(view.X / 2, line), width = view.X * 0.42, count = if view.X < 900 then 30 else 46, speed = 1040 * k, drag = 3.1, fall = 250 * k, size = math.max(9, 20 * k), life = 2.5, back = 2, front = 5, frontShare = 0.35, seed = 23, room = math.max(0, line - 20 * k) })
+	end
 	local function enter(phase: string)
 		self.phase = phase
 		phaseAt = Motion.now()
@@ -508,8 +565,10 @@ function CounterRestore.start(o: Options): any
 		elseif phase == "finish" then
 			sweepAt = Motion.now()
 			assist.frame.Visible = false
+			sponge.Visible = false
 			pointer = nil
 			held = false
+			celebrate()
 		elseif phase == "done" then
 			sponge.Visible = false
 			skip.frame.Visible = false
@@ -551,9 +610,6 @@ function CounterRestore.start(o: Options): any
 
 	-- How far along the counter a cabinet's cleaning reaches: a little past its frame, and for an
 	-- end cabinet to the counter's own end, so no rusty end piece is left beside a clean cabinet.
-	local function reach(z: RestorePlan.Zone): (number, number)
-		return if z.u0 < -1.6 then -2 else z.u0 - 0.03, if z.u1 > 1.6 then 2 else z.u1 + 0.03
-	end
 	local function clampFace(u: number, v: number): (number, number)
 		local lo, hi = math.huge, -math.huge
 		for _, z in zones do
@@ -579,9 +635,11 @@ function CounterRestore.start(o: Options): any
 		local fresh = RestorePlan.scrub(cover, fromU, fromV, u, v)
 		for i, z in zones do
 			if not cabinetDone[i] and RestorePlan.share(cover, i) >= SCRUB.needEach then
+				-- Mostly scrubbed: the cabinet finishes itself from where the sponge is, and is cheered.
 				cabinetDone[i] = true
-				lather(screenOf((z.u0 + z.u1) / 2, (z.v0 + z.v1) / 2), 9)
-				cue("clean")
+				RestorePlan.fill(cover, i)
+				wiping[i] = { at = Motion.now(), from = math.clamp(u, z.u0, z.u1) }
+				cheer(i)
 			end
 		end
 		self.stats.strokeMsMax = math.max(self.stats.strokeMsMax or 0, (os.clock() - began) * 1000)
@@ -591,10 +649,18 @@ function CounterRestore.start(o: Options): any
 		if fresh > 0 and rng:NextNumber() < 0.42 then
 			burst(here + Vector2.new(0, spongeSize().Y * 0.3), 2, LOOK.rust)
 		end
-		if not ready and RestorePlan.ready(cover) then
-			ready, readyAt = true, Motion.now()
-			say("SQUEAKY CLEAN!", Theme.Lettering.stamp, "")
-			cue("squeaky")
+		-- A glint now and then on what has just come clean.
+		if fresh > 0 and not reduced and Motion.now() - glintAt > 0.3 then
+			glintAt = Motion.now()
+			local k = perMetre / 408
+			Shine.twinkle(nil, fxLayer, {
+				at = UDim2.fromOffset(here.X + rng:NextNumber(-70, 70) * k, here.Y + rng:NextNumber(-48, 48) * k),
+				size = math.max(12, rng:NextNumber(16, 26) * k),
+				colour = LOOK.foam,
+				halo = Shine.MINT,
+				z = 3,
+				life = 0.5,
+			})
 		end
 	end
 
@@ -785,16 +851,40 @@ function CounterRestore.start(o: Options): any
 				RestorePlan.rigNudge(rig)
 			end
 		elseif self.phase == "scrub" then
+			-- A cabinet that is mostly done finishes itself, spreading from where the sponge was. Its
+			-- edge fades on the upright beside it, so there is no hard line against a rusty neighbour.
+			local busy = false
+			for i, w in wiping do
+				local q = math.clamp((now - w.at) / T.cabinet, 0, 1)
+				local lo, hi = RestorePlan.reach(zones[i])
+				local spread = math.max(w.from - lo, hi - w.from) * MotionPlan.easeOut(q)
+				if map then
+					RestorePaint.wipe(map, RestorePaint.FRONT, -math.min(hi, w.from + spread), -math.max(lo, w.from - spread), 1, SCRUB.edge)
+				end
+				if q >= 1 then
+					wiping[i] = nil
+				else
+					busy = true
+				end
+			end
+			-- The words wait until every cabinet has finished.
+			if not ready and not busy and RestorePlan.ready(cover) then
+				ready, readyAt = true, now
+				say("SQUEAKY CLEAN!", Theme.Lettering.stamp, "")
+				cue("squeaky")
+			end
 			if held and not ready then
-				if not wasHeld then
-					assistZone = RestorePlan.dirtiest(cover)
+				local nextZone = RestorePlan.dirtiest(cover)
+				local fresh = not wasHeld or (cabinetDone[assistZone] and not cabinetDone[nextZone])
+				if fresh then
+					assistZone = nextZone
 					assistAlong = 0
 				end
 				assistAlong += SCRUB.assist * dt
 				local z = zones[assistZone]
 				local u, v, over = RestorePlan.assistPath(z, assistAlong)
 				spongeAt = screenOf(u, v)
-				rub(spongeAt, not wasHeld)
+				rub(spongeAt, fresh)
 				if over and not ready then
 					assistZone = RestorePlan.dirtiest(cover)
 					assistAlong = 0
@@ -814,22 +904,14 @@ function CounterRestore.start(o: Options): any
 		elseif self.phase == "finish" then
 			-- What the sponge left goes in one wipe outward from where it stopped.
 			local q = math.clamp((now - sweepAt) / T.sweep, 0, 1)
-			local lo, hi = math.huge, -math.huge
-			for _, z in zones do
-				local from, to = reach(z)
-				lo, hi = math.min(lo, from), math.max(hi, to)
-			end
+			local lo, hi = wipeLo, wipeHi
 			local spread = math.max(sweepFrom - lo, hi - sweepFrom) * MotionPlan.easeOut(q)
 			local a, b = math.max(lo, sweepFrom - spread), math.min(hi, sweepFrom + spread)
 			if map then
 				RestorePaint.wipe(map, RestorePaint.FRONT, -b, -a, 1, if q < 1 then T.wipeSoft else 0)
 			end
-			if not reduced and q < 1 then
-				lather(screenOf(a, (right.v0 + right.v1) / 2), 1)
-				lather(screenOf(b, (right.v0 + right.v1) / 2), 1)
-			end
-			if q >= 1 then
-				cue("clean")
+			-- The finish holds for the sheen and the confetti before it hands on.
+			if now - sweepAt >= (if reduced then T.sweep else math.max(T.sweep, T.glow)) then
 				enter("done")
 			end
 		end
@@ -888,6 +970,9 @@ function CounterRestore.start(o: Options): any
 		if picture then
 			picture:Destroy()
 		end
+		for _, image in lookImages do
+			image:Destroy()
+		end
 		counter.LocalTransparencyModifier = 0
 		counter.Transparency = 0
 		camera.FieldOfView = fov0
@@ -910,10 +995,7 @@ function CounterRestore.start(o: Options): any
 			end
 		end
 		if map then
-			for _, z in zones do
-				local from, to = reach(z)
-				RestorePaint.wipe(map, RestorePaint.FRONT, -to, -from, 1)
-			end
+			RestorePaint.wipe(map, RestorePaint.FRONT, -wipeHi, -wipeLo, 1)
 			flush()
 		end
 		table.clear(bits)

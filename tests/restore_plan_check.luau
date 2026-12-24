@@ -285,6 +285,21 @@ for name, cue in RestorePlan.CUE do
 	check("gain of " .. name .. " at or under 0.6", cue.gain <= 0.6, true)
 end
 
+-- A cabinet that finishes itself, and how far its wipe runs (24 Dec 2026).
+do
+	local zs = { { name = "a", u0 = -1.71, v0 = -0.3, u1 = -0.6, v1 = 0.2 }, { name = "b", u0 = -0.5, v0 = -0.3, u1 = 0.5, v1 = 0.2 } }
+	local c = RestorePlan.cover(zs)
+	check("nothing scrubbed: not ready", RestorePlan.ready(c), false)
+	RestorePlan.fill(c, 1)
+	check("one cabinet filled: its share is whole", RestorePlan.share(c, 1), 1)
+	check("one cabinet filled: still not ready", RestorePlan.ready(c), false)
+	RestorePlan.fill(c, 2)
+	check("both filled: ready", RestorePlan.ready(c), true)
+	check("filling twice adds nothing", RestorePlan.fill(c, 2), 0)
+	local lo, hi = RestorePlan.reach(zs[1])
+	check("an end cabinet's wipe runs past the counter's end", lo, -RestorePlan.SCRUB.past)
+	check("and a little onto the upright beside it", hi, -0.6 + RestorePlan.SCRUB.onto)
+end
 local report = string.format("restore plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(report .. "\n" .. table.concat(failures, "\n"))
