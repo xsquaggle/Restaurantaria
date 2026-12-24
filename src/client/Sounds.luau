@@ -26,6 +26,8 @@
 --   RestaurantariaSoundDriver  "graph" or "classic": play through that driver alone
 --   RestaurantariaSoundLog     true: RestaurantariaSoundReport is kept filled with the log
 --                              (every slot loaded or missing, every cue asked and played)
+-- and the tools of SoundLab: the Booth (F2: hear any cue by itself), play by name, and the
+-- Lab (every recording measured without being played).
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -33,6 +35,7 @@ local RunService = game:GetService("RunService")
 local Motion = require(script.Parent.Motion)
 local SoundDriver = require(script.Parent.SoundDriver)
 local SoundEngine = require(script.Parent.SoundEngine)
+local SoundLab = require(script.Parent.SoundLab)
 local SoundPlan = require(script.Parent.SoundPlan)
 
 local Sounds = {}
@@ -153,6 +156,14 @@ function Sounds.install()
 				end
 			end)
 		end
+		-- The Booth and the Lab, on their own thread: a tool that waits or fails to start must
+		-- never hold the game's start or take the sound with it.
+		task.spawn(function()
+			local ok, problem = pcall(SoundLab.start, e)
+			if not ok then
+				warn("[Sound] lab: " .. tostring(problem))
+			end
+		end)
 	end
 end
 

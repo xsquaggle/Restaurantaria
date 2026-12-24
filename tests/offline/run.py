@@ -71,6 +71,7 @@ DEFAULT_CHECKS = [
     "tests/nav_plan_check.luau",
     "tests/sound_plan_check.luau",
     "tests/sound_engine_check.luau",
+    "tests/sound_lab_check.luau",
     # After motion_order_check: it swaps in its own stand-in Heartbeat and puts the old one back.
     "tests/screen_change_check.luau",
     # Last: it starts CustomerLooks, after which arrivals in any later check would find looks.
