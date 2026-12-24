@@ -1,0 +1,913 @@
+--!strict
+-- The counter restoration, as the player sees and does it: the camera settles on the worn
+-- counter, the board comes off its two screws in the hand, and the rust goes where the sponge
+-- goes. Local to this client and presentation only: buying the counter, owning it and the
+-- +10% patience are the server's, and nothing here can change them. Whatever happens in here
+-- (skip, an error, a missing piece) ends on the same counter.
+--
+-- MILESTONE A (24 Dec 2026): the board and the right cabinet. The rest of the sequence
+-- (the other two cabinets, the hardware, the avatar's wipe, the reveal) is not built yet.
+--
+-- What is supplied art and what is a stand-in:
+--  * the counter, the board, the screws and every colour on them: the approved worn model and
+--    the approved clean model, as uploaded. Cleaning mixes those two pictures and draws nothing.
+--  * the sponge, the foam, the bubbles, the rust flakes and the wood chips: DECLARED STAND-INS,
+--    plain rounded shapes in the house colours, until Astra supplies them.
+--
+-- The numbers live in RestorePlan; the look in Theme; the feel in MotionPlan.
+
+local AssetService = game:GetService("AssetService")
+local EncodingService = game:GetService("EncodingService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage.Shared
+local Data = require(Shared.RestorePaintData)
+local Motion = require(script.Parent.Motion)
+local MotionPlan = require(script.Parent.MotionPlan)
+local RestoreKit = require(script.Parent.RestoreKit)
+local RestorePaint = require(script.Parent.RestorePaint)
+local RestorePlan = require(script.Parent.RestorePlan)
+local Theme = require(script.Parent.Theme)
+local Ui = require(script.Parent.Ui)
+local Widgets = require(script.Parent.Widgets)
+
+local CounterRestore = {}
+
+local T = RestorePlan.T
+local SCRUB = RestorePlan.SCRUB
+-- The stand-ins' colours, all from the kit.
+local LOOK = {
+	foam = Theme.Colour.white,
+	bubble = Theme.Colour.white,
+	rust = Theme.Colour.tomato,
+	chip = Theme.Colour.oven,
+	spongeTop = Theme.Lettering.number.top,
+	spongeEdge = Theme.Lettering.number.bottom,
+	spongeLine = Theme.Lettering.number.outline,
+	spongeBase = Theme.Lettering.stamp.outline,
+	spongePore = Theme.Lettering.number.side,
+}
+
+export type Options = {
+	counter: MeshPart, -- the worn counter standing in the room
+	clean: MeshPart, -- the clean counter (its picture is read; it is not moved or changed)
+	gui: Instance, -- where the restoration's own ScreenGui goes
+	zones: { string }?, -- which cabinets are scrubbed ("left", "centre", "right"); all when absent
+	onDone: ((skipped: boolean) -> ())?,
+	stay: boolean?, -- keep the finished scene up after onDone (the proof), until destroy()
+}
+
+local function decode(): buffer
+	local packed = EncodingService:Base64Decode(buffer.fromstring(Data.blob))
+	return EncodingService:DecompressBuffer(packed, Enum.CompressionAlgorithm.Zstd)
+end
+
+local function pixelsOf(content: Content): (EditableImage?, buffer?, number)
+	local ok, image = pcall(function()
+		return AssetService:CreateEditableImageAsync(content)
+	end)
+	if not ok or not image then
+		return nil, nil, 0
+	end
+	return image, image:ReadPixelsBuffer(Vector2.zero, image.Size), image.Size.X
+end
+
+function CounterRestore.start(o: Options): any
+	local camera = workspace.CurrentCamera
+	local counter = o.counter
+	local cf = counter.CFrame
+	local scale = counter.Size.X / counter.MeshSize.X -- studs for one metre of the model
+	local self: any = { phase = "prepare", stats = {}, done = false }
+	local cleanup: { () -> () } = {}
+	local reduced = Motion.reduced()
+
+	-- ------------------------------------------------------------------ the gui
+	local gui = Ui.new("ScreenGui", { Name = "CounterRestore", ResetOnSpawn = false, DisplayOrder = 60, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Parent = o.gui })
+	local root = Ui.new("Frame", { Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = gui })
+	-- Everything under the restoration is covered: no press reaches a button below it.
+	local catcher = Ui.new("TextButton", { Name = "Catcher", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = root })
+	local fxLayer = Ui.new("Frame", { Name = "Fx", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 2, Parent = root })
+	local toolLayer = Ui.new("Frame", { Name = "Tool", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = root })
+	local wordLayer = Ui.new("Frame", { Name = "Words", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = root })
+	local scratch = Widgets.scratch(wordLayer)
+
+	-- ------------------------------------------------------------------ the counter in view
+	local zFace = -0.46 * scale -- the cabinet fronts, in the counter's own space
+	local zones: { RestorePlan.Zone } = {}
+	for _, z in Data.zones do
+		if not o.zones or table.find(o.zones, z.name) then
+			table.insert(zones, z)
+		end
+	end
+	local right: RestorePlan.Zone = Data.zones[#Data.zones]
+	for _, z in Data.zones do
+		if z.name == "right" then
+			right = z
+		end
+	end
+
+	local function local2(p: Vector3): Vector2
+		local s = camera:WorldToScreenPoint(p)
+		return Vector2.new(s.X, s.Y) - root.AbsolutePosition
+	end
+	local function screenOf(u: number, v: number, z: number?): Vector2
+		return local2(cf * Vector3.new(-u * scale, v * scale, z or zFace))
+	end
+	local function faceOf(at: Vector2): (number, number)
+		local ray = camera:ScreenPointToRay(at.X + root.AbsolutePosition.X, at.Y + root.AbsolutePosition.Y)
+		local origin = cf:PointToObjectSpace(ray.Origin)
+		local dir = cf:VectorToObjectSpace(ray.Direction)
+		local t = (zFace - origin.Z) / dir.Z
+		local p = origin + dir * t
+		return -p.X / scale, p.Y / scale
+	end
+
+	-- The camera: from where the room has it to the counter's front.
+	local cf0, fov0 = camera.CFrame, camera.FieldOfView
+	local cf1, fov1 = cf0, fov0
+	local perMetre = 100 -- screen px for a metre of the counter's front, once the camera has settled
+	local function aim()
+		local size = counter.Size
+		local view = camera.ViewportSize
+		local eye = Vector3.new(cf.Position.X, cf0.Position.Y, cf0.Position.Z)
+		local front = cf * Vector3.new(0, size.Y * (0.5 - RestorePlan.CAMERA.aimDown), -size.Z / 2)
+		local back = (Vector3.new(front.X, 0, front.Z) - Vector3.new(eye.X, 0, eye.Z)).Magnitude
+		cf1 = CFrame.lookAt(eye, front)
+		fov1 = RestorePlan.fieldOfView(size.X, back, view.X / math.max(1, view.Y), RestorePlan.CAMERA.fill)
+		perMetre = view.X * RestorePlan.CAMERA.fill / (size.X / scale)
+	end
+	aim()
+
+	-- ------------------------------------------------------------------ words
+	local title: any = nil
+	local hint = Ui.text({
+		Name = "Hint",
+		Text = "",
+		FontFace = Theme.Font.bodyBold,
+		TextColor3 = Theme.Colour.label,
+		TextSize = Theme.Type.primary,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Size = UDim2.fromOffset(600, 24),
+		Parent = wordLayer,
+	})
+	Widgets.outline(Theme.Colour.labelStroke, 0.12, Theme.Type.primary).Parent = hint
+	local function say(text: string, style: Theme.LetterStyle, under: string)
+		local view = root.AbsoluteSize
+		if title then
+			title.root:Destroy()
+		end
+		local size = math.clamp(math.min(view.X * 0.062, view.Y * 0.085), 22, 88)
+		local made = Widgets.lettering(scratch, text, math.round(size), style, "Title")
+		local limit = view.X * 0.74
+		if made.w > limit then
+			made.root:Destroy()
+			made = Widgets.lettering(scratch, text, math.max(18, math.floor(size * limit / made.w)), style, "Title")
+		end
+		local y = math.max(made.h / 2 + 8, view.Y * 0.13)
+		made.root.Position = UDim2.fromOffset(view.X / 2, y)
+		made.root.Rotation = -1.5
+		made.root.Parent = wordLayer
+		title = made
+		hint.Text = under
+		hint.TextSize = if view.Y < 420 then Theme.Type.primary else 20
+		hint.Position = UDim2.fromOffset(view.X / 2, y + made.h / 2 + 2)
+		local grow = Motion.scale(made.root)
+		if reduced then
+			grow.Scale = 1
+		else
+			local began = Motion.now()
+			Motion.run(grow, 0.45, function(_p)
+				grow.Scale = MotionPlan.sprung(Motion.now() - began, MotionPlan.SPRING.pop)
+			end, function()
+				grow.Scale = 1
+			end)
+		end
+	end
+
+	-- ------------------------------------------------------------------ the stand-in effects
+	type Bit = { gui: Frame, born: number, life: number, x: number, y: number, dx: number, dy: number, r: number, kind: string, spin: number, pull: number }
+	local bits: { Bit } = {}
+	local spare: { [string]: { Frame } } = { foam = {}, bubble = {}, flake = {} }
+	local rng = Random.new(7)
+	local limit = if camera.ViewportSize.X < 900 then 70 else 150
+	local function bit(kind: string): Frame
+		local f = table.remove(spare[kind])
+		if f then
+			f.Visible = true
+			return f
+		end
+		f = Ui.new("Frame", { Name = kind, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Parent = fxLayer })
+		if kind == "flake" then
+			Ui.corner(2).Parent = f
+		else
+			Ui.round().Parent = f
+		end
+		if kind == "bubble" then
+			f.BackgroundColor3 = LOOK.bubble
+			f.BackgroundTransparency = 0.72
+			Ui.new("UIStroke", { Color = LOOK.bubble, Thickness = 1.5, Transparency = 0.1, Parent = f })
+		elseif kind == "foam" then
+			f.BackgroundColor3 = LOOK.foam
+			f.BackgroundTransparency = 0.08
+		end
+		return f
+	end
+	local function emit(kind: string, x: number, y: number, dx: number, dy: number, r: number, life: number, pull: number, colour: Color3?)
+		if #bits >= limit then
+			return
+		end
+		local g = bit(kind)
+		if colour then
+			g.BackgroundColor3 = colour
+			g.BackgroundTransparency = 0
+		end
+		table.insert(bits, { gui = g, born = Motion.now(), life = life, x = x, y = y, dx = dx, dy = dy, r = r, kind = kind, spin = rng:NextNumber(-420, 420), pull = pull })
+	end
+	-- Foam where the sponge is: mostly suds that sit and fade, a few bubbles that float up.
+	local function lather(at: Vector2, n: number)
+		local k = perMetre / 408 -- the preview's sizes were drawn for a counter 1600 px wide
+		for _ = 1, if reduced then math.ceil(n / 2) else n do
+			local bubble = rng:NextNumber() < 0.18
+			local r = rng:NextNumber(4, 19) * k
+			local x, y = at.X + rng:NextNumber(-1, 1) * 62 * k, at.Y + rng:NextNumber(-1, 1) * 42 * k
+			if bubble then
+				emit("bubble", x, y, rng:NextNumber(-26, 26) * k, rng:NextNumber(-160, -55) * k, math.max(3, r * 0.8), rng:NextNumber(0.6, 1.2), 0)
+			else
+				emit("foam", x, y, rng:NextNumber(-24, 24) * k, rng:NextNumber(-16, 22) * k, math.max(3, r), rng:NextNumber(0.35, 0.75), 0)
+			end
+		end
+	end
+	local function burst(at: Vector2, n: number, colour: Color3)
+		if reduced then
+			return
+		end
+		local k = perMetre / 408
+		for _ = 1, n do
+			emit("flake", at.X, at.Y, rng:NextNumber(-250, 250) * k, rng:NextNumber(-310, -70) * k, math.max(2, rng:NextNumber(2.8, 6.5) * k), rng:NextNumber(0.28, 0.56), 940 * k, colour)
+		end
+	end
+	local function effects(now: number)
+		local i = 1
+		while i <= #bits do
+			local b = bits[i]
+			local age = now - b.born
+			if age >= b.life then
+				b.gui.Visible = false
+				table.insert(spare[b.kind], b.gui)
+				bits[i] = bits[#bits]
+				bits[#bits] = nil
+			else
+				local q = age / b.life
+				local x, y = b.x + b.dx * age, b.y + b.dy * age + b.pull * age * age
+				if b.kind == "flake" then
+					local r = b.r * (1 - 0.55 * q)
+					b.gui.Size = UDim2.fromOffset(r * 2, r)
+					b.gui.Rotation = b.spin * age
+					b.gui.BackgroundTransparency = q * q * q
+				else
+					local r = b.r * (0.7 + 0.42 * math.sin(math.pi * q))
+					b.gui.Size = UDim2.fromOffset(r * 2, r * 2)
+					local fade = math.clamp((q - 0.5) / 0.5, 0, 1)
+					b.gui.BackgroundTransparency = if b.kind == "bubble" then 0.72 + 0.28 * fade else 0.08 + 0.92 * fade
+					local edge = b.gui:FindFirstChildOfClass("UIStroke")
+					if edge then
+						edge.Transparency = 0.1 + 0.9 * fade
+					end
+				end
+				b.gui.Position = UDim2.fromOffset(x, y)
+				i += 1
+			end
+		end
+	end
+
+	-- The sponge: a chunky yellow block on a dark green scrubbing side. A stand-in.
+	local sponge = Ui.new("Frame", { Name = "Sponge", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), Visible = false, Parent = toolLayer })
+	local spongeScale = Motion.scale(sponge)
+	do
+		local base = Ui.new("Frame", { Name = "Scrub", BackgroundColor3 = LOOK.spongeBase, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1), Size = UDim2.fromScale(0.98, 0.62), Parent = sponge })
+		Ui.new("UICorner", { CornerRadius = UDim.new(0.3, 0), Parent = base })
+		local top = Ui.new("Frame", { Name = "Body", BackgroundColor3 = LOOK.spongeTop, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), Size = UDim2.fromScale(1, 0.78), Parent = sponge })
+		Ui.new("UICorner", { CornerRadius = UDim.new(0.28, 0), Parent = top })
+		Ui.new("UIStroke", { Color = LOOK.spongeLine, Thickness = 2.5, Parent = top })
+		Ui.new("UIGradient", { Rotation = 90, Color = ColorSequence.new(LOOK.spongeTop, LOOK.spongeEdge), Parent = top })
+		for i = 1, 11 do
+			local r = 0.035 + (i % 4) * 0.014
+			local pore = Ui.new("Frame", { Name = "Pore", BackgroundColor3 = LOOK.spongePore, BackgroundTransparency = 0.55, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.1 + ((i * 37) % 80) / 100, 0.2 + ((i * 53) % 60) / 100), Size = UDim2.fromScale(r, r * 1.45), Parent = top })
+			Ui.round().Parent = pore
+		end
+	end
+	local spongeAt = Vector2.zero
+	local spongeTilt, spongePress = 0, 0
+	local function spongeSize(): Vector2
+		local w = math.max(64, SCRUB.outer * 1.85 * perMetre)
+		return Vector2.new(w, w * 0.7)
+	end
+
+	-- ------------------------------------------------------------------ buttons
+	local skip = Widgets.button("Skip", function()
+		self.skip()
+	end, "secondary")
+	skip.frame.AnchorPoint = Vector2.new(1, 1)
+	skip.frame.ZIndex = 6
+	skip.frame.Parent = root
+	local held = false -- hold-to-scrub
+	local assist = Widgets.button("Hold to scrub", function() end, "primary")
+	assist.frame.AnchorPoint = Vector2.new(0.5, 1)
+	assist.frame.ZIndex = 6
+	assist.frame.Visible = false
+	assist.frame.Parent = root
+	local function layout()
+		local view = root.AbsoluteSize
+		local small = view.Y < 420
+		skip.frame.Size = UDim2.fromOffset(if small then 96 else 132, if small then 48 else 56)
+		skip.frame.Position = UDim2.new(1, -12, 1, -10)
+		assist.frame.Size = UDim2.fromOffset(if small then 190 else 250, if small then 48 else 60)
+		assist.frame.Position = UDim2.new(0.5, 0, 1, -10)
+		local s = spongeSize()
+		sponge.Size = UDim2.fromOffset(s.X, s.Y)
+	end
+
+	-- ------------------------------------------------------------------ the pieces
+	local kit: RestoreKit.Kit? = nil
+	local picture: EditableImage? = nil
+	local map: RestorePaint.Map? = nil
+	local flushBuffer: buffer? = nil
+	local rig: RestorePlan.Rig? = nil
+	local cover = RestorePlan.cover(zones)
+	local boardRest, screwRest = CFrame.new(), {} :: { CFrame }
+	local screwAt: { number? } = {}
+	local shadowGoing: number? = nil
+	local boardFade: number? = nil
+	local faceA = { u = -Data.screws[1][1], v = Data.screws[1][2] }
+	local faceB = { u = -Data.screws[2][1], v = Data.screws[2][2] }
+	-- The lower screw lets go first; the board swings on the upper one.
+	if faceA.v > faceB.v then
+		faceA, faceB = faceB, faceA
+	end
+	local boardMid = { u = -Data.board.centre[1], v = Data.board.centre[2] }
+
+	local function flush()
+		if not map or not picture then
+			return
+		end
+		local began = os.clock()
+		local x, y, w, h, out = RestorePaint.take(map, flushBuffer)
+		if x and y and w and h and out then
+			flushBuffer = out
+			picture:WritePixelsBuffer(Vector2.new(x, y), Vector2.new(w, h), out)
+			self.stats.flushes = (self.stats.flushes or 0) + 1
+			self.stats.flushPixelsMax = math.max(self.stats.flushPixelsMax or 0, w * h)
+			self.stats.flushMsMax = math.max(self.stats.flushMsMax or 0, (os.clock() - began) * 1000)
+		end
+	end
+
+	local function prepare()
+		local began = os.clock()
+		local wornLook = counter:FindFirstChildOfClass("SurfaceAppearance")
+		local cleanLook = o.clean:FindFirstChildOfClass("SurfaceAppearance")
+		local image, wornPixels, size = pixelsOf(if wornLook then wornLook.ColorMapContent else counter.TextureContent)
+		local cleanImage, cleanPixels, cleanSize = pixelsOf(if cleanLook then cleanLook.ColorMapContent else o.clean.TextureContent)
+		if cleanImage then
+			cleanImage:Destroy()
+		end
+		self.stats.picture = size
+		if image and wornPixels and cleanPixels then
+			local built = RestorePaint.build(decode(), size, math.ceil(Data.texels * 1.08 * (size / Data.atlas) ^ 2) + 4096)
+			RestorePaint.bind(built, wornPixels, cleanPixels, cleanSize)
+			map, picture = built, image
+			self.stats.texels = built.count
+		elseif image then
+			image:Destroy()
+		end
+		self.stats.paintSeconds = os.clock() - began
+		local made = RestoreKit.split(counter, Data.parts)
+		if made then
+			kit = made
+			for k, v in made.stats do
+				self.stats["kit_" .. k] = v
+			end
+			if picture then
+				RestoreKit.paintable(made.body, counter, picture)
+			else
+				RestoreKit.wear(made.body, counter)
+			end
+			for _, piece in made.pieces do
+				if piece ~= made.body then
+					RestoreKit.wear(piece, counter)
+				end
+				piece.Parent = counter.Parent
+			end
+			if made.board then
+				boardRest = cf:ToObjectSpace(made.board.CFrame)
+			end
+			for i, s in made.screws do
+				screwRest[i] = cf:ToObjectSpace(s.CFrame)
+			end
+			-- The first screw is the lower one.
+			if made.screws[1] and made.screws[2] and screwRest[1].Position.Y > screwRest[2].Position.Y then
+				made.screws[1], made.screws[2] = made.screws[2], made.screws[1]
+				screwRest[1], screwRest[2] = screwRest[2], screwRest[1]
+			end
+			counter.LocalTransparencyModifier = 1
+			counter.Transparency = 1
+		end
+		if map then
+			-- The paint under the board is already cleaner: the wood kept the weather off it.
+			local half = Data.board.half
+			RestorePaint.preset(map, RestorePaint.FRONT, -right.u1, right.v0, -right.u0, right.v1, function(a: number, b: number): number
+				return RestorePlan.underBoard(faceA, faceB, half, -a, b) * SCRUB.underBoard
+			end)
+			flush()
+		end
+		rig = RestorePlan.rig(faceA, faceB, boardMid)
+		self.stats.prepareSeconds = os.clock() - began
+		self.localized = map ~= nil
+		self.split = kit ~= nil and kit.board ~= nil
+	end
+
+	local function pose()
+		if not kit or not rig or not kit.board then
+			return
+		end
+		local p = RestorePlan.rigPose(rig)
+		local zb = boardRest.Position.Z
+		local at0 = Vector3.new(-p.ou * scale, p.ov * scale, zb)
+		local at = at0 + Vector3.new(-p.tu * scale, p.tv * scale, p.tz * scale)
+		kit.board.CFrame = cf * CFrame.new(at) * CFrame.Angles(p.tiltX, p.tiltY, -p.angle) * CFrame.new(-at0) * boardRest
+	end
+
+	local function cue(name: string)
+		local c = RestorePlan.CUE[name]
+		if c then
+			Motion.hook("cue", c.voice, c.pitch, c.gain)
+		end
+	end
+
+	-- ------------------------------------------------------------------ phases
+	local phaseAt = Motion.now()
+	local lastTouch = Motion.now()
+	local nudgeAt = Motion.now()
+	local ready, readyAt = false, 0
+	local sweepFrom, sweepAt = 0, 0
+	local assistAlong, assistZone = 0, 1
+	local lastU: number?, lastV: number? = nil, nil
+	local pointer: { kind: string, object: InputObject?, from: Vector2, at: Vector2, began: number, far: number, moved: number }? = nil
+
+	local function enter(phase: string)
+		self.phase = phase
+		phaseAt = Motion.now()
+		lastTouch = phaseAt
+		if phase == "board" then
+			say("PULL OFF THE BOARD!", Theme.Lettering.word, "Drag it off, or just tap it")
+			if not self.split then
+				-- No separate board to move: go straight to the scrubbing.
+				enter("scrub")
+			end
+		elseif phase == "scrub" then
+			say("SCRUB THE RUST!", Theme.Lettering.word, "Rub it away, or hold the button")
+			local mid = screenOf((right.u0 + right.u1) / 2, (right.v0 + right.v1) / 2)
+			spongeAt = mid
+			sponge.Visible = true
+			assist.frame.Visible = true
+			if not reduced then
+				local began = Motion.now()
+				Motion.run(spongeScale, 0.4, function(_p)
+					spongeScale.Scale = MotionPlan.sprung(Motion.now() - began, MotionPlan.SPRING.pop)
+				end, function()
+					spongeScale.Scale = 1
+				end)
+			end
+		elseif phase == "finish" then
+			sweepAt = Motion.now()
+			assist.frame.Visible = false
+			pointer = nil
+			held = false
+		elseif phase == "done" then
+			sponge.Visible = false
+			skip.frame.Visible = false
+			hint.Text = ""
+			if not self.done then
+				self.done = true
+				if o.onDone then
+					task.spawn(o.onDone, self.skipped == true)
+				end
+				if not o.stay then
+					task.defer(self.destroy)
+				end
+			end
+		end
+	end
+
+	local function event(name: string)
+		if name == "popA" or name == "popB" then
+			local i = if name == "popA" then 1 else 2
+			screwAt[i] = Motion.now()
+			local at = if i == 1 then faceA else faceB
+			burst(screenOf(at.u, at.v), if i == 1 then 6 else 9, LOOK.chip)
+			if i == 1 then
+				shadowGoing = Motion.now()
+			end
+			if i == 2 and reduced then
+				boardFade = Motion.now()
+			end
+			cue(name)
+		elseif name == "clack" then
+			cue("clack")
+		elseif name == "gone" then
+			if kit and kit.board then
+				kit.board.Transparency = 1
+			end
+			enter("scrub")
+		end
+	end
+
+	local function clampFace(u: number, v: number): (number, number)
+		local lo, hi = math.huge, -math.huge
+		for _, z in zones do
+			lo, hi = math.min(lo, z.v0), math.max(hi, z.v1)
+		end
+		return math.clamp(u, -1.96, 1.96), math.clamp(v, lo - 0.03, hi + 0.03)
+	end
+
+	local function rub(at: Vector2, first: boolean)
+		local u, v = clampFace(faceOf(at))
+		local fromU, fromV = lastU or u, lastV or v
+		if first then
+			fromU, fromV = u, v
+		end
+		local travelled = math.sqrt((u - fromU) ^ 2 + (v - fromV) ^ 2)
+		if not first and travelled < 0.002 then
+			return
+		end
+		local began = os.clock()
+		if map then
+			RestorePaint.stroke(map, RestorePaint.FRONT, -fromU, fromV, -u, v, SCRUB.inner, SCRUB.outer)
+		end
+		local fresh = RestorePlan.scrub(cover, fromU, fromV, u, v)
+		self.stats.strokeMsMax = math.max(self.stats.strokeMsMax or 0, (os.clock() - began) * 1000)
+		lastU, lastV = u, v
+		local here = screenOf(u, v)
+		lather(here, if first then 5 else math.clamp(math.ceil(travelled * perMetre / 24), 1, 4) + 1)
+		if fresh > 0 and rng:NextNumber() < 0.42 then
+			burst(here + Vector2.new(0, spongeSize().Y * 0.3), 2, LOOK.rust)
+		end
+		if not ready and RestorePlan.ready(cover) then
+			ready, readyAt = true, Motion.now()
+			say("SQUEAKY CLEAN!", Theme.Lettering.stamp, "")
+			cue("squeaky")
+		end
+	end
+
+	-- Where the sponge is drawn for a pointer: on the pointer for a mouse, a little above a finger.
+	local function contact(p: { kind: string, at: Vector2 }): Vector2
+		if p.kind == "touch" then
+			return p.at - Vector2.new(0, math.max(SCRUB.spongeLift, spongeSize().Y * 0.55))
+		end
+		return p.at
+	end
+
+	local function press(kind: string, object: InputObject?, at: Vector2)
+		if pointer or self.phase == "finish" or self.phase == "done" then
+			return -- a second finger changes nothing
+		end
+		lastTouch = Motion.now()
+		if self.phase == "board" and rig then
+			local u, v = faceOf(at)
+			local near = u > right.u0 - 0.15 and u < right.u1 + 0.15 and v > right.v0 - 0.2 and v < right.v1 + 0.25
+			if not near then
+				RestorePlan.rigNudge(rig)
+				return
+			end
+			pointer = { kind = kind, object = object, from = at, at = at, began = Motion.now(), far = 0, moved = Motion.now() }
+			RestorePlan.rigPress(rig, u, v)
+			cue("grab")
+		elseif self.phase == "scrub" and not held then
+			pointer = { kind = kind, object = object, from = at, at = at, began = Motion.now(), far = 0, moved = Motion.now() }
+			spongeAt = contact(pointer)
+			cue("press")
+			rub(spongeAt, true)
+		end
+	end
+
+	local function move(at: Vector2)
+		local p = pointer
+		if not p then
+			return
+		end
+		local now = Motion.now()
+		local dt = math.max(1 / 240, now - p.moved)
+		p.moved = now
+		lastTouch = now
+		local step = at - p.at
+		p.at = at
+		p.far = math.max(p.far, (at - p.from).Magnitude)
+		if self.phase == "board" and rig then
+			local u, v = faceOf(at)
+			local full = RestorePlan.fullPull(perMetre * counter.Size.X / scale)
+			for _, e in RestorePlan.rigMove(rig, u, v, p.far / full, dt) do
+				event(e)
+			end
+			if rig.stage == "free" then
+				pointer = nil
+			end
+		elseif self.phase == "scrub" then
+			spongeAt = contact(p)
+			spongeTilt = math.clamp(step.X / math.max(40, spongeSize().X * 0.6), -1, 1) * 19
+			rub(spongeAt, false)
+		end
+	end
+
+	local function release(cancelled: boolean)
+		local p = pointer
+		if not p then
+			return
+		end
+		pointer = nil
+		if self.phase == "board" and rig then
+			local tap = not cancelled and p.far < RestorePlan.PULL.tapPx and Motion.now() - p.began < RestorePlan.PULL.tapTime
+			for _, e in RestorePlan.rigRelease(rig, tap) do
+				event(e)
+			end
+		elseif self.phase == "scrub" and ready then
+			sweepFrom = lastU or (right.u0 + right.u1) / 2
+			enter("finish")
+		end
+	end
+
+	local function local1(input: InputObject): Vector2
+		return Vector2.new(input.Position.X, input.Position.Y) - root.AbsolutePosition
+	end
+	local function connect(signal: RBXScriptSignal, f: (...any) -> ())
+		local c = signal:Connect(f)
+		table.insert(cleanup, function()
+			c:Disconnect()
+		end)
+	end
+	connect(catcher.InputBegan, function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			press("mouse", nil, local1(input))
+		elseif input.UserInputType == Enum.UserInputType.Touch then
+			press("touch", input, local1(input))
+		end
+	end)
+	connect(UserInputService.InputChanged, function(input: InputObject)
+		local p = pointer
+		if not p then
+			return
+		end
+		if (p.kind == "mouse" and input.UserInputType == Enum.UserInputType.MouseMovement) or (p.kind == "touch" and input == p.object) then
+			move(local1(input))
+		end
+	end)
+	connect(UserInputService.InputEnded, function(input: InputObject)
+		local p = pointer
+		if p and ((p.kind == "mouse" and input.UserInputType == Enum.UserInputType.MouseButton1) or (p.kind == "touch" and input == p.object)) then
+			release(input.UserInputState == Enum.UserInputState.Cancel)
+		end
+		if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.ButtonA then
+			held = false
+		end
+	end)
+	connect(UserInputService.WindowFocusReleased, function()
+		release(true)
+		held = false
+	end)
+	-- Keys and a controller: one press takes the board off, holding scrubs.
+	connect(UserInputService.InputBegan, function(input: InputObject, typing: boolean)
+		if typing then
+			return
+		end
+		local key = input.KeyCode
+		if key == Enum.KeyCode.Space or key == Enum.KeyCode.Return or key == Enum.KeyCode.ButtonA then
+			lastTouch = Motion.now()
+			if self.phase == "board" and rig and not pointer then
+				for _, e in RestorePlan.rigTap(rig) do
+					event(e)
+				end
+			elseif self.phase == "scrub" and not pointer then
+				held = true
+			end
+		elseif key == Enum.KeyCode.Escape or key == Enum.KeyCode.ButtonB then
+			self.skip()
+		end
+	end)
+	connect(assist.hit.InputBegan, function(input: InputObject)
+		if (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) and self.phase == "scrub" and not pointer then
+			held = true
+			lastTouch = Motion.now()
+			cue("press")
+		end
+	end)
+	connect(assist.hit.InputEnded, function(input: InputObject)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			held = false
+		end
+	end)
+	connect(camera:GetPropertyChangedSignal("ViewportSize"), function()
+		aim()
+		layout()
+	end)
+
+	-- ------------------------------------------------------------------ every frame
+	local wasHeld = false
+	local last = Motion.now()
+	local function frame()
+		local now = Motion.now()
+		local dt = math.clamp(now - last, 0, 0.1)
+		last = now
+		self.stats.frames = (self.stats.frames or 0) + 1
+		self.stats.dtMax = math.max(self.stats.dtMax or 0, if self.phase == "prepare" then 0 else dt)
+
+		-- The camera settles; with reduced motion it is simply there.
+		local e = if reduced then 1 else MotionPlan.easeInOut(math.clamp((now - self.began) / T.enter, 0, 1))
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.CFrame = cf0:Lerp(cf1, e)
+		camera.FieldOfView = fov0 + (fov1 - fov0) * e
+
+		if self.phase == "enter" and now - phaseAt >= T.enter + T.look and self.prepared then
+			enter("board")
+		elseif self.phase == "board" and rig then
+			for _, name in RestorePlan.rigStep(rig, dt) do
+				event(name)
+			end
+			if boardFade and kit and kit.board then
+				kit.board.Transparency = math.clamp((now - boardFade) / 0.15, 0, 1)
+			else
+				pose()
+			end
+			if not pointer and now - lastTouch > T.hint and now - nudgeAt > 2.4 then
+				nudgeAt = now
+				RestorePlan.rigNudge(rig)
+			end
+		elseif self.phase == "scrub" then
+			if held and not ready then
+				if not wasHeld then
+					assistZone = RestorePlan.dirtiest(cover)
+					assistAlong = 0
+				end
+				assistAlong += SCRUB.assist * dt
+				local z = zones[assistZone]
+				local u, v, over = RestorePlan.assistPath(z, assistAlong)
+				spongeAt = screenOf(u, v)
+				rub(spongeAt, not wasHeld)
+				if over and not ready then
+					assistZone = RestorePlan.dirtiest(cover)
+					assistAlong = 0
+					lastU, lastV = nil, nil
+				end
+			end
+			wasHeld = held
+			if ready and not pointer and now - math.max(readyAt, lastTouch) > T.ready then
+				sweepFrom = lastU or (right.u0 + right.u1) / 2
+				enter("finish")
+			end
+			if not pointer and not held and lastU == nil and not reduced then
+				-- Before the first touch the sponge idles over the cabinet, showing where to rub.
+				local t = now - phaseAt
+				spongeAt = screenOf((right.u0 + right.u1) / 2 + math.sin(t * 3.7) * 0.17, (right.v0 + right.v1) / 2 + math.cos(t * 3.7) * 0.04)
+			end
+		elseif self.phase == "finish" then
+			-- What the sponge left goes in one wipe outward from where it stopped.
+			local q = math.clamp((now - sweepAt) / T.sweep, 0, 1)
+			local lo, hi = math.huge, -math.huge
+			for _, z in zones do
+				lo, hi = math.min(lo, z.u0 - 0.03), math.max(hi, z.u1 + 0.03)
+			end
+			local reach = math.max(sweepFrom - lo, hi - sweepFrom) * MotionPlan.easeOut(q)
+			local a, b = math.max(lo, sweepFrom - reach), math.min(hi, sweepFrom + reach)
+			if map then
+				RestorePaint.wipe(map, RestorePaint.FRONT, -b, -a, 1)
+			end
+			if not reduced and q < 1 then
+				lather(screenOf(a, (right.v0 + right.v1) / 2), 1)
+				lather(screenOf(b, (right.v0 + right.v1) / 2), 1)
+			end
+			if q >= 1 then
+				cue("clean")
+				enter("done")
+			end
+		end
+
+		-- The pieces that follow the clock.
+		if kit then
+			for i, s in kit.screws do
+				local began = screwAt[i]
+				if began then
+					local t = now - began
+					if t >= T.screw then
+						s.Transparency = 1
+					else
+						local du, dv, dz, spin = RestorePlan.screwFlight(i, t)
+						s.CFrame = cf * (screwRest[i] + Vector3.new(-du * scale, dv * scale, dz * scale)) * CFrame.Angles(0, 0, spin)
+						s.Transparency = math.clamp((t - (T.screw - 0.15)) / 0.15, 0, 1)
+					end
+				end
+			end
+			if shadowGoing and kit.shadow then
+				kit.shadow.Transparency = math.clamp((now - shadowGoing) / 0.18, 0, 1)
+			end
+		end
+
+		-- The sponge: at once where the hand is, squeezed while it is pressed, leaning as it moves.
+		if sponge.Visible then
+			local down = pointer ~= nil or held
+			spongePress += ((if down then 1 else 0) - spongePress) * math.min(1, dt * 24)
+			spongeTilt *= 0.11 ^ dt
+			local s = spongeSize()
+			sponge.Position = UDim2.fromOffset(spongeAt.X, spongeAt.Y)
+			sponge.Size = UDim2.fromOffset(s.X * (1 + 0.065 * spongePress), s.Y * (1 - 0.13 * spongePress))
+			sponge.Rotation = -7 + spongeTilt + (if down or reduced then 0 else 5 * math.sin((now - phaseAt) * 3))
+		end
+
+		flush()
+		effects(now)
+	end
+
+	-- ------------------------------------------------------------------ ends
+	local destroyed = false
+	function self.destroy()
+		if destroyed then
+			return
+		end
+		destroyed = true
+		RunService:UnbindFromRenderStep("CounterRestore")
+		for _, f in cleanup do
+			f()
+		end
+		Motion.stop(spongeScale)
+		gui:Destroy()
+		if kit then
+			kit:destroy()
+		end
+		if picture then
+			picture:Destroy()
+		end
+		counter.LocalTransparencyModifier = 0
+		counter.Transparency = 0
+		camera.FieldOfView = fov0
+		camera.CFrame = cf0
+	end
+
+	-- Skip: the same ending at once, from any point. Nothing about owning the counter depends
+	-- on how the restoration ended.
+	function self.skip()
+		if self.done or destroyed then
+			return
+		end
+		self.skipped = true
+		pointer = nil
+		held = false
+		if kit then
+			for _, piece in kit.pieces do
+				if piece ~= kit.body then
+					piece.Transparency = 1
+				end
+			end
+		end
+		if map then
+			for _, z in zones do
+				RestorePaint.wipe(map, RestorePaint.FRONT, -(z.u1 + 0.03), -(z.u0 - 0.03), 1)
+			end
+			flush()
+		end
+		table.clear(bits)
+		fxLayer:ClearAllChildren()
+		table.clear(spare.foam)
+		table.clear(spare.bubble)
+		table.clear(spare.flake)
+		if title then
+			title.root:Destroy()
+			title = nil
+		end
+		enter("done")
+	end
+
+	self.began = Motion.now()
+	self.phase = "enter"
+	phaseAt = self.began
+	layout()
+	RunService:BindToRenderStep("CounterRestore", Enum.RenderPriority.Camera.Value + 2, function()
+		local ok, err = pcall(frame)
+		if not ok then
+			-- A fault in the show must never trap the player: end on the finished counter.
+			warn("[CounterRestore] " .. tostring(err))
+			self.fault = tostring(err)
+			self.skip()
+		end
+	end)
+	task.spawn(function()
+		local ok, err = pcall(prepare)
+		if not ok then
+			warn("[CounterRestore] prepare: " .. tostring(err))
+			self.fault = tostring(err)
+		end
+		self.prepared = true
+	end)
+	self.cover = cover
+	return self
+end
+
+return CounterRestore

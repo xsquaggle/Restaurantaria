@@ -1,0 +1,552 @@
+--!strict
+-- The counter restoration's plan: its timings, how far a pull or a scrub has to go, and the
+-- two small pieces of physics it needs (the board on its screws, and what counts as scrubbed).
+-- Pure: no instances and no engine calls, so every number here can be checked offline
+-- (tests/restore_plan_check.luau). The presentation is CounterRestore.luau; ownership and the
+-- +10% patience are the server's (Progression) and are not touched from here.
+--
+-- Lawson's direction (24 Dec 2026): "The board should behave like a solid piece of wood with
+-- physical resistance, rotation around its fasteners and a satisfying release. Avoid rubbery
+-- stretching, excessive scaling, bending or distortion." So the board is only ever MOVED: a
+-- pose here is a turn about a point and a shift, never a size.
+--
+-- Places on the counter's front are "face" coordinates in metres of the model: u to the
+-- screen's right, v up, from the middle of the counter's box. The model's own X runs the
+-- other way (u = -X); CounterRestore converts.
+
+local RestorePlan = {}
+
+-- PROPOSALS until Lawson has played them.
+RestorePlan.T = {
+	enter = 0.8, -- the camera settles on the counter
+	look = 0.45, -- a beat to see the damage before the first instruction
+	hint = 1.65, -- idle this long: a small pointer shows what to do
+	tapAuto = 0.22, -- a tap: the second screw follows the first after this
+	fall = 0.75, -- the board is gone at the latest this long after it comes free
+	screw = 0.55, -- a popped screw's flight
+	ready = 0.25, -- scrubbed enough and nothing held: the finish starts after this
+	sweep = 0.6, -- what is left dissolves, as one wipe from the sponge outward
+	done = 0.5, -- the proof's own ending: a beat on the clean cabinet
+}
+
+-- The pull, in screen pixels so a thumb on a phone and a mouse feel alike: the full pull is a
+-- share of the counter's width on screen, held between a floor and a ceiling.
+RestorePlan.PULL = {
+	share = 0.085,
+	min = 44,
+	max = 120,
+	first = 0.30, -- the first screw lets go at this share of a full pull
+	keep = 0.57, -- let go past this and the board comes off anyway
+	again = 0.45, -- a second grab starts here: one screw is already out
+	tapPx = 12, -- a press that moved less than this is a tap
+	tapTime = 0.4,
+}
+
+function RestorePlan.fullPull(counterPx: number): number
+	return math.clamp(counterPx * RestorePlan.PULL.share, RestorePlan.PULL.min, RestorePlan.PULL.max)
+end
+
+-- The board's own numbers. Metres, radians, seconds.
+RestorePlan.BOARD = {
+	shift = 0.006, -- how far it gives against both screws
+	give = 0.03, -- the pull (metres on the face) at which half of that is reached
+	twist = 0.025, -- and how far it twists
+	wobble = 0.014, -- the loose rattle when it is grabbed or nudged
+	wobbleHz = 9,
+	wobbleFade = 0.24,
+	follow = 260, -- hinged on one screw and held: how firmly it follows the hand
+	followDamp = 24,
+	swing = 42, -- hinged and let go: gravity over its length (a quick, toy-like pendulum)
+	swingDamp = 3.2,
+	minTurn = -0.55,
+	maxTurn = 1.9,
+	lift = 0.035, -- the free end comes toward the player by this much at a full pull
+	tilt = 0.16, -- and tips by this
+	gravity = 7.5,
+	hop = 0.55, -- the release: a small jump up and out before it drops
+	out = 0.45,
+	spin = 3.6,
+	tumble = 2.4,
+	floor = -0.95, -- below this (v) it has left the picture
+	clack = -0.46, -- passing this it meets the floor: the wooden clack
+}
+
+export type Point = { u: number, v: number }
+export type Pose = {
+	-- Turn `angle` (anticlockwise as the player sees it) about the point (ou, ov) of the board
+	-- at rest, then move that point by (tu, tv, tz); tz < 0 is toward the player. tiltX and
+	-- tiltY tip it out of the wall. Rigid: no scale anywhere.
+	ou: number,
+	ov: number,
+	tu: number,
+	tv: number,
+	tz: number,
+	angle: number,
+	tiltX: number,
+	tiltY: number,
+}
+export type Rig = {
+	a: Point, -- the screw that lets go first (the lower one)
+	b: Point, -- the screw it hinges on
+	c: Point, -- the board's middle
+	hang: number, -- the turn at which it hangs straight down from b
+	stage: "set" | "loose" | "free" | "gone",
+	held: boolean,
+	pull: number, -- 0..1 and past it
+	base: number, -- where this grab's pull began (a second grab starts part of the way)
+	grab: Point,
+	hand: Point,
+	shiftU: number,
+	shiftV: number,
+	twist: number,
+	wobbleAt: number, -- seconds since the last rattle began (large: none)
+	angle: number,
+	spin: number,
+	lift: number,
+	auto: number?, -- a tap's countdown to the second screw
+	-- free fall
+	pu: number,
+	pv: number,
+	pz: number,
+	vu: number,
+	vv: number,
+	vz: number,
+	tiltX: number,
+	tiltY: number,
+	freeFor: number,
+	clacked: boolean,
+	handVu: number,
+	handVv: number,
+}
+
+local function turnTo(from: Point, to: Point): number
+	return math.atan2(to.v - from.v, to.u - from.u)
+end
+
+local function wrap(a: number): number
+	return (a + math.pi) % (2 * math.pi) - math.pi
+end
+
+function RestorePlan.rig(a: Point, b: Point, c: Point): Rig
+	return {
+		a = a,
+		b = b,
+		c = c,
+		hang = wrap(-math.pi / 2 - turnTo(b, c)),
+		stage = "set",
+		held = false,
+		pull = 0,
+		base = 0,
+		grab = { u = c.u, v = c.v },
+		hand = { u = c.u, v = c.v },
+		shiftU = 0,
+		shiftV = 0,
+		twist = 0,
+		wobbleAt = math.huge,
+		angle = 0,
+		spin = 0,
+		lift = 0,
+		auto = nil,
+		pu = 0,
+		pv = 0,
+		pz = 0,
+		vu = 0,
+		vv = 0,
+		vz = 0,
+		tiltX = 0,
+		tiltY = 0,
+		freeFor = 0,
+		clacked = false,
+		handVu = 0,
+		handVv = 0,
+	}
+end
+
+-- A rattle without a hand on it: the idle hint that the board is loose.
+function RestorePlan.rigNudge(rig: Rig)
+	if rig.stage == "set" and not rig.held then
+		rig.wobbleAt = 0
+	end
+end
+
+function RestorePlan.rigPress(rig: Rig, u: number, v: number)
+	if rig.stage == "free" or rig.stage == "gone" then
+		return
+	end
+	rig.held = true
+	rig.grab = { u = u, v = v }
+	rig.hand = { u = u, v = v }
+	rig.handVu, rig.handVv = 0, 0
+	rig.base = if rig.stage == "loose" then RestorePlan.PULL.again else 0
+	rig.pull = rig.base
+	rig.wobbleAt = 0
+end
+
+local function free(rig: Rig, events: { string })
+	local B = RestorePlan.BOARD
+	rig.stage = "free"
+	rig.held = false
+	rig.auto = nil
+	table.insert(events, "popB")
+	-- From here the board is its middle, flying: where the middle is now.
+	local cosA, sinA = math.cos(rig.angle), math.sin(rig.angle)
+	local ru, rv = rig.c.u - rig.b.u, rig.c.v - rig.b.v
+	rig.pu = rig.b.u + ru * cosA - rv * sinA + rig.shiftU
+	rig.pv = rig.b.v + ru * sinA + rv * cosA + rig.shiftV
+	rig.pz = -rig.lift
+	-- It leaves the way the hand was going (a little), with a small hop up and out, turning the
+	-- way it was already swinging.
+	rig.vu = math.clamp(rig.handVu * 0.35, -0.9, 0.9)
+	rig.vv = B.hop + math.clamp(rig.handVv * 0.25, -0.3, 0.5)
+	rig.vz = -B.out
+	local way = if rig.spin < -0.2 then -1 else 1
+	rig.spin = math.clamp(rig.spin, -4, 4) + way * B.spin
+	rig.freeFor = 0
+	rig.clacked = false
+end
+
+local function loosen(rig: Rig, events: { string })
+	rig.stage = "loose"
+	table.insert(events, "popA")
+	-- The freed end kicks a little before the hand or gravity takes it.
+	rig.spin += 1.6
+	rig.shiftU, rig.shiftV, rig.twist = 0, 0, 0
+end
+
+-- The hand moved. u, v: where it is on the face; travel: the furthest it has been from the
+-- press, as a share of a full pull (RestorePlan.fullPull). Returns what happened.
+function RestorePlan.rigMove(rig: Rig, u: number, v: number, travel: number, dt: number): { string }
+	local events: { string } = {}
+	if not rig.held then
+		return events
+	end
+	if dt > 0 then
+		local k = math.min(1, dt * 30)
+		rig.handVu += ((u - rig.hand.u) / dt - rig.handVu) * k
+		rig.handVv += ((v - rig.hand.v) / dt - rig.handVv) * k
+	end
+	rig.hand = { u = u, v = v }
+	rig.pull = math.max(rig.pull, rig.base + travel * (1 - rig.base))
+	if rig.stage == "set" and rig.pull >= RestorePlan.PULL.first then
+		loosen(rig, events)
+	end
+	if rig.stage == "loose" and rig.pull >= 1 then
+		free(rig, events)
+	end
+	return events
+end
+
+-- The hand let go. tap: it hardly moved and was quick. Returns what happened.
+function RestorePlan.rigRelease(rig: Rig, tap: boolean): { string }
+	local events: { string } = {}
+	if not rig.held then
+		return events
+	end
+	rig.held = false
+	if tap then
+		return RestorePlan.rigTap(rig)
+	end
+	if rig.stage == "loose" and rig.pull > RestorePlan.PULL.keep then
+		free(rig, events)
+	end
+	rig.pull = 0
+	return events
+end
+
+-- The tap alternative (and the keyboard's): the whole removal plays by itself.
+function RestorePlan.rigTap(rig: Rig): { string }
+	local events: { string } = {}
+	rig.held = false
+	if rig.stage == "set" then
+		loosen(rig, events)
+		rig.auto = RestorePlan.T.tapAuto
+	elseif rig.stage == "loose" then
+		free(rig, events)
+	end
+	return events
+end
+
+function RestorePlan.rigStep(rig: Rig, dt: number): { string }
+	local B = RestorePlan.BOARD
+	local events: { string } = {}
+	rig.wobbleAt += dt
+	if rig.stage == "set" then
+		-- Both screws hold: it gives a few millimetres toward the pull and twists a touch.
+		local du, dv = rig.hand.u - rig.grab.u, rig.hand.v - rig.grab.v
+		local d = math.sqrt(du * du + dv * dv)
+		local want = if rig.held then B.shift * d / (d + B.give) else 0
+		local wu, wv = 0, 0
+		if d > 1e-6 then
+			wu, wv = du / d * want, dv / d * want
+		end
+		-- Twist: the pull's lever about the middle.
+		local lever = (rig.grab.u - rig.c.u) * dv - (rig.grab.v - rig.c.v) * du
+		local wt = if rig.held then math.clamp(lever * 4, -1, 1) * B.twist * d / (d + B.give) else 0
+		local k = math.min(1, dt * 26)
+		rig.shiftU += (wu - rig.shiftU) * k
+		rig.shiftV += (wv - rig.shiftV) * k
+		rig.twist += (wt - rig.twist) * k
+		rig.lift += ((if rig.held then B.lift * 0.25 * math.min(1, rig.pull / RestorePlan.PULL.first) else 0) - rig.lift) * k
+	elseif rig.stage == "loose" then
+		if rig.auto then
+			rig.auto -= dt
+			if rig.auto <= 0 then
+				free(rig, events)
+				return events
+			end
+		end
+		-- Hinged on the one screw. Small steps keep the spring steady on a long frame.
+		local steps = math.max(1, math.ceil(dt / (1 / 120)))
+		local h = dt / steps
+		for _ = 1, steps do
+			local acc: number
+			if rig.held then
+				local want = wrap(turnTo(rig.b, rig.hand) - turnTo(rig.b, rig.grab))
+				want = math.clamp(want, B.minTurn, B.maxTurn)
+				acc = B.follow * (want - rig.angle) - B.followDamp * rig.spin
+			else
+				acc = -B.swing * math.sin(rig.angle - rig.hang) - B.swingDamp * rig.spin
+			end
+			rig.spin += acc * h
+			rig.angle += rig.spin * h
+			if rig.angle < B.minTurn then
+				rig.angle, rig.spin = B.minTurn, math.max(0, rig.spin) * 0.3
+			elseif rig.angle > B.maxTurn then
+				rig.angle, rig.spin = B.maxTurn, math.min(0, rig.spin) * 0.3
+			end
+		end
+		local k = math.min(1, dt * 14)
+		local wantLift = if rig.held then B.lift * math.min(1, rig.pull) else B.lift * 0.35
+		rig.lift += (wantLift - rig.lift) * k
+	elseif rig.stage == "free" then
+		rig.freeFor += dt
+		rig.vv -= B.gravity * dt
+		rig.pu += rig.vu * dt
+		rig.pv += rig.vv * dt
+		rig.pz += rig.vz * dt
+		rig.angle += rig.spin * dt
+		rig.tiltX += B.tumble * dt
+		rig.tiltY += B.tumble * 0.35 * dt
+		if not rig.clacked and rig.pv < B.clack then
+			rig.clacked = true
+			table.insert(events, "clack")
+		end
+		if rig.pv < B.floor or rig.freeFor > RestorePlan.T.fall then
+			rig.stage = "gone"
+			if not rig.clacked then
+				rig.clacked = true
+				table.insert(events, "clack")
+			end
+			table.insert(events, "gone")
+		end
+	end
+	return events
+end
+
+function RestorePlan.rigPose(rig: Rig): Pose
+	local B = RestorePlan.BOARD
+	local rattle = 0
+	if rig.wobbleAt < B.wobbleFade * 4 then
+		rattle = B.wobble * math.sin(rig.wobbleAt * B.wobbleHz * 2 * math.pi) * math.exp(-rig.wobbleAt / B.wobbleFade)
+	end
+	if rig.stage == "set" then
+		return { ou = rig.c.u, ov = rig.c.v, tu = rig.shiftU, tv = rig.shiftV, tz = -rig.lift, angle = rig.twist + rattle, tiltX = 0, tiltY = 0 }
+	elseif rig.stage == "loose" then
+		local t = math.min(1, rig.lift / B.lift)
+		return { ou = rig.b.u, ov = rig.b.v, tu = 0, tv = 0, tz = -rig.lift * 0.4, angle = rig.angle + rattle * 0.5, tiltX = 0, tiltY = -B.tilt * t }
+	end
+	return { ou = rig.c.u, ov = rig.c.v, tu = rig.pu - rig.c.u, tv = rig.pv - rig.c.v, tz = rig.pz, angle = rig.angle, tiltX = rig.tiltX, tiltY = rig.tiltY }
+end
+
+-- Where a point of the board at rest is now, on the face (the tilt left out: it is small
+-- until the board is free). For checks that the board keeps its size.
+function RestorePlan.posed(pose: Pose, u: number, v: number): (number, number)
+	local c, s = math.cos(pose.angle), math.sin(pose.angle)
+	local ru, rv = u - pose.ou, v - pose.ov
+	return pose.ou + pose.tu + ru * c - rv * s, pose.ov + pose.tv + ru * s + rv * c
+end
+
+-- A popped screw's flight from its hole: out toward the player and away, then down.
+-- i: 1 the first screw, 2 the second. Returns its offset (u, v, z) and its spin, t seconds on.
+function RestorePlan.screwFlight(i: number, t: number): (number, number, number, number)
+	local side = if i == 1 then -1 else 1
+	return side * 0.55 * t, 1.5 * t - 5.2 * t * t, -0.9 * t, side * 14 * t
+end
+
+-- ---------------------------------------------------------------------------------------
+-- Scrubbing. "Cleaning progress should primarily depend on newly covered surface area...
+-- Repeatedly scrubbing the same tiny area should not falsely complete the entire counter...
+-- The player should never be forced to locate the last few dirty pixels." A coarse grid of
+-- cells over each cabinet; a cell counts once, when the sponge's middle part passes over it.
+
+RestorePlan.SCRUB = {
+	cell = 0.055, -- metres
+	outer = 0.21, -- the sponge's reach on the face
+	inner = 0.12, -- fully clean inside this
+	count = 0.17, -- a cell counts when its middle is this close to the stroke
+	need = 0.75, -- of all cells
+	needEach = 0.5, -- and of each cabinet's own
+	assist = 0.62, -- hold-to-scrub: metres a second along its path
+	assistWave = 0.14, -- how far its path swings up and down
+	assistRows = 2.2, -- waves per metre
+	spongeLift = 34, -- touch: the sponge is drawn this many pixels above the finger
+	underBoard = 0.69, -- how clean the strip under the board already is ("the wood protected that area")
+}
+
+export type Zone = { name: string, u0: number, v0: number, u1: number, v1: number }
+export type Cover = {
+	zones: { Zone },
+	cols: { number },
+	rows: { number },
+	seen: { { boolean } },
+	have: { number },
+	total: { number },
+	all: number,
+	count: number,
+}
+
+function RestorePlan.cover(zones: { Zone }): Cover
+	local cell = RestorePlan.SCRUB.cell
+	local cover: Cover = { zones = zones, cols = {}, rows = {}, seen = {}, have = {}, total = {}, all = 0, count = 0 }
+	for i, z in zones do
+		local cols = math.max(1, math.round((z.u1 - z.u0) / cell))
+		local rows = math.max(1, math.round((z.v1 - z.v0) / cell))
+		cover.cols[i], cover.rows[i] = cols, rows
+		cover.seen[i] = table.create(cols * rows, false)
+		cover.have[i] = 0
+		cover.total[i] = cols * rows
+		cover.all += cols * rows
+	end
+	return cover
+end
+
+-- One stroke of the sponge from (u0, v0) to (u1, v1). Returns how many cells are new.
+function RestorePlan.scrub(cover: Cover, u0: number, v0: number, u1: number, v1: number): number
+	local r = RestorePlan.SCRUB.count
+	local du, dv = u1 - u0, v1 - v0
+	local len2 = du * du + dv * dv
+	local new = 0
+	for i, z in cover.zones do
+		local cols, rows = cover.cols[i], cover.rows[i]
+		local cw, ch = (z.u1 - z.u0) / cols, (z.v1 - z.v0) / rows
+		local c0 = math.max(0, math.floor((math.min(u0, u1) - r - z.u0) / cw))
+		local c1 = math.min(cols - 1, math.floor((math.max(u0, u1) + r - z.u0) / cw))
+		local r0 = math.max(0, math.floor((math.min(v0, v1) - r - z.v0) / ch))
+		local r1 = math.min(rows - 1, math.floor((math.max(v0, v1) + r - z.v0) / ch))
+		local seen = cover.seen[i]
+		for row = r0, r1 do
+			for col = c0, c1 do
+				local k = row * cols + col + 1
+				if not seen[k] then
+					local pu, pv = z.u0 + (col + 0.5) * cw, z.v0 + (row + 0.5) * ch
+					local t = if len2 > 0 then math.clamp(((pu - u0) * du + (pv - v0) * dv) / len2, 0, 1) else 0
+					local ex, ey = pu - (u0 + du * t), pv - (v0 + dv * t)
+					if ex * ex + ey * ey <= r * r then
+						seen[k] = true
+						cover.have[i] += 1
+						cover.count += 1
+						new += 1
+					end
+				end
+			end
+		end
+	end
+	return new
+end
+
+function RestorePlan.share(cover: Cover, zone: number?): number
+	if zone then
+		return cover.have[zone] / cover.total[zone]
+	end
+	return cover.count / cover.all
+end
+
+-- Enough: three quarters of everything, and no cabinet left mostly dirty.
+function RestorePlan.ready(cover: Cover): boolean
+	if cover.count < RestorePlan.SCRUB.need * cover.all then
+		return false
+	end
+	for i in cover.zones do
+		if cover.have[i] < RestorePlan.SCRUB.needEach * cover.total[i] then
+			return false
+		end
+	end
+	return true
+end
+
+-- The cabinet with the most left to do, for the idle hint and for hold-to-scrub.
+function RestorePlan.dirtiest(cover: Cover): number
+	local best, least = 1, math.huge
+	for i in cover.zones do
+		local s = cover.have[i] / cover.total[i]
+		if s < least then
+			best, least = i, s
+		end
+	end
+	return best
+end
+
+-- Hold-to-scrub: where the sponge is after it has travelled `d` metres along one cabinet,
+-- going back and forth in rows. Returns u, v and whether that cabinet's path is finished.
+function RestorePlan.assistPath(z: Zone, d: number): (number, number, boolean)
+	local S = RestorePlan.SCRUB
+	local w = z.u1 - z.u0
+	local inset = math.min(S.inner, w / 4)
+	local span = math.max(0.01, w - inset * 2)
+	local leg = d / span
+	local pass = math.floor(leg)
+	local along = leg - pass
+	if pass % 2 == 1 then
+		along = 1 - along
+	end
+	local mid = (z.v0 + z.v1) / 2
+	local half = math.max(0, (z.v1 - z.v0) / 2 - S.inner * 0.6)
+	local u = z.u0 + inset + span * along
+	local v = mid + math.min(half, S.assistWave) * math.sin(d * S.assistRows * 2 * math.pi)
+	return u, v, pass >= 2
+end
+
+-- The strip the board covered, as a slanted bar between its two screws: 1 in its middle,
+-- fading to 0 at its edge. For the cleaner paint under it.
+function RestorePlan.underBoard(a: Point, b: Point, halfWidth: number, u: number, v: number): number
+	local du, dv = b.u - a.u, b.v - a.v
+	local len = math.sqrt(du * du + dv * dv)
+	if len < 1e-6 then
+		return 0
+	end
+	local over = 0.085 -- the board runs past each screw
+	local t = ((u - a.u) * du + (v - a.v) * dv) / (len * len)
+	local along = math.clamp(t, -over / len, 1 + over / len)
+	local ex, ey = u - (a.u + du * along), v - (a.v + dv * along)
+	local d = math.sqrt(ex * ex + ey * ey)
+	local soft = 0.012
+	return math.clamp((halfWidth - d) / soft, 0, 1)
+end
+
+-- ---------------------------------------------------------------------------------------
+-- The camera: the game's own Order camera, tipped down onto the counter's front and closed in
+-- until the counter is `fill` of the screen's width. Returns the vertical field of view in
+-- degrees for an eye `back` studs in front of a counter `width` studs wide.
+RestorePlan.CAMERA = { fill = 0.9, aimDown = 0.52 } -- aimDown: the aim, as a share of the counter's height below its top
+
+function RestorePlan.fieldOfView(width: number, back: number, aspect: number, fill: number): number
+	local halfWide = math.atan(width / 2 / fill / back)
+	return math.deg(2 * math.atan(math.tan(halfWide) / aspect))
+end
+
+-- Sound: every cue of the restoration with its voice, pitch and gain, in one place so the mix
+-- is one table. Lawson (24 Dec 2026): "The preview was VERY loud... softer individual effects,
+-- balanced layers." PROPOSALS, unheard: the voices are the game's existing ones (Sounds.luau),
+-- all at or under the level of a button press; the wet, wood and metal sounds of the brief
+-- need their own cleared recordings (Milestone E) and are silent until then.
+RestorePlan.CUE = {
+	grab = { voice = "tick", pitch = 0.7, gain = 0.5 },
+	popA = { voice = "tick", pitch = 1.25, gain = 0.55 },
+	popB = { voice = "tick", pitch = 1.5, gain = 0.6 },
+	clack = { voice = "thump", pitch = 1.4, gain = 0.45 },
+	press = { voice = "tick", pitch = 0.6, gain = 0.35 },
+	clean = { voice = "note", pitch = 3 / 2, gain = 0.4 },
+	squeaky = { voice = "note", pitch = 2, gain = 0.5 },
+} :: { [string]: { voice: string, pitch: number, gain: number } }
+
+return RestorePlan

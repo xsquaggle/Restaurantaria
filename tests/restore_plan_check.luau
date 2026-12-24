@@ -1,0 +1,281 @@
+-- Checks for the counter restoration's plan (RestorePlan): the board stays a rigid piece of
+-- wood whatever the hand does, it hinges on the second screw, a tap and a pull both take it
+-- off, and scrubbing counts new surface only and never asks for the last spot. Pure. Run
+-- offline with tests/offline/run.py, or in Studio after a sync.
+
+local RestorePlan = require(game:GetService("StarterPlayer").StarterPlayerScripts.Client.RestorePlan)
+
+local failures = {}
+local passed = 0
+local function check(name: string, got: any, want: any)
+	if got == want then
+		passed += 1
+	else
+		table.insert(failures, string.format("%s: got %s, want %s", name, tostring(got), tostring(want)))
+	end
+end
+local function near(name: string, got: number, want: number, within: number)
+	if math.abs(got - want) <= within then
+		passed += 1
+	else
+		table.insert(failures, string.format("%s: got %.5f, want %.5f within %.5f", name, got, want, within))
+	end
+end
+local function has(list: { string }, what: string): boolean
+	return table.find(list, what) ~= nil
+end
+
+-- The board of the worn counter: its two screws and its middle, on the counter's face.
+local A = { u = 0.986, v = -0.149 }
+local B = { u = 1.422, v = 0.004 }
+local C = { u = 1.2016, v = -0.0719 }
+local LENGTH = math.sqrt((A.u - B.u) ^ 2 + (A.v - B.v) ^ 2)
+local function length(rig: any): number
+	local pose = RestorePlan.rigPose(rig)
+	local au, av = RestorePlan.posed(pose, A.u, A.v)
+	local bu, bv = RestorePlan.posed(pose, B.u, B.v)
+	return math.sqrt((au - bu) ^ 2 + (av - bv) ^ 2)
+end
+
+-- The pull is in screen pixels, between a floor and a ceiling.
+check("a small phone: the floor", RestorePlan.fullPull(300), 44)
+near("in between: a share of the counter", RestorePlan.fullPull(800), 68, 1e-9)
+check("a big screen: the ceiling", RestorePlan.fullPull(3000), 120)
+
+-- Both screws in: it gives a few millimetres and no more, and nothing pops.
+do
+	local rig = RestorePlan.rig(A, B, C)
+	near("it hangs from the second screw about 70 degrees round", math.deg(rig.hang), 70.7, 1.5)
+	RestorePlan.rigPress(rig, C.u, C.v)
+	local events = RestorePlan.rigMove(rig, C.u - 0.4, C.v + 0.3, 0.25, 1 / 60)
+	check("a short pull pops nothing", #events, 0)
+	for _ = 1, 120 do
+		RestorePlan.rigStep(rig, 1 / 60)
+	end
+	check("still on both screws", rig.stage, "set")
+	local pose = RestorePlan.rigPose(rig)
+	check("it gives", math.sqrt(pose.tu ^ 2 + pose.tv ^ 2) > 0.002, true)
+	check("but only by millimetres", math.sqrt(pose.tu ^ 2 + pose.tv ^ 2) <= RestorePlan.BOARD.shift + 1e-9, true)
+	near("and keeps its length", length(rig), LENGTH, 1e-9)
+	check("letting go pops nothing", #RestorePlan.rigRelease(rig, false), 0)
+	for _ = 1, 60 do
+		RestorePlan.rigStep(rig, 1 / 60)
+	end
+	near("and it goes back", RestorePlan.rigPose(rig).tu, 0, 1e-4)
+end
+
+-- A full pull: the first screw at 30%, the second at 100%, and the board flies off whole.
+do
+	local rig = RestorePlan.rig(A, B, C)
+	RestorePlan.rigPress(rig, A.u, A.v)
+	local log: { string } = {}
+	local longest, shortest = 0, math.huge
+	local pivotDrift = 0
+	for i = 1, 60 do
+		local travel = i / 60
+		for _, e in RestorePlan.rigMove(rig, A.u - travel * 0.5, A.v - travel * 0.2, travel, 1 / 60) do
+			table.insert(log, e .. "@" .. tostring(i))
+		end
+		for _, e in RestorePlan.rigStep(rig, 1 / 60) do
+			table.insert(log, e)
+		end
+		longest, shortest = math.max(longest, length(rig)), math.min(shortest, length(rig))
+		if rig.stage == "loose" then
+			local bu, bv = RestorePlan.posed(RestorePlan.rigPose(rig), B.u, B.v)
+			pivotDrift = math.max(pivotDrift, math.sqrt((bu - B.u) ^ 2 + (bv - B.v) ^ 2))
+		end
+	end
+	check("the first screw at 30% of the pull", log[1], "popA@18")
+	check("the second at the full pull", log[2], "popB@60")
+	check("then it is free", rig.stage, "free")
+	near("never longer than itself", longest, LENGTH, 1e-9)
+	near("never shorter", shortest, LENGTH, 1e-9)
+	near("hinged, the second screw's hole stays put", pivotDrift, 0, 1e-9)
+	local clack, gone, t = false, false, 0
+	local v0 = rig.pv
+	local rose = false
+	while not gone and t < 3 do
+		for _, e in RestorePlan.rigStep(rig, 1 / 60) do
+			clack = clack or e == "clack"
+			gone = gone or e == "gone"
+		end
+		rose = rose or rig.pv > v0 + 0.005
+		near("in the air it keeps its length", length(rig), LENGTH, 1e-9)
+		t += 1 / 60
+	end
+	check("a small hop before it drops", rose, true)
+	check("it meets the floor", clack, true)
+	check("and is gone", gone, true)
+	check("within the plan's time", t <= RestorePlan.T.fall + 1 / 30, true)
+	check("stage gone", rig.stage, "gone")
+end
+
+-- One screw out and let go early: the board hangs and swings, and stays on.
+do
+	local rig = RestorePlan.rig(A, B, C)
+	RestorePlan.rigPress(rig, A.u, A.v)
+	local events = RestorePlan.rigMove(rig, A.u - 0.1, A.v - 0.1, 0.4, 1 / 60)
+	check("first screw out", has(events, "popA"), true)
+	check("not past keep: letting go leaves it on", #RestorePlan.rigRelease(rig, false), 0)
+	check("hanging on one screw", rig.stage, "loose")
+	local widest = 0
+	for _ = 1, 60 * 4 do
+		RestorePlan.rigStep(rig, 1 / 60)
+		widest = math.max(widest, math.abs(rig.angle))
+	end
+	near("it comes to rest hanging down", rig.angle, rig.hang, 0.03)
+	near("and still", rig.spin, 0, 0.05)
+	check("it never swings past its stops", widest <= RestorePlan.BOARD.maxTurn + 1e-6, true)
+	near("still its own length", length(rig), LENGTH, 1e-9)
+	-- A second grab needs less: one screw is already out.
+	RestorePlan.rigPress(rig, A.u, A.v)
+	check("half a pull is not yet enough", #RestorePlan.rigMove(rig, A.u, A.v - 0.1, 0.5, 1 / 60), 0)
+	check("a full one is", has(RestorePlan.rigMove(rig, A.u, A.v - 0.2, 1, 1 / 60), "popB"), true)
+end
+
+-- Past keep, letting go takes it off.
+do
+	local rig = RestorePlan.rig(A, B, C)
+	RestorePlan.rigPress(rig, A.u, A.v)
+	RestorePlan.rigMove(rig, A.u - 0.2, A.v, 0.7, 1 / 60)
+	check("let go at 70%: off it comes", has(RestorePlan.rigRelease(rig, false), "popB"), true)
+end
+
+-- The tap alternative: one tap, both screws, no dragging.
+do
+	local rig = RestorePlan.rig(A, B, C)
+	RestorePlan.rigPress(rig, C.u, C.v)
+	local events = RestorePlan.rigRelease(rig, true)
+	check("a tap: the first screw at once", has(events, "popA"), true)
+	local popB, gone, t = nil :: number?, false, 0
+	while not gone and t < 3 do
+		for _, e in RestorePlan.rigStep(rig, 1 / 60) do
+			if e == "popB" then
+				popB = t
+			end
+			gone = gone or e == "gone"
+		end
+		t += 1 / 60
+	end
+	near("the second follows by itself", popB or -1, RestorePlan.T.tapAuto, 1 / 30)
+	check("and the board goes", gone, true)
+	-- A key press does the same with no hand on it.
+	local keyed = RestorePlan.rig(A, B, C)
+	check("a key: the first screw", has(RestorePlan.rigTap(keyed), "popA"), true)
+	check("a second key: the other", has(RestorePlan.rigTap(keyed), "popB"), true)
+end
+
+-- A long frame (a hitch) does not break the hinge's spring.
+do
+	local rig = RestorePlan.rig(A, B, C)
+	RestorePlan.rigPress(rig, A.u, A.v)
+	RestorePlan.rigMove(rig, A.u - 0.3, A.v - 0.3, 0.5, 1 / 60)
+	for _ = 1, 20 do
+		RestorePlan.rigStep(rig, 0.1)
+	end
+	check("the angle is a number", rig.angle == rig.angle, true)
+	check("inside its stops", rig.angle >= RestorePlan.BOARD.minTurn - 1e-6 and rig.angle <= RestorePlan.BOARD.maxTurn + 1e-6, true)
+end
+
+-- A screw's flight: out toward the player, up a little, then down.
+do
+	local u, v, z = RestorePlan.screwFlight(1, 0)
+	check("it starts in its hole", u == 0 and v == 0 and z == 0, true)
+	local _, v1, z1 = RestorePlan.screwFlight(1, 0.1)
+	check("it jumps", v1 > 0, true)
+	check("toward the player", z1 < 0, true)
+	local _, v2 = RestorePlan.screwFlight(1, RestorePlan.T.screw)
+	check("and falls", v2 < 0, true)
+	local ua = RestorePlan.screwFlight(1, 0.2)
+	local ub = RestorePlan.screwFlight(2, 0.2)
+	check("the two go apart", ua < 0 and ub > 0, true)
+end
+
+-- Scrubbing: new surface counts once.
+local RIGHT = { name = "right", u0 = 0.56, v0 = -0.321, u1 = 1.69, v1 = 0.179 }
+local LEFT = { name = "left", u0 = -1.71, v0 = -0.321, u1 = -0.58, v1 = 0.179 }
+do
+	local cover = RestorePlan.cover({ RIGHT })
+	check("nothing scrubbed", RestorePlan.share(cover), 0)
+	local first = RestorePlan.scrub(cover, 0.7, -0.07, 1.55, -0.07)
+	check("a swipe cleans something", first > 0, true)
+	check("the same swipe again adds nothing", RestorePlan.scrub(cover, 0.7, -0.07, 1.55, -0.07), 0)
+	check("rubbing one spot adds nothing", RestorePlan.scrub(cover, 1.0, -0.07, 1.0, -0.07), 0)
+	local one = RestorePlan.share(cover)
+	check("one swipe through the middle is most of a cabinet", one > 0.5 and one < 0.95, true)
+	check("but one swipe alone is not the whole job", RestorePlan.ready(cover) == (one >= RestorePlan.SCRUB.need), true)
+	RestorePlan.scrub(cover, 0.8, 0.08, 1.45, 0.08)
+	RestorePlan.scrub(cover, 0.8, -0.22, 1.45, -0.22)
+	check("three swipes: clean enough", RestorePlan.ready(cover), true)
+	check("with corners still untouched", RestorePlan.share(cover) < 1, true)
+end
+do
+	-- Two cabinets: scrubbing one of them to the last spot is not enough.
+	local cover = RestorePlan.cover({ LEFT, RIGHT })
+	for v = -0.3, 0.16, 0.05 do
+		RestorePlan.scrub(cover, 0.56, v, 1.69, v)
+	end
+	near("the right one is spotless", RestorePlan.share(cover, 2), 1, 1e-9)
+	check("the left one is waiting", RestorePlan.dirtiest(cover), 1)
+	check("so it is not done", RestorePlan.ready(cover), false)
+	RestorePlan.scrub(cover, -1.6, -0.07, -0.7, -0.07)
+	RestorePlan.scrub(cover, -1.6, 0.09, -0.7, 0.09)
+	check("most of everything, and half of each: done", RestorePlan.ready(cover), true)
+end
+do
+	-- A fast flick is one stroke from where the sponge was to where it is: no gaps.
+	local slow = RestorePlan.cover({ RIGHT })
+	local fast = RestorePlan.cover({ RIGHT })
+	for i = 0, 99 do
+		RestorePlan.scrub(slow, 0.6 + i * 0.01, -0.07, 0.61 + i * 0.01, -0.07)
+	end
+	RestorePlan.scrub(fast, 0.6, -0.07, 1.6, -0.07)
+	check("a flick cleans what a slow drag does", math.abs(fast.count - slow.count) <= 1, true)
+end
+do
+	-- Hold to scrub: its path stays on the cabinet and finishes the job by itself.
+	local cover = RestorePlan.cover({ RIGHT })
+	local d, over = 0, false
+	local lu, lv = RestorePlan.assistPath(RIGHT, 0)
+	local inside = true
+	local readyAt: number? = nil
+	while not over and d < 20 do
+		d += RestorePlan.SCRUB.assist / 60
+		local u, v, o = RestorePlan.assistPath(RIGHT, d)
+		over = o
+		inside = inside and u >= RIGHT.u0 and u <= RIGHT.u1 and v >= RIGHT.v0 and v <= RIGHT.v1
+		RestorePlan.scrub(cover, lu, lv, u, v)
+		lu, lv = u, v
+		if not readyAt and RestorePlan.ready(cover) then
+			readyAt = d / RestorePlan.SCRUB.assist
+		end
+	end
+	check("the path stays on the cabinet", inside, true)
+	check("holding alone gets it clean", readyAt ~= nil, true)
+	check("in a few seconds", (readyAt or 99) < 4, true)
+end
+
+-- The cleaner strip under the board.
+near("under the board's middle", RestorePlan.underBoard(A, B, 0.049, C.u, C.v), 1, 1e-9)
+check("not beside it", RestorePlan.underBoard(A, B, 0.049, C.u, C.v + 0.15), 0)
+check("the board runs past its screws", RestorePlan.underBoard(A, B, 0.049, A.u - 0.05, A.v - 0.0175) > 0.9, true)
+check("but ends", RestorePlan.underBoard(A, B, 0.049, A.u - 0.3, A.v - 0.105), 0)
+
+-- The camera: the counter fills the share of the width the plan asks for.
+do
+	local fov = RestorePlan.fieldOfView(14, 22, 16 / 9, 0.9)
+	local halfWide = math.atan(math.tan(math.rad(fov) / 2) * 16 / 9)
+	near("14 studs across 90% of a 16:9 screen", 14 / 2 / (22 * math.tan(halfWide)), 0.9, 1e-6)
+	check("a narrow lens, as the room's own", fov > 15 and fov < 35, true)
+end
+
+-- The mix: nothing in the restoration is louder than a button press.
+for name, cue in RestorePlan.CUE do
+	check("gain of " .. name .. " at or under 0.6", cue.gain <= 0.6, true)
+end
+
+local report = string.format("restore plan checks: %d passed, %d failed", passed, #failures)
+if #failures > 0 then
+	error(report .. "\n" .. table.concat(failures, "\n"))
+end
+return report
