@@ -33,6 +33,18 @@
 - Known rough edges: the crooked door, its hinges and the shelf's plank change to the clean ones in one frame under the flash (a proper beat for them belongs to the hardware step); the preparation takes 3 to 4 s and should start while the purchase is being confirmed; the sponge, suds, twinkles and confetti are stand-ins until Astra's pictures come.
 - Next: the import file of the separated pieces and the fallback without the editable tools; the avatar's wipe of the wooden top and the reveal with +10% patience; the purchase wiring (integration note); real sounds.
 
+**NEXT, the priority (Lawson, 24 Dec 17:33 UTC, project chat, on the finish in clips 12 and 13):** "It is not nearly rewarding enough. Playful, bubbly, dopamine inducing ending vfx card is what I need. I need it even better than seen in then reference". His reference file is `Petes-Counter-Restoration.html` in the project files (his ChatGPT preview; file id file_01HudwbeHaiz1fyDNkqGroXB): study its ending first. Nothing of the card is written yet: usage was at 87 percent of the 5-hour window at 17:35 UTC (my stop line is 90; reset 20:30 UTC), so it is built after the reset. This comes BEFORE the Studio test of the four play touches.
+
+The ending card as planned (a new client module, `RestoreReveal.luau`, driven from CounterRestore's frame after the finish; beats in `RestorePlan.REVEAL` with checks; about 3.5 s, a tap jumps to the end, the card's own button hands on):
+1. The wooden top gets its wipe: a sparkle runs along it and the gloss follows (the paint map already holds the top: `RestorePaint.wipe(map, RestorePaint.TOP, ...)`); a stand-in for the avatar's wipe.
+2. The card bounces in over light rays (`Shine.rays`), with a curtain of bubbles rising across the whole screen that can be popped (the floaters and `popAlong` are already there).
+3. Three stars land on the card one by one, each with a ring and a higher note.
+4. The title ("COUNTER RESTORED!") pops with a sheen (`Shine.text`).
+5. Before and after: the worn and the clean model in two ViewportFrames, one clipped by a sparkling line that sweeps across, then follows a drag. To check in Studio: that a ViewportFrame draws the models' SurfaceAppearance.
+6. The reward: "+10 percent" counts up (`Motion.count`) beside a patience meter that fills past its old end; the extra part pops; a patience stamp lands.
+7. Confetti, an edge glow (`Shine.edgeGlow`), a primary button with a repeating glint. Live text for every label, 16 px floor, 48 px targets, compact layout under 420 px of height. No coins anywhere on it.
+Art to ask Astra for: a star (lit and empty), a bubble, a sparkle, a patience icon, a crest or mascot for the card's head; drawn stand-ins until then. New cue names will be needed (tell the coordinator for the sound thread).
+
 **Written and pushed, NOT yet run in Studio** (Lawson, 24 Dec 16:05 UTC: "think outside the box about how to make the counter restoration feel bubbly, playful, and rewarding in that polished Roblox style"; I answered with seven ideas and wrote the four small ones)
 
 - Bubbles you can pop: big slow bubbles float up from fresh scrubbing (`floatUp`, `floats`); the sponge or a finger passing through one pops it (`RestorePlan.pops`, a segment test) with a ring, a twinkle, a tick in the hand and a new quiet cue `pop` whose pitch climbs a five-note scale (`RestorePlan.popPitch`). Hold-to-scrub pops them too. Never required.
