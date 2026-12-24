@@ -2598,6 +2598,12 @@ function Make.new(ctx: any, container: Frame)
 	-- The wait counts down on the button that skips it: "Next: sauce  3", then 2, then 1, with
 	-- a small hop on each count. Not on "Send to oven": nothing sends a pizza by itself.
 	function cz.countNext()
+		-- No label has been chosen yet: a layout just rebuilt with Make open and no pizza on a
+		-- step that has a Next. The refresh that chooses one calls this again. (Found by the
+		-- device sweep, 24 Dec 2026: setLabel(nil) raised an error once for each rebuild.)
+		if cz.nextBase == nil then
+			return
+		end
 		local left = 0
 		if quietForExcellent() and not direct and cz.autoUntil then
 			left = math.clamp(math.ceil(cz.autoUntil - os.clock()), 1, math.ceil(Praise.AUTO))
