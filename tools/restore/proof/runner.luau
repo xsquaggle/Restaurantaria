@@ -21,6 +21,7 @@ control.Parent = ReplicatedStorage
 local session: any = nil
 local worn: MeshPart? = nil
 local hiddenGuis: { ScreenGui } = {}
+local blurs: { BlurEffect } = {}
 local roomCounter: BasePart? = nil
 local log: { string } = {}
 
@@ -41,6 +42,10 @@ local function stop()
 		g.Enabled = true
 	end
 	table.clear(hiddenGuis)
+	for _, b in blurs do
+		b.Enabled = true
+	end
+	table.clear(blurs)
 end
 
 local function start(arg: any): string
@@ -71,6 +76,12 @@ local function start(arg: any): string
 		if g:IsA("ScreenGui") and g.Enabled and g.Name ~= "CounterRestore" then
 			g.Enabled = false
 			table.insert(hiddenGuis, g)
+		end
+	end
+	for _, e in game:GetService("Lighting"):GetChildren() do
+		if e:IsA("BlurEffect") and e.Enabled then
+			e.Enabled = false
+			table.insert(blurs, e)
 		end
 	end
 	table.clear(log)

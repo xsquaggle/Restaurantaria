@@ -154,8 +154,13 @@ function CounterRestore.start(o: Options): any
 		Parent = wordLayer,
 	})
 	Widgets.outline(Theme.Colour.labelStroke, 0.12, Theme.Type.primary).Parent = hint
-	local function say(text: string, style: Theme.LetterStyle, under: string)
+	-- The gui's own size once it has been laid out; the viewport's until then.
+	local function viewSize(): Vector2
 		local view = root.AbsoluteSize
+		return if view.X > 0 and view.Y > 0 then view else camera.ViewportSize
+	end
+	local function say(text: string, style: Theme.LetterStyle, under: string)
+		local view = viewSize()
 		if title then
 			title.root:Destroy()
 		end
@@ -320,7 +325,7 @@ function CounterRestore.start(o: Options): any
 	assist.frame.Visible = false
 	assist.frame.Parent = root
 	local function layout()
-		local view = root.AbsoluteSize
+		local view = viewSize()
 		local small = view.Y < 420
 		skip.frame.Size = UDim2.fromOffset(if small then 96 else 132, if small then 48 else 56)
 		skip.frame.Position = UDim2.new(1, -12, 1, -10)
