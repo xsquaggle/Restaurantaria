@@ -55,6 +55,7 @@ export type Options = {
 	clean: MeshPart, -- the clean counter (its picture is read; it is not moved or changed)
 	gui: Instance, -- where the restoration's own ScreenGui goes
 	zones: { string }?, -- which cabinets are scrubbed ("left", "centre", "right"); all when absent
+	studioMap: boolean?, -- read the paint map from the meshes in the place (RestoreKit.paintMap), not from the packed data
 	onDone: ((skipped: boolean) -> ())?,
 	stay: boolean?, -- keep the finished scene up after onDone (the proof), until destroy()
 }
@@ -380,7 +381,8 @@ function CounterRestore.start(o: Options): any
 		end
 		self.stats.picture = size
 		if image and wornPixels and cleanPixels then
-			local built = RestorePaint.build(decode(), size, math.ceil(Data.texels * 1.08 * (size / Data.atlas) ^ 2) + 4096)
+			local blob = if o.studioMap then RestoreKit.paintMap(counter, o.clean) else nil
+			local built = RestorePaint.build(blob or decode(), size, math.ceil(Data.texels * 1.12 * (size / Data.atlas) ^ 2) + 4096)
 			RestorePaint.bind(built, wornPixels, cleanPixels, cleanSize)
 			map, picture = built, image
 			self.stats.texels = built.count
@@ -724,8 +726,11 @@ function CounterRestore.start(o: Options): any
 		local now = Motion.now()
 		local dt = math.clamp(now - last, 0, 0.1)
 		last = now
+		if not self.prepared then
+			return -- nothing moves until the pieces are ready
+		end
 		self.stats.frames = (self.stats.frames or 0) + 1
-		self.stats.dtMax = math.max(self.stats.dtMax or 0, if self.phase == "prepare" then 0 else dt)
+		self.stats.dtMax = math.max(self.stats.dtMax or 0, dt)
 
 		-- The camera settles; with reduced motion it is simply there.
 		local e = if reduced then 1 else MotionPlan.easeInOut(math.clamp((now - self.began) / T.enter, 0, 1))
@@ -910,6 +915,10 @@ function CounterRestore.start(o: Options): any
 			warn("[CounterRestore] prepare: " .. tostring(err))
 			self.fault = tostring(err)
 		end
+		-- The show starts now: the pieces were made before anything moved.
+		self.began = Motion.now()
+		phaseAt = self.began
+		last = self.began
 		self.prepared = true
 	end)
 	self.cover = cover

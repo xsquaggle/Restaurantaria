@@ -231,6 +231,78 @@ function RestoreKit.split(worn: MeshPart, parts: { Part }): Kit?
 	return kit
 end
 
+-- The Studio route's paint map: the same records as RestorePaintData's blob (RestorePaint.build),
+-- read from the two meshes as they are in the place instead of from the Blender files. For
+-- every triangle of the worn counter the camera can see: its corners in the worn picture, on
+-- the counter, and in the clean counter's picture at the nearest point of the clean counter's
+-- surface. A cross-check of the packed data, and the proof's source while that data is not in
+-- the place. Returns nil when the meshes cannot be read.
+function RestoreKit.paintMap(worn: MeshPart, clean: MeshPart): buffer?
+	local ok, wm, cm = pcall(function()
+		return AssetService:CreateEditableMeshAsync(worn.MeshContent), AssetService:CreateEditableMeshAsync(clean.MeshContent)
+	end)
+	if not ok or not wm or not cm then
+		return nil
+	end
+	local faces = wm:GetFaces()
+	local out = buffer.create(12 + #faces * 76)
+	local n = 0
+	for _, f in faces do
+		local vs = wm:GetFaceVertices(f)
+		local us = wm:GetFaceUVs(f)
+		local corners = { wm:GetPosition(vs[1]), wm:GetPosition(vs[2]), wm:GetPosition(vs[3]) }
+		local normal = (corners[2] - corners[1]):Cross(corners[3] - corners[1])
+		if normal.Magnitude < 1e-12 then
+			continue
+		end
+		normal = normal.Unit
+		local stored = wm:GetNormal(wm:GetFaceNormals(f)[1])
+		if stored and stored:Dot(normal) < 0 then
+			normal = -normal
+		end
+		-- Faces turned away from the camera (the counter's back is +Z) or downward are never seen.
+		if normal.Z > 0.3 or normal.Y < -0.5 then
+			continue
+		end
+		local centre = (corners[1] + corners[2] + corners[3]) / 3
+		local face = cm:FindClosestPointOnSurface(centre)
+		local qs, qu = cm:GetFaceVertices(face), cm:GetFaceUVs(face)
+		local q1 = cm:GetPosition(qs[1])
+		local e0, e1 = cm:GetPosition(qs[2]) - q1, cm:GetPosition(qs[3]) - q1
+		local c1, c2, c3 = cm:GetUV(qu[1]) :: Vector2, cm:GetUV(qu[2]) :: Vector2, cm:GetUV(qu[3]) :: Vector2
+		local d00, d01, d11 = e0:Dot(e0), e0:Dot(e1), e1:Dot(e1)
+		local denom = d00 * d11 - d01 * d01
+		if denom < 1e-18 then
+			continue
+		end
+		local top = centre.Y > 0.2392 -- the wooden top's slab
+		local o = 12 + n * 76
+		for i, p in corners do
+			local uv = wm:GetUV(us[i]) :: Vector2
+			buffer.writef32(out, o + (i - 1) * 8, uv.X)
+			buffer.writef32(out, o + (i - 1) * 8 + 4, uv.Y)
+			buffer.writef32(out, o + 24 + (i - 1) * 8, p.X)
+			buffer.writef32(out, o + 24 + (i - 1) * 8 + 4, if top then p.Z else p.Y)
+			-- The clean triangle's own flat mapping, carried out to this corner.
+			local e2 = p - q1
+			local d20, d21 = e2:Dot(e0), e2:Dot(e1)
+			local b = (d11 * d20 - d01 * d21) / denom
+			local c = (d00 * d21 - d01 * d20) / denom
+			local cu = c1 * (1 - b - c) + c2 * b + c3 * c
+			buffer.writef32(out, o + 48 + (i - 1) * 8, cu.X)
+			buffer.writef32(out, o + 48 + (i - 1) * 8 + 4, cu.Y)
+		end
+		buffer.writeu32(out, o + 72, if top then 4 else 3)
+		n += 1
+	end
+	buffer.writestring(out, 0, "PPT1")
+	buffer.writeu32(out, 4, n)
+	buffer.writeu32(out, 8, 1024)
+	wm:Destroy()
+	cm:Destroy()
+	return out
+end
+
 -- The worn counter's own look on a piece: the same pictures the approved model wears.
 function RestoreKit.wear(piece: MeshPart, like: MeshPart)
 	local look = like:FindFirstChildOfClass("SurfaceAppearance")

@@ -90,6 +90,7 @@ local function start(arg: any): string
 		clean = clean,
 		gui = playerGui,
 		zones = (arg and arg.zones) or { "right" },
+		studioMap = true,
 		stay = true,
 		onDone = function(skipped: boolean)
 			table.insert(log, "done skipped=" .. tostring(skipped))
