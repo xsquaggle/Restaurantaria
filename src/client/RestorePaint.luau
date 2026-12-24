@@ -119,6 +119,9 @@ function RestorePaint.build(blob: buffer, size: number, capacity: number): Map
 			local m2 = margin * math.sqrt((x0 - x1) ^ 2 + (y0 - y1) ^ 2) / ad
 			local rowLo = math.max(0, math.floor(math.min(y0, y1, y2) - margin))
 			local rowHi = math.min(size - 1, math.ceil(math.max(y0, y1, y2) + margin))
+			-- A thin triangle's widened edges meet far past its corner: stay in its own box.
+			local colLo = math.max(0, math.floor(math.min(x0, x1, x2) - margin))
+			local colHi = math.min(size - 1, math.ceil(math.max(x0, x1, x2) + margin))
 			for py = rowLo, rowHi do
 				local gy = py + 0.5
 				local c0 = (-(y1 - y2) * x2 + (x2 - x1) * (gy - y2)) / d
@@ -151,8 +154,8 @@ function RestorePaint.build(blob: buffer, size: number, capacity: number): Map
 				if not open then
 					continue
 				end
-				local pxLo = math.max(0, math.ceil(lo - 0.5))
-				local pxHi = math.min(size - 1, math.floor(hi - 0.5))
+				local pxLo = math.max(colLo, math.ceil(lo - 0.5))
+				local pxHi = math.min(colHi, math.floor(hi - 0.5))
 				for px = pxLo, pxHi do
 					local at = py * size + px
 					if buffer.readu8(claim, at) == 0 and count < capacity then
@@ -409,6 +412,38 @@ function RestorePaint.preset(map: Map, which: number, a0: number, b0: number, a1
 				local m = math.floor(math.clamp(level(buffer.readf32(map.a, i * 4), buffer.readf32(map.b, i * 4)), 0, 1) * 255 + 0.5)
 				if m > buffer.readu8(map.mask, i) then
 					paint(map, i, m)
+					changed += 1
+				end
+			end
+		end
+	end
+	return changed
+end
+
+-- Paint that was sheltered: within the box, each texel's WORN colour itself moves toward its
+-- clean colour by level(a, b) (0..1), evenly, with no breaking up. It is still worn paint (it
+-- counts as unscrubbed and a stroke cleans it the rest of the way), only less weathered. For
+-- the strip the board kept covered. Returns how many texels changed.
+function RestorePaint.shelter(map: Map, which: number, a0: number, b0: number, a1: number, b1: number, level: (number, number) -> number): number
+	local g = map.grids[which]
+	local cell = RestorePaint.CELL
+	local cx0 = math.max(0, math.floor((a0 - g.a0) / cell))
+	local cx1 = math.min(g.nx - 1, math.floor((a1 - g.a0) / cell))
+	local cy0 = math.max(0, math.floor((b0 - g.b0) / cell))
+	local cy1 = math.min(g.ny - 1, math.floor((b1 - g.b0) / cell))
+	local changed = 0
+	for cy = cy0, cy1 do
+		for cx = cx0, cx1 do
+			local c = cy * g.nx + cx
+			for k = buffer.readu32(g.start, c * 4), buffer.readu32(g.start, c * 4 + 4) - 1 do
+				local i = buffer.readu32(g.items, k * 4)
+				local l = math.clamp(level(buffer.readf32(map.a, i * 4), buffer.readf32(map.b, i * 4)), 0, 1)
+				if l > 0 then
+					for ch = 0, 2 do
+						local w = buffer.readu8(map.worn, i * 3 + ch)
+						buffer.writeu8(map.worn, i * 3 + ch, math.floor(w + (buffer.readu8(map.clean, i * 3 + ch) - w) * l + 0.5))
+					end
+					paint(map, i, buffer.readu8(map.mask, i))
 					changed += 1
 				end
 			end

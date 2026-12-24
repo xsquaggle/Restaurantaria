@@ -416,9 +416,10 @@ function CounterRestore.start(o: Options): any
 		end
 		if map then
 			-- The paint under the board is already cleaner: the wood kept the weather off it.
-			local half = Data.board.half
-			RestorePaint.preset(map, RestorePaint.FRONT, -right.u1, right.v0, -right.u0, right.v1, function(a: number, b: number): number
-				return RestorePlan.underBoard(faceA, faceB, half, -a, b) * SCRUB.underBoard
+			-- Kept a centimetre inside the board's own outline, so none of it shows before the board moves.
+			local halfLength, halfWidth = Data.board.length / 2 - 0.01, Data.board.width / 2 - 0.01
+			RestorePaint.shelter(map, RestorePaint.FRONT, -right.u1, right.v0, -right.u0, right.v1, function(a: number, b: number): number
+				return RestorePlan.underBoard(faceA, faceB, halfLength, halfWidth, -a, b) * SCRUB.underBoard
 			end)
 			flush()
 		end

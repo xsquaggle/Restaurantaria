@@ -57,6 +57,7 @@ do
 	check("it gives", math.sqrt(pose.tu ^ 2 + pose.tv ^ 2) > 0.002, true)
 	check("but only by millimetres", math.sqrt(pose.tu ^ 2 + pose.tv ^ 2) <= RestorePlan.BOARD.shift + 1e-9, true)
 	near("and keeps its length", length(rig), LENGTH, 1e-9)
+	check("both screws hold it flat on the door", pose.tz == 0 and pose.tiltX == 0 and pose.tiltY == 0, true)
 	check("letting go pops nothing", #RestorePlan.rigRelease(rig, false), 0)
 	for _ = 1, 60 do
 		RestorePlan.rigStep(rig, 1 / 60)
@@ -71,6 +72,7 @@ do
 	local log: { string } = {}
 	local longest, shortest = 0, math.huge
 	local pivotDrift = 0
+	local hingeOut, freeEndOut, inWall = 0, 0, 0
 	for i = 1, 60 do
 		local travel = i / 60
 		for _, e in RestorePlan.rigMove(rig, A.u - travel * 0.5, A.v - travel * 0.2, travel, 1 / 60) do
@@ -83,8 +85,15 @@ do
 		if rig.stage == "loose" then
 			local bu, bv = RestorePlan.posed(RestorePlan.rigPose(rig), B.u, B.v)
 			pivotDrift = math.max(pivotDrift, math.sqrt((bu - B.u) ^ 2 + (bv - B.v) ^ 2))
+			local pose = RestorePlan.rigPose(rig)
+			hingeOut = math.max(hingeOut, math.abs(RestorePlan.posedZ(pose, B.u, B.v)))
+			freeEndOut = math.min(freeEndOut, RestorePlan.posedZ(pose, A.u, A.v))
+			inWall = math.max(inWall, RestorePlan.posedZ(pose, A.u, A.v), RestorePlan.posedZ(pose, C.u, C.v))
 		end
 	end
+	near("hinged, the screw's end stays on the door", hingeOut, 0, 1e-9)
+	check("the free end tips toward the player", freeEndOut < -0.02, true)
+	check("and never into the door", inWall <= 1e-9, true)
 	check("the first screw at 30% of the pull", log[1], "popA@18")
 	check("the second at the full pull", log[2], "popB@60")
 	check("then it is free", rig.stage, "free")
@@ -127,6 +136,7 @@ do
 	near("and still", rig.spin, 0, 0.05)
 	check("it never swings past its stops", widest <= RestorePlan.BOARD.maxTurn + 1e-6, true)
 	near("still its own length", length(rig), LENGTH, 1e-9)
+	check("hanging, its low end stands clear of the door's frame", RestorePlan.posedZ(RestorePlan.rigPose(rig), A.u, A.v) < -0.018, true)
 	-- A second grab needs less: one screw is already out.
 	RestorePlan.rigPress(rig, A.u, A.v)
 	check("half a pull is not yet enough", #RestorePlan.rigMove(rig, A.u, A.v - 0.1, 0.5, 1 / 60), 0)
@@ -255,11 +265,12 @@ do
 	check("in a few seconds", (readyAt or 99) < 4, true)
 end
 
--- The cleaner strip under the board.
-near("under the board's middle", RestorePlan.underBoard(A, B, 0.049, C.u, C.v), 1, 1e-9)
-check("not beside it", RestorePlan.underBoard(A, B, 0.049, C.u, C.v + 0.15), 0)
-check("the board runs past its screws", RestorePlan.underBoard(A, B, 0.049, A.u - 0.05, A.v - 0.0175) > 0.9, true)
-check("but ends", RestorePlan.underBoard(A, B, 0.049, A.u - 0.3, A.v - 0.105), 0)
+-- The cleaner strip under the board: inside the board's outline, nothing past its ends.
+near("under the board's middle", RestorePlan.underBoard(A, B, 0.30, 0.04, C.u, C.v), 1, 1e-9)
+check("not beside it", RestorePlan.underBoard(A, B, 0.30, 0.04, C.u, C.v + 0.15), 0)
+check("under a screw", RestorePlan.underBoard(A, B, 0.30, 0.04, A.u, A.v), 1)
+check("it stops at the board's end", RestorePlan.underBoard(A, B, 0.30, 0.04, A.u - 0.0755, A.v - 0.0265), 0)
+check("and has square ends, not round ones that poke out", RestorePlan.underBoard(A, B, 0.30, 0.04, A.u - 0.09, A.v), 0)
 
 -- The camera: the counter fills the share of the width the plan asks for.
 do

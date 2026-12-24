@@ -172,6 +172,33 @@ do
 	check("the picture stays solid", alpha, 0)
 end
 
+-- Sheltered paint: the worn colour itself is nearer the clean one, evenly, and it is still
+-- unscrubbed paint that a stroke takes the rest of the way.
+do
+	local other = RestorePaint.build(
+		blob({
+			{ 0.25, 0.25, 0.75, 0.25, 0.75, 0.75, 0, 0.5, 1, 0.5, 1, 0, 0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 3 },
+			{ 0.25, 0.25, 0.75, 0.75, 0.25, 0.75, 0, 0.5, 1, 0, 0, 0, 0.1, 0.1, 0.9, 0.9, 0.1, 0.9, 3 },
+		}),
+		SIZE,
+		4000
+	)
+	RestorePaint.bind(other, worn, clean, CLEAN)
+	local n = RestorePaint.shelter(other, RestorePaint.FRONT, 0, 0, 1, 0.5, function(a: number, _b: number): number
+		return if a < 0.5 then 0.5 else 0
+	end)
+	check("half the square is sheltered", n > 400 and n < 700, true)
+	local px = other.pixels :: buffer
+	local o = (32 * SIZE + 24) * 4
+	check("halfway between the two pictures, evenly", string.format("%d %d %d", buffer.readu8(px, o), buffer.readu8(px, o + 1), buffer.readu8(px, o + 2)), "105 140 90")
+	o = (32 * SIZE + 40) * 4
+	check("the other half is as worn as before", string.format("%d %d %d", buffer.readu8(px, o), buffer.readu8(px, o + 1), buffer.readu8(px, o + 2)), "200 60 20")
+	check("sheltered paint is not scrubbed paint", RestorePaint.share(other, RestorePaint.FRONT), 0)
+	RestorePaint.stroke(other, RestorePaint.FRONT, 0.25, 0.25, 0.25, 0.25, 0.1, 0.2)
+	o = (32 * SIZE + 24) * 4
+	check("a stroke cleans it the rest of the way", string.format("%d %d %d", buffer.readu8(px, o), buffer.readu8(px, o + 1), buffer.readu8(px, o + 2)), "10 220 160")
+end
+
 -- How a texel breaks: not at all untouched, wholly when rubbed through, and never backwards.
 check("untouched: worn", RestorePaint.broken(0, 255), 0)
 check("untouched, any grit: worn", RestorePaint.broken(0, 0), 0)

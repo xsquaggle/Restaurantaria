@@ -60,8 +60,8 @@ RestorePlan.BOARD = {
 	swingDamp = 3.2,
 	minTurn = -0.55,
 	maxTurn = 1.9,
-	lift = 0.035, -- the free end comes toward the player by this much at a full pull
-	tilt = 0.16, -- and tips by this
+	tilt = 0.16, -- hinged and pulled: the free end tips this far out of the wall, toward the player
+	hangTip = 0.45, -- and this share of it when it only hangs, so it clears the door's frame
 	gravity = 7.5,
 	hop = 0.55, -- the release: a small jump up and out before it drops
 	out = 0.45,
@@ -102,7 +102,7 @@ export type Rig = {
 	wobbleAt: number, -- seconds since the last rattle began (large: none)
 	angle: number,
 	spin: number,
-	lift: number,
+	tip: number, -- 0..1: how far the free end is tipped toward the player (only once a screw is out)
 	auto: number?, -- a tap's countdown to the second screw
 	-- free fall
 	pu: number,
@@ -145,7 +145,7 @@ function RestorePlan.rig(a: Point, b: Point, c: Point): Rig
 		wobbleAt = math.huge,
 		angle = 0,
 		spin = 0,
-		lift = 0,
+		tip = 0,
 		auto = nil,
 		pu = 0,
 		pv = 0,
@@ -193,7 +193,11 @@ local function free(rig: Rig, events: { string })
 	local ru, rv = rig.c.u - rig.b.u, rig.c.v - rig.b.v
 	rig.pu = rig.b.u + ru * cosA - rv * sinA + rig.shiftU
 	rig.pv = rig.b.v + ru * sinA + rv * cosA + rig.shiftV
-	rig.pz = -rig.lift
+	-- It goes on from the tip it had on the hinge: no jump in depth or tilt.
+	local tipped = B.tilt * rig.tip
+	local along = math.atan2(rv, ru) + rig.angle
+	rig.pz = -math.sqrt(ru * ru + rv * rv) * math.sin(tipped)
+	rig.tiltX, rig.tiltY = -math.sin(along) * tipped, -math.cos(along) * tipped
 	-- It leaves the way the hand was going (a little), with a small hop up and out, turning the
 	-- way it was already swinging.
 	rig.vu = math.clamp(rig.handVu * 0.35, -0.9, 0.9)
@@ -286,7 +290,8 @@ function RestorePlan.rigStep(rig: Rig, dt: number): { string }
 		rig.shiftU += (wu - rig.shiftU) * k
 		rig.shiftV += (wv - rig.shiftV) * k
 		rig.twist += (wt - rig.twist) * k
-		rig.lift += ((if rig.held then B.lift * 0.25 * math.min(1, rig.pull / RestorePlan.PULL.first) else 0) - rig.lift) * k
+		-- Both screws hold it against the door: it cannot come off the wall yet.
+		rig.tip = 0
 	elseif rig.stage == "loose" then
 		if rig.auto then
 			rig.auto -= dt
@@ -316,8 +321,8 @@ function RestorePlan.rigStep(rig: Rig, dt: number): { string }
 			end
 		end
 		local k = math.min(1, dt * 14)
-		local wantLift = if rig.held then B.lift * math.min(1, rig.pull) else B.lift * 0.35
-		rig.lift += (wantLift - rig.lift) * k
+		local wantTip = if rig.held then math.min(1, rig.pull) else B.hangTip
+		rig.tip += (wantTip - rig.tip) * k
 	elseif rig.stage == "free" then
 		rig.freeFor += dt
 		rig.vv -= B.gravity * dt
@@ -350,10 +355,14 @@ function RestorePlan.rigPose(rig: Rig): Pose
 		rattle = B.wobble * math.sin(rig.wobbleAt * B.wobbleHz * 2 * math.pi) * math.exp(-rig.wobbleAt / B.wobbleFade)
 	end
 	if rig.stage == "set" then
-		return { ou = rig.c.u, ov = rig.c.v, tu = rig.shiftU, tv = rig.shiftV, tz = -rig.lift, angle = rig.twist + rattle, tiltX = 0, tiltY = 0 }
+		return { ou = rig.c.u, ov = rig.c.v, tu = rig.shiftU, tv = rig.shiftV, tz = 0, angle = rig.twist + rattle, tiltX = 0, tiltY = 0 }
 	elseif rig.stage == "loose" then
-		local t = math.min(1, rig.lift / B.lift)
-		return { ou = rig.b.u, ov = rig.b.v, tu = 0, tv = 0, tz = -rig.lift * 0.4, angle = rig.angle + rattle * 0.5, tiltX = 0, tiltY = -B.tilt * t }
+		-- Hinged: the screw's end stays on the door and the free end tips toward the player,
+		-- about the line across the board at the screw.
+		local turned = rig.angle + rattle * 0.5
+		local along = turnTo(rig.b, rig.c) + turned
+		local tipped = B.tilt * rig.tip
+		return { ou = rig.b.u, ov = rig.b.v, tu = 0, tv = 0, tz = 0, angle = turned, tiltX = -math.sin(along) * tipped, tiltY = -math.cos(along) * tipped }
 	end
 	return { ou = rig.c.u, ov = rig.c.v, tu = rig.pu - rig.c.u, tv = rig.pv - rig.c.v, tz = rig.pz, angle = rig.angle, tiltX = rig.tiltX, tiltY = rig.tiltY }
 end
@@ -364,6 +373,15 @@ function RestorePlan.posed(pose: Pose, u: number, v: number): (number, number)
 	local c, s = math.cos(pose.angle), math.sin(pose.angle)
 	local ru, rv = u - pose.ou, v - pose.ov
 	return pose.ou + pose.tu + ru * c - rv * s, pose.ov + pose.tv + ru * s + rv * c
+end
+
+-- How far out of the wall a point of the board at rest is now: negative is toward the player,
+-- positive would be inside the door. In the model's metres.
+function RestorePlan.posedZ(pose: Pose, u: number, v: number): number
+	local c, s = math.cos(pose.angle), math.sin(pose.angle)
+	local ru, rv = u - pose.ou, v - pose.ov
+	local x, y = -(ru * c - rv * s), ru * s + rv * c
+	return pose.tz + y * math.sin(pose.tiltX) - x * math.sin(pose.tiltY) * math.cos(pose.tiltX)
 end
 
 -- A popped screw's flight from its hole: out toward the player and away, then down.
@@ -390,7 +408,8 @@ RestorePlan.SCRUB = {
 	assistWave = 0.14, -- how far its path swings up and down
 	assistRows = 2.2, -- waves per metre
 	spongeLift = 34, -- touch: the sponge is drawn this many pixels above the finger
-	underBoard = 0.69, -- how clean the strip under the board already is ("the wood protected that area")
+	underBoard = 0.6, -- how much less weathered the paint under the board is ("the wood protected that area")
+	underSoft = 0.02, -- and how softly that strip ends, in metres
 }
 
 export type Zone = { name: string, u0: number, v0: number, u1: number, v1: number }
@@ -506,21 +525,19 @@ function RestorePlan.assistPath(z: Zone, d: number): (number, number, boolean)
 	return u, v, pass >= 2
 end
 
--- The strip the board covered, as a slanted bar between its two screws: 1 in its middle,
--- fading to 0 at its edge. For the cleaner paint under it.
-function RestorePlan.underBoard(a: Point, b: Point, halfWidth: number, u: number, v: number): number
+-- The strip the board covered: a slanted bar centred between its two screws, halfLength
+-- along them and halfWidth across. 1 inside it, fading to 0 at its edge (SCRUB.underSoft), so
+-- nothing of it shows past the board while the board is still on. For the cleaner paint under it.
+function RestorePlan.underBoard(a: Point, b: Point, halfLength: number, halfWidth: number, u: number, v: number): number
 	local du, dv = b.u - a.u, b.v - a.v
 	local len = math.sqrt(du * du + dv * dv)
 	if len < 1e-6 then
 		return 0
 	end
-	local over = 0.085 -- the board runs past each screw
-	local t = ((u - a.u) * du + (v - a.v) * dv) / (len * len)
-	local along = math.clamp(t, -over / len, 1 + over / len)
-	local ex, ey = u - (a.u + du * along), v - (a.v + dv * along)
-	local d = math.sqrt(ex * ex + ey * ey)
-	local soft = 0.012
-	return math.clamp((halfWidth - d) / soft, 0, 1)
+	du, dv = du / len, dv / len
+	local pu, pv = u - (a.u + b.u) / 2, v - (a.v + b.v) / 2
+	local along, across = math.abs(pu * du + pv * dv), math.abs(pv * du - pu * dv)
+	return math.clamp(math.min(halfLength - along, halfWidth - across) / RestorePlan.SCRUB.underSoft, 0, 1)
 end
 
 -- ---------------------------------------------------------------------------------------
