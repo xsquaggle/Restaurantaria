@@ -427,6 +427,15 @@ local Assets = {
 	-- Crumbs for an accepted cut (handoff of 23 Dec 2026): one row of eight 128 px cells.
 	fx_cut_crumb_puff_sheet = "rbxassetid://88754002328349",
 	fx_contact_shadow = "rbxassetid://70865113879430",
+	-- The counter restoration's celebration (26 Dec 2026): the approved clean counter rendered in
+	-- Blender (2048x614), its polish light on the same canvas, its blurred silhouette (614x255, tinted
+	-- for light or shadow); Astra's sponge emblem and patience icon (512) and soap bubble (256).
+	rst_hero_counter = "rbxassetid://97128321334055",
+	rst_hero_polish = "rbxassetid://136679442592702",
+	rst_hero_glow = "rbxassetid://70788513396424",
+	rst_emblem_sponge = "rbxassetid://93124133664297",
+	rst_icon_patience = "rbxassetid://118471505335221",
+	rst_bubble = "rbxassetid://91612491776709",
 }
 
 -- Layout metadata measured from the runtime exports (fractions of the exported image).

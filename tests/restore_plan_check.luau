@@ -325,18 +325,41 @@ do
 	check("the lean peaks early", RestorePlan.lean(0.17, 0.04) > RestorePlan.lean(0.4, 0.04), true)
 	check("and never passes its amount", RestorePlan.lean(0.17, 0.04) <= 0.04, true)
 end
--- The ending card's beats come in order and fit inside its total (24 Dec 2026).
+-- The celebration's beats come in order, inside the pace Lawson set (26 Dec 2026).
 do
 	local R = RestorePlan.REVEAL
-	local order = { R.card, R.stars, R.stars + 2 * R.starGap, R.title, R.strip, R.sweep, R.reward, R.count, R.payoff, R.button, R.total }
+	local order = { RestorePlan.T.sweep, R.shine, R.room, R.burst, R.card, R.emblem, R.confetti, R.title, R.hop, R.land, R.polish, R.reward, R.payoff, R.settle, R.total }
 	local rising = true
 	for i = 2, #order do
 		rising = rising and order[i] > order[i - 1]
 	end
-	check("the card's beats come in order", rising, true)
-	check("the count ends on the payoff", math.abs(R.count + R.countFor - R.payoff) < 1e-9, true)
-	check("the line has crossed before the bonus appears", R.sweep + R.sweepFor <= R.reward, true)
-	check("the staging is short", R.total <= 3.5, true)
+	check("the celebration's beats come in order", rising, true)
+	check("the light has crossed the counter before it lifts", R.shine + R.shineFor <= R.card, true)
+	check("the title is complete before the benefit", R.title + 16 * R.letterGap < R.reward, true)
+	check("the handles and the shelf have glinted before the benefit", R.polish + 0.1 + 2 * R.glintGap <= R.reward, true)
+	check("at rest three seconds after the last scrub", R.total <= 3.0, true)
+	check("its cues exist", RestorePlan.CUE.card ~= nil and RestorePlan.CUE.land ~= nil and RestorePlan.CUE.star ~= nil and RestorePlan.CUE.count ~= nil and RestorePlan.CUE.reward ~= nil, true)
+end
+-- Its layout on the screens the game is checked on (view height is under a 58 px top bar).
+for _, screen in { { 1920, 1022 }, { 1366, 710 }, { 1024, 710 }, { 844, 332 }, { 667, 317 }, { 2560, 1382 } } do
+	local name = screen[1] .. "x" .. screen[2] + 58
+	local L = RestorePlan.revealLayout(screen[1], screen[2], 58)
+	local H = RestorePlan.HERO
+	local tall = screen[2] + 58
+	local share = L.cardH / tall
+	check(name .. ": the panel is 78 to 84% of the screen's height", share >= 0.78 and share <= 0.845, true)
+	check(name .. ": the counter passes both edges of the panel", L.heroW >= L.cardW * 1.15 and L.heroW <= screen[1] * 0.96, true)
+	local cardTop = L.cardY - L.cardH / 2
+	check(name .. ": the emblem is on the screen", cardTop + L.emblemY - L.emblemPx / 2 >= -58, true)
+	check(name .. ": the panel is on the screen", cardTop + L.cardH <= screen[2], true)
+	local crown = L.heroY + (H.crown - 0.5) * H.aspect * L.heroW - cardTop
+	local base = L.heroY + (H.base - 0.5) * H.aspect * L.heroW - cardTop
+	check(name .. ": the emblem is over the title", L.emblemY + L.emblemPx / 2 <= L.titleY - L.titlePx * 0.4, true)
+	check(name .. ": the title is over the counter", L.titleY + L.titlePx * 0.5 <= crown, true)
+	check(name .. ": the counter is over the benefit", base <= L.rewardY - L.rewardH / 2, true)
+	check(name .. ": the benefit is over Continue", L.rewardY + L.rewardH / 2 <= L.buttonY - L.buttonH / 2, true)
+	check(name .. ": Continue is inside the panel, 48 px at least", L.buttonY + L.buttonH / 2 < L.cardH and L.buttonH >= 48, true)
+	check(name .. ": the benefit's words can be read", L.labelPx >= 16, true)
 end
 local report = string.format("restore plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then

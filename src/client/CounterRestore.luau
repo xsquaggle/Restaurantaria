@@ -18,6 +18,7 @@
 
 local AssetService = game:GetService("AssetService")
 local EncodingService = game:GetService("EncodingService")
+local GuiService = game:GetService("GuiService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -89,7 +90,7 @@ function CounterRestore.start(o: Options): any
 	local reduced = Motion.reduced()
 
 	-- ------------------------------------------------------------------ the gui
-	local gui = Ui.new("ScreenGui", { Name = "CounterRestore", ResetOnSpawn = false, DisplayOrder = 60, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Parent = o.gui })
+	local gui = Ui.new("ScreenGui", { Name = "CounterRestore", ResetOnSpawn = false, DisplayOrder = 60, ClipToDeviceSafeArea = false, SafeAreaCompatibility = Enum.SafeAreaCompatibility.None, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Parent = o.gui })
 	local root = Ui.new("Frame", { Name = "Root", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Parent = gui })
 	-- Everything under the restoration is covered: no press reaches a button below it.
 	local catcher = Ui.new("TextButton", { Name = "Catcher", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = root })
@@ -97,8 +98,9 @@ function CounterRestore.start(o: Options): any
 	local toolLayer = Ui.new("Frame", { Name = "Tool", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = root })
 	local wordLayer = Ui.new("Frame", { Name = "Words", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 4, Parent = root })
 	local scratch = Widgets.scratch(wordLayer)
+	RestoreReveal.warm(wordLayer)
 	-- On this side of the counter the room has no floor: a warm band grounds the counter and carries the buttons.
-	local floor = Ui.new("Frame", { Name = "Floor", BackgroundColor3 = Theme.Light.warmRoom, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 0), ZIndex = 1, Parent = root })
+	local floor = Ui.new("Frame", { Name = "Floor", BackgroundColor3 = Theme.Light.warmRoom, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, -200, 1, 0), Size = UDim2.new(1, 400, 0, 0), ZIndex = 1, Parent = root })
 	Ui.new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.35, 0.3), NumberSequenceKeypoint.new(1, 0.12) }), Parent = floor })
 
 	-- ------------------------------------------------------------------ the counter in view
@@ -651,7 +653,7 @@ function CounterRestore.start(o: Options): any
 	local phaseAt = Motion.now()
 	local lastTouch = Motion.now()
 	local nudgeAt = Motion.now()
-	local ready, readyAt = false, 0
+	local ready = false
 	local sweepFrom, sweepAt = 0, 0
 	local assistAlong, assistZone = 0, 1
 	local lastU: number?, lastV: number? = nil, nil
@@ -710,31 +712,27 @@ function CounterRestore.start(o: Options): any
 		Shine.burst(nil, fxLayer, { at = at, count = 9, from = wide * 0.12, to = wide * 0.5, size = math.max(14, wide * 0.085), colours = { LOOK.foam, Shine.MINT, Shine.GOLD }, z = 4, seed = 40 + i, life = 0.7, stagger = 0.18 })
 		gleam(patchOf(z.u0, z.v0, z.u1, z.v1), 0.5, T.cabinet * 0.6)
 	end
-	-- All of them are done: a sheen across the whole front, twinkles on each cabinet in turn, confetti.
-	local function celebrate()
-		if reduced then
-			return
+	-- The room's own counter, shown or hidden: the celebration's picture takes its place.
+	local function showWorld(shown: boolean)
+		local gone = if shown then 0 else 1
+		if front then
+			front.LocalTransparencyModifier = gone
 		end
-		local view = viewSize()
-		local k = view.Y / 1080
-		local whole = patchOf(-1.96, -0.36, 1.96, 0.22)
-		Shine.flash(nil, whole, { life = 0.45, z = 3, peak = 0.25, corner = UDim.new(0, 8) })
-		gleam(whole, 0.85, 0.12)
-		for i, z in zones do
-			local mid = screenOf((z.u0 + z.u1) / 2, (z.v0 + z.v1) / 2)
-			local wide = (z.u1 - z.u0) * perMetre
-			Shine.burst(nil, fxLayer, { at = UDim2.fromOffset(mid.X, mid.Y), count = 6, from = wide * 0.1, to = wide * 0.46, size = math.max(14, wide * 0.09), colours = { LOOK.foam, Shine.GOLD, Shine.MINT }, z = 4, seed = 70 + i, life = 0.8, delay = 0.1 + 0.12 * i, stagger = 0.2 })
+		if kit then
+			for _, piece in kit.pieces do
+				(piece :: BasePart).LocalTransparencyModifier = gone
+			end
 		end
-		local line = if title then title.root.Position.Y.Offset else view.Y * 0.13
-		Shine.confetti(nil, root, { at = UDim2.fromOffset(view.X / 2, line), width = view.X * 0.42, count = if view.X < 900 then 30 else 46, speed = 1040 * k, drag = 3.1, fall = 250 * k, size = math.max(9, 20 * k), life = 2.5, back = 2, front = 5, frontShare = 0.35, seed = 23, room = math.max(0, line - 20 * k) })
-		-- The pips hop one after another.
-		for i, pip in pips do
-			local began = Motion.now() + i * RestorePlan.PIPS.stagger
-			Motion.run(pip.grow, 0.4 + i * RestorePlan.PIPS.stagger, function(_p)
-				pip.grow.Scale = 1 + 0.3 * math.sin(math.pi * math.clamp((Motion.now() - began) / 0.35, 0, 1))
-			end, function()
-				pip.grow.Scale = 1
-			end)
+	end
+	local function clearWords()
+		skip.frame.Visible = false
+		hint.Text = ""
+		if title then
+			title.root:Destroy()
+			title = nil
+		end
+		for _, pip in pips do
+			pip.gui.Visible = false
 		end
 	end
 	local function enter(phase: string)
@@ -769,28 +767,21 @@ function CounterRestore.start(o: Options): any
 			pointer = nil
 			held = false
 			renew()
+			clearWords()
 			buzz("done")
 			nudge(RestorePlan.LEAN.finish)
-			celebrate()
-		elseif phase == "reveal" then
-			-- The ending card. The wooden top is wiped as it arrives (a stand-in for the avatar's wipe).
-			skip.frame.Visible = false
-			hint.Text = ""
-			if title then
-				title.root:Destroy()
-				title = nil
-			end
-			for _, pip in pips do
-				pip.gui.Visible = false
-			end
-			topAt = Motion.now()
+			-- The celebration runs on one clock from here (RestorePlan.REVEAL).
 			reveal = RestoreReveal.show({
 				parent = root,
 				scratch = scratch,
-				worn = counter,
 				clean = o.clean,
 				percent = o.percent or 10,
 				reduced = reduced,
+				world = showWorld,
+				spot = function(): RestoreReveal.Spot
+					local edge = -0.476 * scale
+					return { left = screenOf(-1.96, 0.406, edge), right = screenOf(1.96, 0.406, edge), base = screenOf(0, -0.406).Y }
+				end,
 				cue = function(name: string, step: number?)
 					local c = RestorePlan.CUE[name]
 					if c then
@@ -806,6 +797,9 @@ function CounterRestore.start(o: Options): any
 					enter("done")
 				end,
 			})
+		elseif phase == "reveal" then
+			-- The light crosses the counter: the wooden top comes clean under it.
+			topAt = Motion.now()
 		elseif phase == "done" then
 			sponge.Visible = false
 			skip.frame.Visible = false
@@ -988,10 +982,6 @@ function CounterRestore.start(o: Options): any
 			end
 		elseif self.phase == "scrub" then
 			jellyV += RestorePlan.SPONGE.lift
-			if ready then
-				sweepFrom = lastU or (right.u0 + right.u1) / 2
-				enter("finish")
-			end
 		end
 	end
 
@@ -1047,6 +1037,8 @@ function CounterRestore.start(o: Options): any
 				end
 			elseif self.phase == "scrub" and not pointer then
 				held = true
+			elseif reveal and not GuiService.SelectedObject then
+				reveal.go()
 			end
 		elseif key == Enum.KeyCode.Escape or key == Enum.KeyCode.ButtonB then
 			self.skip()
@@ -1091,7 +1083,7 @@ function CounterRestore.start(o: Options): any
 		camera.CameraType = Enum.CameraType.Scriptable
 		camera.CFrame = cf0:Lerp(cf1, e)
 		camera.FieldOfView = (fov0 + (fov1 - fov0) * e) * (1 - RestorePlan.lean(now - leanAt, leanBy))
-		floor.Size = UDim2.new(1, 0, 0, math.max(0, viewSize().Y - local2(cf * Vector3.new(0, -counter.Size.Y / 2, -counter.Size.Z / 2)).Y + 18))
+		floor.Size = UDim2.new(1, 400, 0, math.max(0, viewSize().Y - local2(cf * Vector3.new(0, -counter.Size.Y / 2, -counter.Size.Z / 2)).Y + 18))
 
 		if self.phase == "enter" and now - phaseAt >= T.enter + T.look and self.prepared then
 			enter("board")
@@ -1125,11 +1117,12 @@ function CounterRestore.start(o: Options): any
 					busy = true
 				end
 			end
-			-- The words wait until every cabinet has finished.
+			-- The last cabinet has finished: straight on, whether or not a finger is still down.
 			if not ready and not busy and RestorePlan.ready(cover) then
-				ready, readyAt = true, now
-				say("SQUEAKY CLEAN!", Theme.Lettering.stamp, "")
+				ready = true
 				cue("squeaky")
+				sweepFrom = lastU or (right.u0 + right.u1) / 2
+				enter("finish")
 			end
 			if held and not ready then
 				local nextZone = RestorePlan.dirtiest(cover)
@@ -1155,11 +1148,6 @@ function CounterRestore.start(o: Options): any
 				end
 			end
 			wasHeld = held
-			-- The finish does not wait for a finger that stays down: a short beat after the words, it starts.
-			if ready and ((not pointer and now - math.max(readyAt, lastTouch) > T.ready) or now - readyAt > T.readyHeld) then
-				sweepFrom = lastU or (right.u0 + right.u1) / 2
-				enter("finish")
-			end
 			if not pointer and not held and lastU == nil and not reduced then
 				-- Before the first touch the sponge idles over the cabinet, showing where to rub.
 				local t = now - phaseAt
@@ -1174,8 +1162,23 @@ function CounterRestore.start(o: Options): any
 			if map then
 				RestorePaint.wipe(map, RestorePaint.FRONT, -b, -a, 1, if q < 1 then T.wipeSoft else 0)
 			end
-			-- The finish holds for the sheen and the confetti before it hands on.
-			if now - sweepAt >= (if reduced then T.sweep else math.max(T.sweep, T.glow)) then
+			if not reduced then
+				-- The last suds go ahead of it, and the bubbles still up pop as it passes.
+				for _, edge in { a, b } do
+					if q < 0.9 and edge > -1.9 and edge < 1.9 then
+						local at = screenOf(edge, rng:NextNumber(-0.3, 0.2))
+						local k = perMetre / 408
+						emit("foam", at.X, at.Y, (if edge == a then -1 else 1) * rng:NextNumber(60, 190) * k, rng:NextNumber(-50, 20) * k, math.max(3, rng:NextNumber(7, 20) * k), rng:NextNumber(0.2, 0.34), 0)
+					end
+				end
+				for i = #floaters, 1, -1 do
+					if q >= 1 or floaters[i].x / math.max(1, viewSize().X) < q then
+						pop(i, now)
+						break -- one a frame, so each is heard
+					end
+				end
+			end
+			if now - sweepAt >= RestorePlan.REVEAL.shine then
 				enter("reveal")
 			end
 		end
@@ -1183,21 +1186,16 @@ function CounterRestore.start(o: Options): any
 		-- The pieces that follow the clock.
 		if self.phase == "reveal" then
 			if topAt and map then
-				local q = math.clamp((now - topAt) / RestorePlan.REVEAL.top, 0, 1)
+				local q = math.clamp((now - topAt) / (if reduced then 0.01 else RestorePlan.REVEAL.shineFor), 0, 1)
 				local along = -SCRUB.past + 2 * SCRUB.past * MotionPlan.easeInOut(q)
 				RestorePaint.wipe(map, RestorePaint.TOP, -along, SCRUB.past, 1, if q < 1 then T.wipeSoft else 0)
-				if not reduced and q < 1 and now - glintAt > 0.05 then
-					glintAt = now
-					local at = screenOf(math.clamp(along, -1.9, 1.9), 0.4, -0.25 * scale)
-					Shine.twinkle(nil, fxLayer, { at = UDim2.fromOffset(at.X, at.Y), size = math.max(14, 30 * perMetre / 408), colour = LOOK.foam, halo = Shine.GOLD, z = 4, life = 0.45 })
-				end
 				if q >= 1 then
 					topAt = nil
 				end
 			end
-			if reveal then
-				reveal.step(now)
-			end
+		end
+		if reveal then
+			reveal.step(now)
 		end
 		if kit then
 			for i, s in kit.screws do
@@ -1288,11 +1286,15 @@ function CounterRestore.start(o: Options): any
 		if self.done or destroyed then
 			return
 		end
-		if self.phase == "reveal" then
-			-- The scrub is done: leaving the card is not skipping.
-			if reveal then
-				reveal.destroy()
-				reveal = nil
+		if reveal then
+			-- The scrub is done: leaving the celebration is not skipping.
+			reveal.destroy()
+			reveal = nil
+			showWorld(true)
+			if map then
+				RestorePaint.wipe(map, RestorePaint.FRONT, -wipeHi, -wipeLo, 1)
+				RestorePaint.wipe(map, RestorePaint.TOP, -SCRUB.past, SCRUB.past, 1)
+				flush()
 			end
 			enter("done")
 			return

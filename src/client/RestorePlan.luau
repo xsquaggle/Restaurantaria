@@ -24,12 +24,9 @@ RestorePlan.T = {
 	tapAuto = 0.22, -- a tap: the second screw follows the first after this
 	fall = 0.75, -- the board is gone at the latest this long after it comes free
 	screw = 0.55, -- a popped screw's flight
-	ready = 0.25, -- scrubbed enough and nothing held: the finish starts after this
-	readyHeld = 0.7, -- with the finger still down, the finish starts this long after the words
 	wipeSoft = 0.14, -- metres: how softly the finishing wipe's edge comes on while it moves
 	cabinet = 0.45, -- a cabinet that is mostly scrubbed finishes itself in this long
-	glow = 1.3, -- the finish holds this long, for the sheen and the confetti
-	sweep = 0.6, -- what is left dissolves, as one wipe from the sponge outward
+	sweep = 0.38, -- what is left dissolves, as one wipe from the sponge outward
 	done = 0.5, -- the proof's own ending: a beat on the clean cabinet
 }
 
@@ -650,24 +647,112 @@ RestorePlan.BUZZ = {
 	tick = { { 0, 0.35 }, { 45, 0 } },
 	done = { { 0, 0.55 }, { 70, 0.2 }, { 150, 0 } },
 } :: { [string]: { { number } } }
--- The ending card's beats, in seconds after the finish hands over (RestoreReveal).
+-- The celebration (Lawson, 26 Dec 2026), in seconds from the last scrub. Shift Complete's pace is
+-- its yardstick: see RestoreReveal. Continue answers from `card` on, and a tap goes to the rest.
 RestorePlan.REVEAL = {
-	top = 0.45, -- the wooden top's wipe
-	card = 0.25, -- the card slams in
-	stars = 0.6, -- the first badge lands
-	starGap = 0.13,
-	title = 1.0,
-	strip = 1.15, -- the before-and-after pops up
-	sweep = 1.3, -- its line starts across
-	sweepFor = 0.7,
-	reward = 2.05, -- the bonus and its meter appear
-	count = 2.15, -- the bonus starts to count
-	countFor = 0.6,
-	payoff = 2.75, -- the last step of the count: the burst and the confetti
-	button = 3.0,
-	total = 3.3,
-	glint = 2.4, -- seconds between glints on the button
+	shine = 0.40, -- the light starts across the counter; what it passes is finished
+	shineFor = 0.42,
+	room = 0.44, -- the room behind goes soft and warm
+	roomFor = 0.42,
+	burst = 0.76, -- gold light from behind it
+	card = 0.87, -- the panel springs in behind; the counter lifts to its place
+	emblem = 1.00,
+	confetti = 1.06,
+	title = 1.08, -- letter by letter
+	letterGap = 0.036,
+	hop = 1.40, -- the counter leaves the panel...
+	land = 1.62, -- ...and is set down: the big moment
+	polish = 1.70, -- light travels over the wood; the handles and the shelf catch it in turn
+	polishFor = 0.60,
+	glintGap = 0.13,
+	reward = 2.08, -- the benefit pops up and counts
+	payoff = 2.52, -- the last step of the count
+	settle = 2.66, -- the light goes to Continue
+	total = 3.00, -- at rest
+	home = 0.34, -- after Continue: the counter goes back to its place in the room
 }
+-- The hero picture (rst_hero_counter): where things are on it, as shares of its width and height,
+-- and the camera it was rendered with, so the model can stand in for it exactly.
+RestorePlan.HERO = {
+	aspect = 0.30, -- height over width
+	left = 0.024, -- the ends of the top's front edge
+	right = 0.976,
+	top = 0.2461,
+	base = 0.8765,
+	crown = 0.1344, -- the back of the top: the highest thing on it
+	cornerL = { 0.05, 0.2 },
+	cornerR = { 0.95, 0.2 },
+	wood = { 0.5, 0.3 },
+	handleL = { 0.3221, 0.6223 },
+	shelf = { 0.4976, 0.6164 },
+	handleR = { 0.673, 0.6223 },
+	baseL = { 0.09, 0.86 },
+	baseR = { 0.91, 0.86 },
+	glowWide = 1.199, -- rst_hero_glow's canvas over the counter's
+	glowTall = 1.667,
+	shade = 0.5, -- how strong its soft shadow on the panel is, and how far under it that hangs
+	shadeDrop = 0.07,
+	contact = 0.6,
+	metres = 3.92,
+	fov = 24,
+	tilt = 11,
+	lift = -0.006,
+	back = 10.2327,
+}
+
+-- Where everything on the celebration goes, in px, for a view under a top bar of `inset` px. The
+-- panel is about four fifths of the whole screen high (Shift Complete's is 81%) and centred on it
+-- with its emblem; the counter is as wide as three quarters of the screen, past both its edges.
+export type RevealLayout = { unit: number, compact: boolean, stacked: boolean, x: number, cardW: number, cardH: number, cardY: number, heroW: number, heroY: number, emblemPx: number, emblemY: number, titlePx: number, titleY: number, rewardH: number, rewardY: number, iconPx: number, numberPx: number, labelPx: number, buttonW: number, buttonH: number, buttonY: number }
+function RestorePlan.revealLayout(viewX: number, viewY: number, inset: number): RevealLayout
+	local H = RestorePlan.HERO
+	local tall = viewY + inset
+	local compact = tall < 520
+	local cardH = math.round(tall * (if compact then 0.84 else 0.82))
+	local unit = cardH / 850
+	local heroW = math.round(math.min(viewX * (if compact then 0.78 else 0.74), tall * (if compact then 1.44 else 1.52)))
+	local cardW = math.round(math.min(if compact then viewX * 0.64 else 830 * unit, heroW / 1.18))
+	local emblemPx = math.round(if compact then cardH * 0.235 else 206 * unit)
+	local over = emblemPx * (if compact then 0.52 else 0.46) -- of the emblem above the panel's edge
+	local cardTop = (tall - cardH - over) / 2 + over - inset
+	local titlePx = math.round(if compact then cardH * 0.108 else 80 * unit)
+	local iconPx = math.round(if compact then cardH * 0.158 else 146 * unit)
+	local rewardH = iconPx
+	local buttonH = math.max(48, math.round(90 * unit))
+	local seen = (H.base - H.crown) * H.aspect * heroW
+	-- What is left over is shared between the rows; the emblem and the title sit closer.
+	local inside = emblemPx - over
+	local used = inside + titlePx + seen + rewardH + buttonH
+	local gap = (cardH - used) / 5.1
+	local titleY = inside + gap * 0.5 + titlePx / 2
+	local heroTop = titleY + titlePx / 2 + gap * 1.05
+	local rewardY = heroTop + seen + gap * 1.15 + rewardH / 2
+	local buttonY = rewardY + rewardH / 2 + gap + buttonH / 2
+	return {
+		unit = unit,
+		compact = compact,
+		stacked = not compact,
+		x = viewX / 2,
+		cardW = cardW,
+		cardH = cardH,
+		cardY = cardTop + cardH / 2,
+		heroW = heroW,
+		heroY = cardTop + heroTop + seen / 2 - ((H.base + H.crown) / 2 - 0.5) * H.aspect * heroW,
+		emblemPx = emblemPx,
+		emblemY = emblemPx / 2 - over,
+		titlePx = titlePx,
+		titleY = titleY,
+		rewardH = rewardH,
+		rewardY = rewardY,
+		iconPx = iconPx,
+		numberPx = math.round(if compact then cardH * 0.125 else 112 * unit),
+		labelPx = math.max(16, math.round(if compact then cardH * 0.068 else 45 * unit)),
+		buttonW = math.round(if compact then cardW * 0.5 else 420 * unit),
+		buttonH = buttonH,
+		buttonY = buttonY,
+	}
+end
+
 RestorePlan.CAMERA = { fill = 0.9, aimDown = -0.086 }
 
 function RestorePlan.fieldOfView(width: number, back: number, aspect: number, fill: number): number
@@ -690,7 +775,8 @@ RestorePlan.CUE = {
 	squeaky = { voice = "note", pitch = 2, gain = 0.5 },
 	pop = { voice = "note", pitch = 2, gain = 0.28 },
 	card = { voice = "thump", pitch = 0.9, gain = 0.4 },
-	star = { voice = "note", pitch = 3 / 2, gain = 0.4 },
+	land = { voice = "thump", pitch = 1.1, gain = 0.5 },
+	star = { voice = "note", pitch = 3 / 2, gain = 0.34 },
 	swish = { voice = "tick", pitch = 0.5, gain = 0.22 },
 	count = { voice = "tick", pitch = 1.6, gain = 0.2 },
 	reward = { voice = "note", pitch = 2, gain = 0.5 },
