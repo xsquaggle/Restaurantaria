@@ -82,16 +82,15 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	-- blurred with its room).
 	Ui.new("Frame", { Name = "Scrim", BackgroundColor3 = Theme.Light.warmRoom, BackgroundTransparency = 1 - WARM, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Parent = root })
 
-	-- Panel: phone keeps 44 px at the sides, 12 at the top and 22 at the bottom (Reply 24);
-	-- desktop is at most 1534 x 956.
-	local w = if compact then area.X - 88 else math.min(1534, area.X - 120)
-	local h = if compact then area.Y - 34 else math.min(956, area.Y - 80)
+	-- The panel's and the cards' places and sizes (ShopLines.layout).
+	local L = ShopLines.layout(area.X, area.Y, compact)
+	local w, h = L.w, L.h
 	local meta = Assets.Meta.panelSummary
 	local panel = Ui.new("ImageLabel", {
 		Name = "Panel",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.fromOffset(bleed.left + area.X / 2, if compact then 12 else (area.Y - h) / 2),
+		Position = UDim2.fromOffset(bleed.left + area.X / 2, L.top),
 		Size = UDim2.fromOffset(w, h),
 		ScaleType = Enum.ScaleType.Slice,
 		SliceCenter = meta.slice,
@@ -100,11 +99,8 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	})
 	Art.apply(panel, "ui_panel_summary")
 
-	local pad = if compact then 14 else 40
-	local headH = if compact then 48 else 84
-	local textMain = if compact then 18 else 32
-	local textSub = if compact then 16 else 24
-	local textStatus = if compact then 14 else 22
+	local pad, headH = L.pad, L.headH
+	local textMain, textSub, textStatus = L.textMain, L.textSub, L.textStatus
 
 	-- Header: Back (secondary), title, wallet pill.
 	local back = Widgets.button("Back", function()
@@ -206,12 +202,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	local walletValue = Ui.text({ Name = "Value", LayoutOrder = 3, Text = "0", FontFace = Theme.Font.display, TextSize = textMain, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, headH), TextWrapped = false, Parent = wallet })
 
 	-- The row of cards.
-	local gap = if compact then 8 else 24
-	local rowTop = pad + headH + (if compact then 8 else 24)
-	local rowH = h - rowTop - pad
-	local cardW = math.floor((w - pad * 2 - gap * 2) / 3)
-	local footerH = if compact then 48 else 72
-	local statusH = if compact then 18 else 32
+	local gap, rowTop, rowH, cardW, footerH = L.gap, L.rowTop, L.rowH, L.cardW, L.footerH
 
 	type Card = { frame: Frame, buy: Widgets.Button, price: Widgets.Button, status: TextLabel, owned: Frame, well: ImageLabel, picture: ImageLabel, pending: boolean, stamp: Frame? }
 	local cards: { [string]: Card } = {}
@@ -320,16 +311,15 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 			Size = UDim2.fromOffset(cardW, rowH),
 			Parent = panel,
 		}, { Ui.corner(if compact then 10 else 18), Ui.stroke(C.dough, 2) })
-		local inner = cardW - (if compact then 12 else 24)
+		local inner = L.inner
 		-- Picture well: what is left of the card above the name, benefit, status and footer.
-		local wellH = rowH - footerH - statusH - (textMain + 6) - (textSub + 6) - (if compact then 24 else 56)
 		local well = Ui.new("ImageLabel", {
 			Name = "Well",
 			BackgroundColor3 = Color3.fromRGB(253, 245, 230),
 			BorderSizePixel = 0,
 			AnchorPoint = Vector2.new(0.5, 0),
-			Position = UDim2.new(0.5, 0, 0, if compact then 6 else 12),
-			Size = UDim2.fromOffset(inner, wellH),
+			Position = UDim2.new(0.5, 0, 0, L.wellTop),
+			Size = UDim2.fromOffset(inner, L.wellH),
 			Image = "",
 			Parent = card,
 		}, { Ui.corner(if compact then 8 else 14) })
@@ -338,18 +328,15 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		if pictureName then
 			Art.apply(picture, pictureName)
 		end
-		local y = (if compact then 6 else 12) + wellH + (if compact then 4 else 12)
-		Ui.text({ Name = "Name", Text = upgrade.name, FontFace = Theme.Font.display, TextSize = textMain, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, textMain + 6), Parent = card })
-		y += textMain + 6
-		Ui.text({ Name = "Benefit", Text = Progression.benefit(upgrade.effect), TextSize = textSub, TextColor3 = C.action, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, textSub + 6), Parent = card })
-		y += textSub + 6 + (if compact then 2 else 8)
-		local status = Ui.text({ Name = "Status", Text = "", TextSize = textStatus, TextColor3 = C.ink, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, y), Size = UDim2.new(1, 0, 0, statusH), Parent = card })
+		Ui.text({ Name = "Name", Text = upgrade.name, FontFace = Theme.Font.display, TextSize = textMain, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, L.nameY), Size = UDim2.new(1, 0, 0, L.nameH), Parent = card })
+		Ui.text({ Name = "Benefit", Text = Progression.benefit(upgrade.effect), TextSize = textSub, TextColor3 = C.action, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, L.benefitY), Size = UDim2.new(1, 0, 0, L.benefitH), Parent = card })
+		local status = Ui.text({ Name = "Status", Text = "", TextSize = textStatus, TextColor3 = C.ink, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(0, L.statusY), Size = UDim2.new(1, 0, 0, L.statusH), Parent = card })
 
 		local footer = Ui.new("Frame", {
 			Name = "Footer",
 			BackgroundTransparency = 1,
 			AnchorPoint = Vector2.new(0.5, 1),
-			Position = UDim2.new(0.5, 0, 1, if compact then -6 else -14),
+			Position = UDim2.new(0.5, 0, 1, -L.footerUp),
 			Size = UDim2.fromOffset(inner, footerH),
 			Parent = card,
 		})

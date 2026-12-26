@@ -131,6 +131,30 @@ check("empty snapshot: level 1", level, 1)
 check("empty snapshot: 0 coins", coins, 0)
 check("empty snapshot: nothing owned", #b.upgrades, 0)
 
+-- The panel and its cards (ShopLines.layout). The well's height is what the picture gets: the
+-- sweep of 24 Dec 2026 found it at 25 px on a 360 px high phone.
+local function shape(L: any): string
+	return string.format("%d %d %d %d %d %d %d %d %d", L.w, L.h, L.top, L.rowTop, L.cardW, L.wellH, L.nameY, L.benefitY, L.statusY)
+end
+-- As they were before the short phones' fix.
+check("phone 667x375 unchanged", shape(ShopLines.layout(667, 317, true)), "579 283 12 70 178 63 73 97 121")
+check("notched 874x402 unchanged", shape(ShopLines.layout(750, 324, true)), "662 290 12 70 206 70 80 104 128")
+check("iPad unchanged", shape(ShopLines.layout(1024, 710, false)), "904 630 40 148 258 214 238 276 314")
+check("HD unchanged", shape(ShopLines.layout(1920, 1003, false)), "1534 923 40 148 468 507 531 569 607")
+-- Each screen's area and the least its picture gets (the 960 x 600 tablet's 46 px is as it was).
+for _, screen in { { 704, 278, "Android 800x360", 60 }, { 800, 302, "Android 800x360 with no home bar", 60 }, { 724, 297, "notched 812x375", 60 }, { 568, 262, "small 568x320", 48 }, { 667, 317, "phone 667x375", 60 }, { 750, 324, "notched 874x402", 60 }, { 960, 542, "tablet 960x600", 40 }, { 1024, 710, "iPad", 60 }, { 1920, 1003, "HD", 60 } } :: { { any } } do
+	local x, y, at, least = screen[1], screen[2], screen[3], screen[4]
+	local compact = y < 520
+	local L = ShopLines.layout(x, y, compact)
+	check(string.format("%s: picture at least %d px (%d)", at, least, L.wellH), L.wellH >= least, true)
+	check(at .. ": the panel is inside the area", L.top >= 8 and L.top + L.h <= y - 8, true)
+	check(at .. ": the cards are inside the panel", L.pad * 2 + L.cardW * 3 + L.gap * 2 <= L.w and L.rowTop + L.rowH <= L.h - 12, true)
+	check(at .. ": the rows are in order and touch nothing", L.wellTop + L.wellH < L.nameY and L.nameY + L.nameH <= L.benefitY and L.benefitY + L.benefitH <= L.statusY and L.statusY + L.statusH <= L.rowH - L.footerUp - L.footerH, true)
+	check(at .. ": every row holds its text", L.nameH >= L.textMain + 3 and L.benefitH >= L.textSub + 3 and L.statusH >= L.textStatus + 2, true)
+	check(at .. ": text over the floors", L.textMain >= 18 and L.textSub >= 16 and L.textStatus >= 14, true)
+	check(at .. ": buttons at least 48 px", L.footerH >= 48 and L.headH >= 48, true)
+end
+
 local report = string.format("shop checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(report .. "\n" .. table.concat(failures, "\n"))

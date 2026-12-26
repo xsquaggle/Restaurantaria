@@ -26,8 +26,9 @@ check("note: button", PaperCard.NOTE.button, "Let's open!")
 check("note: drawn on the letter", PaperCard.NOTE.letter, "ar62_pete_letter")
 local long = math.ceil(#body * 1.3)
 
--- The card area Main hands over: phones (under 520 px high) as they are, larger screens in the
--- layer's own units (drawn larger by ScreenArea.cardScale).
+-- The card area Main hands over: the game's own area (the screen less Roblox's 58 px row, and on
+-- some phones less a home bar or a notch), phones (under 520 px high) as they are, larger screens
+-- in the layer's own units (drawn larger by ScreenArea.cardScale).
 local function areaOf(x: number, y: number): (Vector2, boolean)
 	local compact = y < 520
 	local k = if compact then 1 else ScreenArea.cardScale(y)
@@ -38,12 +39,13 @@ local function inside(inner: any, outer: any): boolean
 	return inner.x >= outer.x and inner.y >= outer.y and inner.x + inner.w <= outer.x + outer.w and inner.y + inner.h <= outer.y + outer.h
 end
 
--- The audit's five screens.
-for _, screen in { { 667, 375 }, { 800, 360 }, { 874, 402 }, { 1024, 768 }, { 1920, 1080 } } do
+-- The five screens of the audit and of the sweep of 24 Dec 2026, by the area the game had on them;
+-- a 375 px high phone with a notch and an old 320 px high one are by the same sums, unseen.
+for _, screen in { { 667, 317, "phone 667x375" }, { 704, 278, "Android 800x360" }, { 800, 302, "Android 800x360 with no home bar" }, { 750, 324, "notched 874x402" }, { 724, 297, "notched 812x375" }, { 568, 262, "small 568x320" }, { 960, 542, "tablet 960x600" }, { 1024, 710, "iPad 1024x768" }, { 1920, 1003, "HD" } } :: { { any } } do
 	local area, compact = areaOf(screen[1], screen[2])
 	for _, chars in { #body, long } do
 		local L = PaperCard.letterLayout(area, compact, chars)
-		local name = string.format("%dx%d, %d chars", screen[1], screen[2], chars)
+		local name = string.format("%s, %d chars", screen[3], chars)
 		local s = L.sheet
 		check(name .. ": sheet at 4:3", math.abs(s.w / s.h - 4 / 3) < 0.01, true)
 		check(name .. ": fits the area across", L.w <= area.X - 32, true)
@@ -66,27 +68,42 @@ for _, screen in { { 667, 375 }, { 800, 360 }, { 874, 402 }, { 1024, 768 }, { 19
 		check(name .. ": heading 18 px or more", L.titleSize >= 18, true)
 		-- The body's estimated lines fit its band at full size.
 		local lines = math.ceil(chars * L.textSize * 0.55 / (L.body.w * 0.9))
-		check(name .. ": body fits at full size", lines * L.textSize * 1.25 <= L.body.h, true)
+		-- (The longer copy would shrink on the smallest phone; the note itself does not.)
+		check(name .. ": body fits at full size", lines * L.textSize * 1.25 <= L.body.h or (chars == long and area.Y < 270), true)
+		check(name .. ": body clear of the button", L.body.y + L.body.h <= L.button.y, true)
+		-- Lawson's fault of 24 Dec: on a 360 px high phone the button hung under the letter, over
+		-- the tabs. The note's own words keep it on the sheet on every screen.
+		if chars == #body then
+			check(name .. ": the note's button is on the letter", L.below, false)
+		end
 		print(string.format("  %s: sheet %dx%d, title %dx%d, body %dx%d (%d lines), button %dx%d %s", name, s.w, s.h, L.title.w, L.title.h, L.body.w, L.body.h, lines, L.button.w, L.button.h, if L.below then "below" else "on the sheet"))
 	end
 end
 
--- The audit's phone keeps the button on the sheet at its 220 x 54 size.
-do
-	local L = PaperCard.letterLayout(Vector2.new(667, 375), true, long)
-	check("667x375: button on the sheet", L.below, false)
-	check("667x375: button 220 wide", L.button.w, 220)
-	check("667x375: button 54 high", L.button.h, 54)
+-- Screens whose band holds the button are as they were before the short phones' fix: sheet
+-- width, body height, button x, y and width.
+for _, was in { { 667, 317, 401, 114, 88, 225, 209 }, { 750, 324, 410, 117, 90, 231, 213 }, { 874, 344, 437, 125, 100, 247, 220 }, { 960, 542, 701, 200, 187, 403, 300 }, { 1024, 710, 760, 217, 215, 440, 300 } } do
+	local area, compact = areaOf(was[1], was[2])
+	local L = PaperCard.letterLayout(area, compact, #body)
+	check(string.format("%dx%d: unchanged", was[1], was[2]), string.format("%d %d %d %d %d", L.sheet.w, L.body.h, L.button.x, L.button.y, L.button.w), string.format("%d %d %d %d %d", was[3], was[4], was[5], was[6], was[7]))
 end
--- A very short area (no audited screen is) moves the button under a smaller sheet, still
--- 220 x 54, and the whole stays inside the area.
+-- The Android phone: the button keeps the band's foot and its 54 px, higher than its band.
 do
-	local L = PaperCard.letterLayout(Vector2.new(640, 280), true, #body)
-	check("640x280: button below", L.below, true)
-	check("640x280: button under the sheet", L.button.y >= L.sheet.h, true)
-	check("640x280: button 54 high", L.button.h, 54)
-	check("640x280: fits down", L.h <= 280 - 16, true)
-	check("640x280: sheet at 4:3", math.abs(L.sheet.w / L.sheet.h - 4 / 3) < 0.01, true)
+	local L = PaperCard.letterLayout(Vector2.new(704, 278), true, #body)
+	check("800x360: button 54 high", L.button.h, 54)
+	check("800x360: button ends where its band does", math.abs(L.button.y + L.button.h - L.sheet.h * 0.93) <= 1, true)
+	check("800x360: the letter uses the height it has", L.h, 262)
+end
+-- An area shorter than any phone's (or words that do not fit) still moves the button under a
+-- smaller sheet, at 54 px, and the whole stays inside the area.
+do
+	local L = PaperCard.letterLayout(Vector2.new(640, 240), true, #body)
+	check("640x240: button below", L.below, true)
+	check("640x240: button under the sheet", L.button.y >= L.sheet.h, true)
+	check("640x240: button 54 high", L.button.h, 54)
+	check("640x240: fits down", L.h <= 240 - 16, true)
+	check("640x240: sheet at 4:3", math.abs(L.sheet.w / L.sheet.h - 4 / 3) < 0.01, true)
+	check("a long note on the Android phone goes under it too", PaperCard.letterLayout(Vector2.new(704, 278), true, 400).below, true)
 end
 
 -- The plaque's star centres, left to right, on the base's own shares.

@@ -30,6 +30,7 @@ local MotionPlan = require(script.Parent.MotionPlan)
 local SaveLine = require(script.Parent.SaveLine)
 local Shine = require(script.Parent.Shine)
 local SummaryLines = require(script.Parent.SummaryLines)
+local SummaryPlan = require(script.Parent.SummaryPlan)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
 local Widgets = require(script.Parent.Widgets)
@@ -44,8 +45,9 @@ local SummaryCard = {}
 -- the required reward, save and action rows keep the text floors. A qualifier the caption
 -- carried moves into the rank words (Astra r17 R17-08). The action keeps its phone size (its
 -- drawn silhouette is not shrunk); whatever still does not fit scrolls inside the card while
--- the save line and the action stay fixed below it.
-SummaryCard.TIGHT_HEIGHT = 292
+-- the save line and the action stay fixed below it. The sizes of every layout, and which one a
+-- screen gets, are SummaryPlan's.
+SummaryCard.TIGHT_HEIGHT = SummaryPlan.TIGHT
 
 export type GuestSlot = { root: Frame, face: Frame, badge: ImageLabel?, coins: number }
 
@@ -105,18 +107,6 @@ export type View = {
 	starGlow: Shine.Glow,
 }
 
--- Text sizes: desktop / phone. Phone primary text stays at 16 or more, secondary at 14.
-local SIZE = {
-	title = { 36, 24 },
-	subtitle = { 20, 16 },
-	earnedLabel = { 18, 14 },
-	coins = { 44, 30 },
-	bonus = { 22, 16 },
-	xp = { 22, 18 },
-	caption = { 18, 14 },
-	status = { 20, 16 },
-}
-
 local TONE = { saved = C.basil, pending = C.mutedInk, warn = C.tomato }
 
 -- Highlight colours the light sweeps carry through text.
@@ -130,10 +120,6 @@ local RAY_LIGHT = Color3.fromRGB(255, 232, 168)
 local EDGE_LIGHT = Color3.fromRGB(255, 212, 120)
 -- The panel art's outer corner radius, in its own pixels (ui_panel_summary, 840x600).
 local PANEL_CORNER = 45
-
-local function size(name: string, compact: boolean): number
-	return SIZE[name][if compact then 2 else 1]
-end
 
 local function row(parent: Instance, name: string, height: number, order: number, align: Enum.HorizontalAlignment?, gap: number?): Frame
 	return Ui.new("Frame", {
@@ -241,11 +227,12 @@ end
 local TITLE = "SHIFT COMPLETE!"
 
 function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, model: any, onAction: () -> (), onTap: (() -> ())?, onShop: (() -> ())?, faces: ((slot: GuiObject, size: number, guest: any) -> boolean)?): View
-	local tight = area.Y < SummaryCard.TIGHT_HEIGHT
+	local layout = SummaryPlan.pick(area.Y, compact, { guests = #(model.guests or {}) > 0, bonus = model.bonus > 0, bar = model.bar ~= nil })
+	local S = SummaryPlan.SIZES[layout]
+	local tight = layout == "tight"
 	local cardW = math.min(if compact then 420 else 560, area.X - 24)
 	local padX = if compact then 22 else 36
-	local padY = if tight then 8 elseif compact then 12 else 24
-	local gap = if tight then 2 elseif compact then 4 else 12
+	local padY, gap = S.padY, S.gap
 	local innerW = cardW - padX * 2
 	-- Behind the card, over the backdrop: slow light rays and a warm glow round its edge.
 	local rays = Shine.rays(parent, {
@@ -308,13 +295,13 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 	-- completed day (Lawson, 22 Dec 2026: the level-up's look for this screen).
 	local scratch = Widgets.scratch(card)
 	-- A phone held sideways has no room over the panel: the hat sits beside the title there.
-	local short = area.Y < 430
-	local titlePx = if tight then 22 elseif short then 24 elseif compact then 30 else 46
-	local hatPx = if tight or short or not Art.has("lvl_hat") then 0 elseif compact then 76 else 124
+	local short = tight or layout == "short"
+	local titlePx = S.title
+	local hatPx = if Art.has("lvl_hat") then S.hat else 0
 	local emblem: ImageLabel? = nil
 	if hatPx > 0 then
 		-- Room for the part of the hat that hangs inside the panel.
-		Ui.new("Frame", { Name = "HatRoom", BackgroundTransparency = 1, Size = UDim2.fromOffset(1, math.round(hatPx * 0.36)), LayoutOrder = 0, Parent = content })
+		Ui.new("Frame", { Name = "HatRoom", BackgroundTransparency = 1, Size = UDim2.fromOffset(1, SummaryPlan.hatRoom(S)), LayoutOrder = 0, Parent = content })
 		local hatHolder, image = badge(card, "lvl_hat", hatPx, 0)
 		hatHolder.AnchorPoint = Vector2.new(0.5, 0.5)
 		hatHolder.Position = UDim2.new(0.5, 0, 0, math.round(hatPx * 0.08))
@@ -322,9 +309,7 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 		image.ZIndex = 26
 		emblem = image
 	end
-	local subPx = size("subtitle", compact)
-	local letterH = math.ceil(titlePx * 1.3) + math.max(1, math.round(titlePx * Theme.Lettering.word.depth))
-	local headH = letterH + subPx + (if tight or short then 2 else 8)
+	local letterH, headH = SummaryPlan.titleHeight(S), SummaryPlan.headHeight(S)
 	local head = row(content, "Header", headH, 1)
 	head.ZIndex = 2
 	if short and not tight and Art.has("lvl_hat") then
@@ -349,7 +334,7 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 		end
 	end
 	local served = string.format("%d customer%s served", model.served, if model.served == 1 then "" else "s")
-	line(headText, "Day", Theme.Font.bodyBold, size("subtitle", compact), C.mutedInk, 2).Text = if model.day and model.cardName
+	line(headText, "Day", Theme.Font.bodyBold, S.subtitle, C.mutedInk, 2).Text = if model.day and model.cardName
 		then string.format("Day %d · %s · %d served", model.day, model.cardName, model.served)
 		elseif model.day then string.format("Day %d · %s", model.day, served)
 		else served
@@ -357,19 +342,18 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 
 	-- 2. Earned coins: the shift's whole reward (snap.tips), in the HUD's currency. Above the
 	-- other rows (z 3), so the coin's light passes over them.
-	local earnH = if tight then 52 elseif area.Y < 430 then 54 elseif compact then 58 else 86
+	local earnH = S.earnedH
 	local earned = row(content, "Earned", earnH, 3)
 	earned.ZIndex = 3
 	local coinHolder, coin = badge(earned, "icon_coin", earnH, 1)
 	-- The coin's warm glow, under the coin (dark until the reward lights it).
 	local coinGlow = Shine.glowShape(coinHolder, math.round(earnH * 2.1), WHITE, coin.ZIndex - 1, "fx_oven_glow")
 	local earnText = column(earned, 2)
-	line(earnText, "Label", Theme.Font.bodyBold, size("earnedLabel", compact), C.mutedInk, 1).Text = "Earned this shift"
+	line(earnText, "Label", Theme.Font.bodyBold, S.earnedLabel, C.mutedInk, 1).Text = "Earned this shift"
 	-- The total in gold: the one thing here that was won. Its face is the label the count
 	-- writes to; the layers under it follow, and all three start at the left so the icon does
 	-- not slide as digits are added.
-	local coinsPx = if tight then 26 elseif area.Y < 430 then 28 else size("coins", compact)
-	local total = Widgets.lettering(scratch, coinText(math.max(model.coins, 0)), coinsPx, Theme.Lettering.number, "Coins")
+	local total = Widgets.lettering(scratch, coinText(math.max(model.coins, 0)), S.coins, Theme.Lettering.number, "Coins")
 	total.root.LayoutOrder = 2
 	total.root.Parent = earnText
 	local coins = total.root:FindFirstChild("Face") :: TextLabel
@@ -394,15 +378,12 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 	local guests: { GuestSlot } = {}
 	local list: { any } = model.guests or {}
 	if #list > 0 and not tight then
-		local facePx = if short then 38 elseif compact then 44 else 64
-		local badgePx = math.round(facePx * 0.72)
-		local gradePx = if compact then Theme.Type.secondary else 18
+		local facePx, gradePx = S.face, S.guestGrade
 		-- The badge sits on the face's lower right corner and hangs a little past it.
-		local corner = math.round(facePx * 0.86)
-		local slotPx = corner + math.ceil(badgePx / 2)
+		local badgePx, corner, slotPx = SummaryPlan.guest(S)
 		local between = if compact then 8 else 14
 		-- Beside the coins the guests get what the coin and its words leave.
-		local earnW = earnH + 10 + math.max(total.w, Widgets.textWidth(scratch, "Earned this shift", Theme.Font.bodyBold, size("earnedLabel", compact)))
+		local earnW = earnH + 10 + math.max(total.w, Widgets.textWidth(scratch, "Earned this shift", Theme.Font.bodyBold, S.earnedLabel))
 		local room = if short then innerW - earnW - 12 else innerW
 		-- Faces may overlap a little before the row gives up showing everyone.
 		local closest = math.round(facePx * 0.72)
@@ -506,18 +487,16 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 	-- The one-time tutorial bonus: its own line, never added to the earned coins.
 	local bonus: TextLabel? = nil
 	if model.bonus > 0 then
-		bonus = line(content, "TutorialBonus", Theme.Font.display, size("bonus", compact), C.tomato, 4)
+		bonus = line(content, "TutorialBonus", Theme.Font.display, S.bonus, C.tomato, 4)
 	end
 
 	-- 3. XP block: earned XP and rank, then the bar against the real per-rank threshold.
 	-- The block's height is worked out here, not left to AutomaticSize, so its group can rise
 	-- inside it without the rows below moving.
 	local xpW = math.min(innerW, if compact then innerW else 440)
-	local xpPad = if compact then 2 else 4
-	local xpRowH = if compact then 24 else 30
-	local trackH = if compact then 26 else 36
-	local captionH = size("caption", compact) + 4
-	local xpH = xpRowH + (if model.bar then xpPad + trackH + (if tight then 0 else xpPad + captionH) else 0)
+	local xpPad, xpRowH, trackH = S.xpPad, S.xpRowH, S.trackH
+	local captionH = S.caption + 4
+	local xpH = SummaryPlan.xpHeight(S, model.bar ~= nil, not tight)
 	local xpHolder = Ui.new("Frame", {
 		Name = "Xp",
 		BackgroundTransparency = 1,
@@ -540,12 +519,12 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 	local left = row(xpRow, "Left", xpRowH, 1, Enum.HorizontalAlignment.Left, 6)
 	local starHolder, star = badge(left, "icon_xp_star", xpRowH, 1)
 	local starGlow = Shine.glowShape(starHolder, math.round(xpRowH * 2.6), Shine.TEAL, star.ZIndex - 1)
-	local xpEarned = line(left, "Earned", Theme.Font.display, size("xp", compact), C.ink, 2)
+	local xpEarned = line(left, "Earned", Theme.Font.display, S.xp, C.ink, 2)
 	-- The rank words take the width they need at the right; the award gets the rest.
 	local rank = Ui.text({
 		Name = "Rank",
 		FontFace = Theme.Font.display,
-		TextSize = size("xp", compact),
+		TextSize = S.xp,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextWrapped = false,
 		AnchorPoint = Vector2.new(1, 0.5),
@@ -609,7 +588,7 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 		caption = if tight then nil else Ui.text({
 			Name = "Caption",
 			FontFace = Theme.Font.bodyBold,
-			TextSize = size("caption", compact),
+			TextSize = S.caption,
 			TextColor3 = C.mutedInk,
 			TextXAlignment = Enum.TextXAlignment.Right,
 			TextWrapped = false,
@@ -623,7 +602,7 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 				Name = "UpNext",
 				Text = model.upNext,
 				FontFace = Theme.Font.bodyBold,
-				TextSize = size("caption", compact),
+				TextSize = S.caption,
 				TextColor3 = C.action,
 				TextWrapped = false,
 				Size = UDim2.fromScale(0.5, 1),
@@ -653,17 +632,17 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 	local status = Ui.text({
 		Name = "Status",
 		FontFace = Theme.Font.bodyBold,
-		TextSize = size("status", compact),
+		TextSize = S.status,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		AutomaticSize = Enum.AutomaticSize.Y,
 		Size = UDim2.new(1, 0, 0, 0),
 		LayoutOrder = 1,
 		Parent = footer,
 	})
-	local saveLine = SaveLine.new(status, size("status", compact))
+	local saveLine = SaveLine.new(status, S.status)
 	-- The tight card keeps the phone button (56 px; its art draws 224/240 of that, 52 px):
 	-- the reward rows scroll before the action's silhouette would shrink (Astra r17 R17-08).
-	local buttonH = if compact or tight then 56 else 72
+	local buttonH = S.buttonH
 	local holder = Ui.new("Frame", { Name = "Action", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, buttonH), LayoutOrder = 2, Parent = footer })
 	local button = Widgets.button(model.action.label, onAction)
 	-- One stable path whatever the label says (Root.Summary.Card.Footer.Action.ActionButton).
@@ -807,8 +786,8 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 		fillH = fillH,
 		insetX = insetX,
 		insetY = insetY,
-		xpSize = size("xp", compact),
-		captionSize = size("caption", compact),
+		xpSize = S.xp,
+		captionSize = S.caption,
 		footer = footer,
 		status = status,
 		saveLine = saveLine,

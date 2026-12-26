@@ -15,6 +15,7 @@
 -- order and the sound. Every number is a starting value, tuned by eye in Studio.
 
 local MotionPlan = require(script.Parent.MotionPlan)
+local Theme = require(script.Parent.Theme)
 
 local GradePlan = {}
 
@@ -155,6 +156,7 @@ end
 GradePlan.STAGE = {
 	badge = 0.46, -- of the room's height
 	badgeMin = 150,
+	badgeLeast = 100, -- where the tabs leave a short phone less height than the card asks for
 	badgeMax = 420,
 	flyFrom = 0.2, -- its size as it leaves the guest
 	ringShare = 0.56, -- the ring's diameter, of the badge picture's canvas
@@ -185,6 +187,68 @@ GradePlan.STAGE = {
 function GradePlan.badgeSize(height: number): number
 	local S = GradePlan.STAGE
 	return math.clamp(math.floor(height * S.badge + 0.5), S.badgeMin, S.badgeMax)
+end
+
+-- What stands under the badge: the word across its lower edge, `lines` rows of chips and an
+-- advice of `note` text lines (0: none). Sizes in px for a badge `D` px across whose word is
+-- `size` times the plain one; the places are measured down from the badge's middle.
+export type Stack = {
+	k: number, -- the badge against the largest one
+	word: number, -- text sizes: the word, a chip's name and score, the advice
+	name: number,
+	score: number,
+	advice: number,
+	chipH: number,
+	gap: number, -- between chips and between the rows
+	chipsY: number, -- the middle of the first row of chips
+	adviceY: number, -- the middle of the advice
+	adviceH: number,
+	bottom: number, -- the foot of the last thing shown
+}
+function GradePlan.stack(D: number, compact: boolean, size: number, lines: number, note: number): Stack
+	local k = D / GradePlan.STAGE.badgeMax
+	local word = math.max(math.round(D * 0.2 * size), 24)
+	local small = if compact then Theme.Type.secondary else Theme.Type.primary
+	local chipH = math.max(math.round(84 * k), if compact then 32 else 40)
+	local gap = math.max(math.round(14 * k), 6)
+	local advice = math.max(math.round(28 * k), small)
+	local adviceH = if note > 0 then advice * note + 6 * (note - 1) + (if compact then 12 else 20) else 0
+	local top = D * 0.5 + word * 0.75
+	local chipsFoot = top + lines * chipH + math.max(lines - 1, 0) * gap
+	return {
+		k = k,
+		word = word,
+		name = math.max(math.round(32 * k), small),
+		score = math.max(math.round(46 * k), 18),
+		advice = advice,
+		chipH = chipH,
+		gap = gap,
+		chipsY = top + chipH * 0.5,
+		adviceY = chipsFoot + gap + adviceH / 2,
+		adviceH = adviceH,
+		bottom = if note > 0 then chipsFoot + gap + adviceH else chipsFoot,
+	}
+end
+
+-- The badge's diameter for a card that has to end above the tabs. `floor`: where the tab bar's
+-- row starts; the bar itself is drawn BAR px lower. On a 360 px high phone the row starts so
+-- high that the chips and the advice lay over the tabs (the sweep of 24 Dec 2026): the badge and
+-- its word give way there, since every other text is at its floor already. A card that clears the
+-- drawn bar keeps its full badge.
+GradePlan.MARGIN = 6 -- px over the badge
+GradePlan.BAR = 3
+function GradePlan.fitBadge(height: number, floor: number, compact: boolean, size: number, lines: number, note: number): number
+	local D = GradePlan.badgeSize(height)
+	local function foot(d: number): number
+		return GradePlan.MARGIN + d * 0.5 + GradePlan.stack(d, compact, size, lines, note).bottom
+	end
+	if foot(D) <= floor + GradePlan.BAR then
+		return D
+	end
+	while D > GradePlan.STAGE.badgeLeast and foot(D) > floor do
+		D -= 1
+	end
+	return D
 end
 
 return GradePlan

@@ -80,6 +80,8 @@ local LETTER = {
 	-- With the button below the sheet, the body may run down to just above the signature
 	-- (its top is at about 0.78).
 	bodyLong = { 0.09, 0.32, 0.91, 0.76 },
+	-- px between the body and a button that stands higher than its band.
+	clear = 4,
 }
 
 export type Box = { x: number, y: number, w: number, h: number }
@@ -106,8 +108,10 @@ end
 
 -- area: the layer's size in its own px; chars: the body's length. The sheet is as tall as the
 -- area allows (8 px each side) up to 600 px wide on phones and 760 elsewhere. The button sits
--- on the sheet in its band; where that band is too small for the 54 px (72 px) button, or the
--- body would not fit its band at 16 px (26 px), the sheet shrinks and the button goes under it.
+-- on the sheet in its band. On a short phone (360 px high, or 375 with a notch) the band is a
+-- few px lower than the 54 px button: there the button keeps the band's foot and stands up into
+-- the space under the words. Only where the band is too narrow for a button, or the body would
+-- not fit above it at 16 px (26 px), does the sheet shrink and the button go under it.
 function PaperCard.letterLayout(area: Vector2, compact: boolean, chars: number): LetterLayout
 	local textSize = if compact then 16 else 26
 	local titleSize = if compact then 24 else 40
@@ -128,11 +132,17 @@ function PaperCard.letterLayout(area: Vector2, compact: boolean, chars: number):
 		return linesFor(chars, textSize, b.w) * textSize * 1.25 <= b.h
 	end
 	local w, h = sheetFor(availH)
-	local band = box(w, h, LETTER.button)
-	local below = band.h < btnH or band.w < minW or not fits(box(w, h, LETTER.body))
+	local band, body = box(w, h, LETTER.button), box(w, h, LETTER.body)
+	if band.h < btnH then
+		band.y += band.h - btnH
+		band.h = btnH
+		body.h = math.min(body.h, band.y - LETTER.clear - body.y)
+	end
+	local below = band.w < minW or not fits(body)
 	local button: Box
 	if below then
 		w, h = sheetFor(availH - btnH - gap)
+		body = box(w, h, LETTER.bodyLong)
 		local bw = math.min(btnW, w)
 		button = { x = math.round((w - bw) / 2), y = h + gap, w = bw, h = btnH }
 	else
@@ -144,7 +154,7 @@ function PaperCard.letterLayout(area: Vector2, compact: boolean, chars: number):
 		h = if below then h + gap + btnH else h,
 		sheet = { x = 0, y = 0, w = w, h = h },
 		title = box(w, h, LETTER.title),
-		body = box(w, h, if below then LETTER.bodyLong else LETTER.body),
+		body = body,
 		button = button,
 		below = below,
 		titleSize = titleSize,

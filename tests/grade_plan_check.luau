@@ -146,6 +146,47 @@ check("the badge on a small phone", GradePlan.badgeSize(375), 173)
 check("the badge on a desktop", GradePlan.badgeSize(1080), 420)
 check("the badge never under its least", GradePlan.badgeSize(200), GradePlan.STAGE.badgeMin)
 
+-- The card ends above the tabs. `floor` is where the tab bar's row starts (the area less the
+-- 74 px row on a phone); the bar is drawn 3 px lower. The sweep of 24 Dec 2026 found the advice
+-- lying over the tabs on a 360 px high phone.
+local function foot(d: number, compact: boolean, size: number, lines: number, note: number): number
+	return GradePlan.MARGIN + d / 2 + GradePlan.stack(d, compact, size, lines, note).bottom
+end
+for _, screen in { { 278, "Android 800x360" }, { 302, "Android 800x360 with no home bar" }, { 297, "notched 812x375" }, { 262, "small 568x320" }, { 317, "phone 667x375" }, { 324, "notched 874x402" }, { 542, "tablet 960x600" }, { 710, "iPad" }, { 1022, "HD" } } :: { { any } } do
+	local height, at = screen[1], screen[2]
+	local compact = height < 520
+	local floor = height - (if compact then 74 else math.clamp(math.round(height * 0.11), 74, 120))
+	for _, band in GradePlan.BANDS do
+		for note = 0, 1 do
+			local D = GradePlan.fitBadge(height, floor, compact, band.size, 1, note)
+			local name = string.format("%s, %s, %d advice (badge %d): ", at, band.word, note, D)
+			check(name .. "above the tabs", foot(D, compact, band.size, 1, note) <= floor + GradePlan.BAR, true)
+			check(name .. "never larger than its size", D <= GradePlan.badgeSize(height), true)
+			local S = GradePlan.stack(D, compact, band.size, 1, note)
+			check(name .. "text over the floors", S.name >= (if compact then 14 else 16) and S.advice >= (if compact then 14 else 16) and S.score >= 18 and S.word >= 24, true)
+			check(name .. "the chips clear the badge", S.chipsY - S.chipH / 2 >= D / 2, true)
+			check(name .. "the advice clears the chips", note == 0 or S.adviceY - S.adviceH / 2 >= S.chipsY + S.chipH / 2 + 6, true)
+		end
+	end
+end
+-- Where the usual card (any word but PERFECT, one line of advice) cleared the tabs before, the
+-- badge is as it was.
+for _, screen in { { 317, true, 243, 150 }, { 324, true, 250, 150 }, { 542, false, 468, 249 }, { 710, false, 632, 327 }, { 1022, false, 910, 420 } } :: { { any } } do
+	check(screen[1] .. ": the badge is unchanged", GradePlan.fitBadge(screen[1], screen[3], screen[2], 1.12, 1, 1), screen[4])
+end
+-- The stack's places are the card's old sums (chips 32 px, 14 px names, the advice 26 px high).
+do
+	local S = GradePlan.stack(150, true, 1.12, 1, 1)
+	check("the word on a phone", S.word, 34)
+	check("the first chips on a phone", S.chipsY, 116.5)
+	check("the advice on a phone", S.adviceY, 151.5)
+	check("the foot on a phone", S.bottom, 164.5)
+	check("a second line of advice", GradePlan.stack(150, true, 1.12, 1, 2).adviceH, 46)
+	check("a second row of chips", GradePlan.stack(150, true, 1.12, 2, 0).bottom, 170.5)
+	check("no chips, no advice", GradePlan.stack(150, true, 1.12, 0, 0).bottom, 100.5)
+	check("the badge on the Android phone", GradePlan.fitBadge(278, 204, true, 1.12, 1, 1), 114)
+end
+
 local summary = string.format("grade plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(summary .. "\n" .. table.concat(failures, "\n"))

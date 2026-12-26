@@ -60,6 +60,90 @@ function ShopLines.place(i: number): number
 	return (i - 1) % ShopLines.PER_PAGE + 1 + (ShopLines.PER_PAGE - onPage) / 2
 end
 
+-- The panel and its cards in px for an area `areaX` x `areaY` (the layer's own units). A phone
+-- keeps 44 px at the sides, 12 at the top and 22 at the bottom (Astra's Reply 24); a wide screen
+-- is at most 1534 x 956. The picture well is what is left of a card above its words and footer.
+-- On a phone whose area is under SHORT px high (360 px high screens, 375 with a notch) that was
+-- 25 to 48 px (the sweep of 24 Dec 2026), so there the panel comes nearer the screen's edges and
+-- the rows close up; every text and button keeps its size.
+ShopLines.SHORT = 310
+export type Layout = {
+	w: number,
+	h: number,
+	top: number, -- the panel's top edge in the area
+	pad: number,
+	headH: number,
+	gap: number, -- between cards
+	rowTop: number,
+	rowH: number,
+	cardW: number,
+	inner: number, -- the width of a card's well and footer
+	footerH: number,
+	footerUp: number, -- the footer's distance from the card's foot
+	textMain: number,
+	textSub: number,
+	textStatus: number,
+	wellTop: number,
+	wellH: number,
+	nameY: number, -- the rows under the well, from the card's top, and their heights
+	nameH: number,
+	benefitY: number,
+	benefitH: number,
+	statusY: number,
+	statusH: number,
+}
+function ShopLines.layout(areaX: number, areaY: number, compact: boolean): Layout
+	local short = compact and areaY < ShopLines.SHORT
+	local top = if short then 8 else 12
+	local w = if compact then areaX - 88 else math.min(1534, areaX - 120)
+	local h = if short then areaY - 18 elseif compact then areaY - 34 else math.min(956, areaY - 80)
+	local pad = if short then 12 elseif compact then 14 else 40
+	local headH = if compact then 48 else 84
+	local gap = if compact then 8 else 24
+	local rowTop = pad + headH + (if short then 6 elseif compact then 8 else 24)
+	local rowH = h - rowTop - pad
+	local cardW = math.floor((w - pad * 2 - gap * 2) / 3)
+	local textMain, textSub = if compact then 18 else 32, if compact then 16 else 24
+	local lead = if short then 3 else 6 -- a text row over its text
+	local footerH = if compact then 48 else 72
+	local statusH = if short then 16 elseif compact then 18 else 32
+	local nameH, benefitH = textMain + lead, textSub + lead
+	local wellTop = if short then 5 elseif compact then 6 else 12
+	local wellGap = if short then 3 elseif compact then 4 else 12 -- under the well
+	local statusGap = if short then 0 elseif compact then 2 else 8 -- over the status
+	local footerUp = if short then 5 elseif compact then 6 else 14
+	-- What a card keeps free between its status and its footer.
+	local spare = if short then 0 elseif compact then 6 else 10
+	local wellH = rowH - wellTop - wellGap - nameH - benefitH - statusGap - statusH - spare - footerH - footerUp
+	local nameY = wellTop + wellH + wellGap
+	local benefitY = nameY + nameH
+	return {
+		w = w,
+		h = h,
+		top = if compact then top else (areaY - h) / 2,
+		pad = pad,
+		headH = headH,
+		gap = gap,
+		rowTop = rowTop,
+		rowH = rowH,
+		cardW = cardW,
+		inner = cardW - (if compact then 12 else 24),
+		footerH = footerH,
+		footerUp = footerUp,
+		textMain = textMain,
+		textSub = textSub,
+		textStatus = if compact then 14 else 22,
+		wellTop = wellTop,
+		wellH = wellH,
+		nameY = nameY,
+		nameH = nameH,
+		benefitY = benefitY,
+		benefitH = benefitH,
+		statusY = benefitY + benefitH + statusGap,
+		statusH = statusH,
+	}
+end
+
 -- The live progress the shop reads from a snapshot: the save's coins, the upgrades owned and the
 -- player's level.
 function ShopLines.fromSnapshot(snap: any): (number, Progression.Business, number)
