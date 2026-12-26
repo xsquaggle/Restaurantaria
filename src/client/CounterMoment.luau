@@ -6,11 +6,14 @@
 -- gets the shop back at the page they left.
 --
 -- In order: the shop plays its own thanks (the coins fly, the card is stamped OWNED!) under a
--- cover that takes every press; a warm curtain comes down with the sponge and a line while the
--- scene is made (a few seconds of work); it lifts on the worn counter; afterwards the room's
--- counter is changed for the restored one before the game's own screens come back.
+-- cover that takes every press, while the scene is already being made out of sight (three to four
+-- seconds of small steps on a PC); a warm wash takes the shop away and thins to the worn room,
+-- soft, with the sponge at work and a line; the room pulls into focus and the camera goes in;
+-- afterwards the room's counter is changed for the restored one before the game's own screens
+-- come back.
 --
--- Supplied art: rst_emblem_sponge (Astra). The line is live lettering; its words are a proposal.
+-- Supplied art: rst_emblem_sponge and rst_bubble (Astra). The line is live lettering; its words
+-- are a proposal.
 
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,16 +28,19 @@ local Widgets = require(script.Parent.Widgets)
 
 local CounterMoment = {}
 
--- Seconds. stamp: the shop's own thanks; close, open: the curtain; least: the curtain stays at
--- least this long, so its line can be read; most: a scene not ready by then is given up.
-CounterMoment.T = { stamp = 1.0, close = 0.22, least = 1.1, open = 0.35, most = 15 }
+-- Seconds. stamp: the shop's own thanks; close: the wash over the shop; thin: from the wash to the
+-- soft room; least: the soft room stays at least this long, so its line can be read; open: into
+-- focus; most: a scene not ready by then is given up.
+CounterMoment.T = { stamp = 1.0, close = 0.22, thin = 0.3, least = 1.2, open = 0.45, most = 15 }
+CounterMoment.VEIL = 0.5 -- how clear the wash is over the soft room
 CounterMoment.LINE = "LET'S FIX IT UP!"
 -- Screens that stay as they are: this one, the scene's own, and the turn-your-device note.
 local KEEP = { CounterCurtain = true, CounterRestore = true, RestaurantariaLandscapeOnly = true }
 
 export type Options = {
 	gui: Instance, -- the PlayerGui
-	room: () -> any, -- the Order room (OrderRoom) on screen, asked for once the curtain is down
+	room: any, -- the Order room (OrderRoom), which need not be on screen yet
+	stage: () -> (), -- brings the Order room on screen; called once the shop is covered
 	percent: number, -- the patience bonus, for the celebration's card
 	done: () -> (), -- the game's screens are back; always called, once
 }
@@ -57,6 +63,22 @@ local function curtain(parent: Instance, reduced: boolean): any
 	line.root.Position = UDim2.fromScale(0.5, 0.62)
 	line.root.Parent = middle
 	local grow = Motion.scale(middle)
+	-- The room behind is out of focus until the scene is ready.
+	local blur = Instance.new("BlurEffect")
+	blur.Name = "CounterCurtainBlur"
+	blur.Size = 0
+	blur.Parent = Lighting
+	-- Bubbles rising past the sponge, each on its own round.
+	local bubbles: { { gui: ImageLabel, x: number, px: number, speed: number, phase: number } } = {}
+	if not reduced and Art.has("rst_bubble") then
+		local rng = Random.new(5)
+		for i = 1, 12 do
+			local px = view.Y * rng:NextNumber(0.025, 0.065)
+			local gui1 = Ui.new("ImageLabel", { Name = "Bubble", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 2), Size = UDim2.fromOffset(px, px), ZIndex = 0, Parent = middle })
+			Art.apply(gui1, "rst_bubble")
+			bubbles[i] = { gui = gui1, x = 0.5 + (i - 6.5) * 0.055 + rng:NextNumber(-0.02, 0.02), px = px, speed = rng:NextNumber(0.16, 0.3), phase = rng:NextNumber() }
+		end
+	end
 	local self: any = {}
 
 	function self.close()
@@ -75,12 +97,25 @@ local function curtain(parent: Instance, reduced: boolean): any
 			grow.Scale = MotionPlan.sprung(Motion.now() - began, MotionPlan.SPRING.pop)
 		end, function()
 			grow.Scale = 1
-			-- The sponge scrubs to and fro while the scene is made.
-			Motion.run(emblem, CounterMoment.T.most, function(p)
-				local t = p * CounterMoment.T.most
-				emblem.Rotation = 7 * math.sin(t * 7)
-				emblem.Position = UDim2.new(0.5, view.Y * 0.035 * math.sin(t * 7), 0.53, 0)
-			end)
+		end)
+		-- The sponge scrubs to and fro while the scene is made.
+		Motion.run(emblem, CounterMoment.T.most, function(p)
+			local t = p * CounterMoment.T.most
+			emblem.Rotation = 7 * math.sin(t * 7)
+			emblem.Position = UDim2.new(0.5, view.Y * 0.035 * math.sin(t * 7), 0.53, 0)
+			for _, b in bubbles do
+				local up = (b.phase + t * b.speed) % 1
+				b.gui.Position = UDim2.new(b.x, math.sin((t + b.phase * 9) * 2.4) * b.px * 0.4, 0.95 - up * 0.85, 0)
+				b.gui.ImageTransparency = 1 - math.min(1, up * 6, (1 - up) * 4)
+			end
+		end)
+	end
+
+	-- The shop is gone behind the wash: it thins to the room, out of focus.
+	function self.thin()
+		blur.Size = Theme.Light.blur
+		Motion.run(veil, CounterMoment.T.thin, function(p)
+			veil.BackgroundTransparency = CounterMoment.VEIL * p
 		end)
 	end
 
@@ -92,17 +127,18 @@ local function curtain(parent: Instance, reduced: boolean): any
 		veil.Active = false
 		veil.Interactable = false
 		veil.Modal = false
+		local from, soft = veil.BackgroundTransparency, blur.Size
 		Motion.run(veil, CounterMoment.T.open, function(p)
-			veil.BackgroundTransparency = p
-		end, function()
-			gui:Destroy()
-		end)
+			veil.BackgroundTransparency = from + (1 - from) * p
+			blur.Size = soft * (1 - p)
+		end, self.destroy)
 	end
 
 	function self.destroy()
 		Motion.stop(grow)
 		Motion.stop(emblem)
 		Motion.stop(veil)
+		blur:Destroy()
 		gui:Destroy()
 	end
 	return self
@@ -112,7 +148,7 @@ function CounterMoment.play(o: Options)
 	local reduced = Motion.reduced()
 	local cover = curtain(o.gui, reduced)
 	local hidden: { Instance } = {}
-	local room: any = nil
+	local room = o.room
 	local session: any = nil
 
 	-- The shop, the summary and the blur behind them wait out of sight, and only what was hidden
@@ -125,7 +161,7 @@ function CounterMoment.play(o: Options)
 			end
 		end
 		for _, e in Lighting:GetChildren() do
-			if e:IsA("BlurEffect") and e.Enabled then
+			if e:IsA("BlurEffect") and e.Enabled and e.Name ~= "CounterCurtainBlur" then
 				e.Enabled = false
 				table.insert(hidden, e)
 			end
@@ -133,35 +169,39 @@ function CounterMoment.play(o: Options)
 	end
 
 	local function scene()
-		task.wait(CounterMoment.T.stamp)
-		cover.close()
-		local down = os.clock()
-		room = o.room()
 		local models = ReplicatedStorage:FindFirstChild("Models3D")
 		local clean = models and models:FindFirstChild("prop3d_order_counter")
 		if not room or not room.worn or not clean or not clean:IsA("MeshPart") then
 			return
 		end
-		hide()
+		local began = os.clock()
 		local finished = false
 		session = CounterRestore.start({
 			counter = room.counter,
 			clean = clean,
 			gui = o.gui,
 			percent = o.percent,
+			hold = true,
 			stay = true,
 			onDone = function(_skipped: boolean)
 				finished = true
 			end,
 		})
+		task.wait(CounterMoment.T.stamp)
+		cover.close()
+		o.stage()
+		hide()
+		cover.thin()
+		local down = os.clock()
 		while not session.prepared and not finished do
-			if os.clock() - down > CounterMoment.T.most then
+			if os.clock() - began > CounterMoment.T.most then
 				warn("[CounterMoment] the scene was not ready in time; the counter is simply restored")
 				return
 			end
 			task.wait()
 		end
 		task.wait(math.max(0, CounterMoment.T.least - (os.clock() - down)))
+		session.show()
 		cover.open()
 		while not finished do
 			task.wait()
@@ -174,9 +214,7 @@ function CounterMoment.play(o: Options)
 			warn("[CounterMoment] " .. tostring(err))
 		end
 		-- The room's own counter is the restored one before the scene's pieces go.
-		if room and room.restore then
-			room.restore()
-		end
+		room.restore()
 		if session then
 			pcall(session.destroy)
 		end

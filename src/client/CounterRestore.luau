@@ -60,6 +60,7 @@ export type Options = {
 	gui: Instance, -- where the restoration's own ScreenGui goes
 	zones: { string }?, -- which cabinets are scrubbed ("left", "centre", "right"); all when absent
 	studioMap: boolean?, -- read the paint map from the meshes in the place (RestoreKit.paintMap) even when the packed data is there
+	hold: boolean?, -- make the scene out of sight and wait for session.show()
 	plain: boolean?, -- leave out the hands-on part, as on a device without the mesh and image tools (for the checks)
 	pictureLimit: number?, -- paint on a picture at most this many pixels a side (the uploaded worn picture is 2048)
 	percent: number?, -- the patience bonus the ending card shows; 10 unless given
@@ -104,6 +105,8 @@ function CounterRestore.start(o: Options): any
 	-- On this side of the counter the room has no floor: a warm band grounds the counter and carries the buttons.
 	local floor = Ui.new("Frame", { Name = "Floor", BackgroundColor3 = Theme.Light.warmRoom, BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, -200, 1, 0), Size = UDim2.new(1, 400, 0, 0), ZIndex = 1, Parent = root })
 	Ui.new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.35, 0.3), NumberSequenceKeypoint.new(1, 0.12) }), Parent = floor })
+	-- And on past the safe area to the screen's own edge (a phone's home bar).
+	Ui.new("Frame", { Name = "FloorBelow", BackgroundColor3 = Theme.Light.warmRoom, BackgroundTransparency = 0.12, BorderSizePixel = 0, Position = UDim2.new(0, -200, 1, 0), Size = UDim2.new(1, 400, 0, 200), ZIndex = 1, Parent = root })
 
 	-- ------------------------------------------------------------------ the counter in view
 	local zFace = -0.46 * scale -- the cabinet fronts, in the counter's own space
@@ -140,6 +143,7 @@ function CounterRestore.start(o: Options): any
 	local cf0, fov0 = camera.CFrame, camera.FieldOfView
 	local cf1, fov1 = cf0, fov0
 	local perMetre = 100 -- screen px for a metre of the counter's front, once the camera has settled
+	local crown = math.huge -- where the worktop's far edge is then, in the gui's own px
 	local function aim()
 		local size = counter.Size
 		local view = camera.ViewportSize
@@ -149,6 +153,14 @@ function CounterRestore.start(o: Options): any
 		cf1 = CFrame.lookAt(eye, front)
 		fov1 = RestorePlan.fieldOfView(size.X, back, view.X / math.max(1, view.Y), RestorePlan.CAMERA.fill)
 		perMetre = view.X * RestorePlan.CAMERA.fill / (size.X / scale)
+		local function settled(p: Vector3): number
+			local at = cf1:PointToObjectSpace(cf * p)
+			return RestorePlan.screenY(-at.Y, -at.Z, view.Y, fov1)
+		end
+		-- The buttons stand under the counter, never on it.
+		local buttons = if view.Y < 478 then 64 else 76
+		cf1 *= CFrame.Angles(-RestorePlan.tilt(settled(Vector3.new(0, -size.Y / 2, -size.Z / 2)), view.Y - buttons, view.Y, fov1), 0, 0)
+		crown = settled(Vector3.new(0, size.Y / 2, size.Z / 2)) - GuiService:GetGuiInset().Y
 	end
 	aim()
 
@@ -171,7 +183,10 @@ function CounterRestore.start(o: Options): any
 		local view = root.AbsoluteSize
 		return if view.X > 0 and view.Y > 0 then view else camera.ViewportSize
 	end
-	local function say(text: string, style: Theme.LetterStyle, under: string)
+	-- still: put there again after a change of size, without its little jump.
+	local said: { text: string, style: Theme.LetterStyle }? = nil
+	local function say(text: string, style: Theme.LetterStyle, under: string, still: boolean?)
+		said = { text = text, style = style }
 		local view = viewSize()
 		if title then
 			title.root:Destroy()
@@ -183,7 +198,11 @@ function CounterRestore.start(o: Options): any
 			made.root:Destroy()
 			made = Widgets.lettering(scratch, text, math.max(18, math.floor(size * limit / made.w)), style, "Title")
 		end
+		-- The words and the pips under them stay clear of the worktop; on a low screen they go up
+		-- beside the top bar (its own buttons are at the sides).
+		local below = made.h / 2 + 26 + RestorePlan.pip(view.Y) * 1.2 + 6
 		local y = math.max(made.h / 2 + 8, view.Y * 0.13)
+		y = math.max(math.min(y, crown - below), made.h / 2 + 4 - GuiService:GetGuiInset().Y)
 		made.root.Position = UDim2.fromOffset(view.X / 2, y)
 		made.root.Rotation = -1.5
 		made.root.Parent = wordLayer
@@ -192,7 +211,7 @@ function CounterRestore.start(o: Options): any
 		hint.TextSize = if view.Y < 420 then Theme.Type.primary else 20
 		hint.Position = UDim2.fromOffset(view.X / 2, y + made.h / 2 + 2)
 		local grow = Motion.scale(made.root)
-		if reduced then
+		if reduced or still then
 			grow.Scale = 1
 		else
 			local began = Motion.now()
@@ -625,21 +644,28 @@ function CounterRestore.start(o: Options): any
 		end
 	end
 	-- A pip over the counter for each cabinet (a stand-in drawn here, until a star is supplied).
+	local function placePips()
+		local view = viewSize()
+		local px = RestorePlan.pip(view.Y)
+		local y = hint.Position.Y.Offset + 24 + px * 0.7
+		for i, pip in pips do
+			pip.at = UDim2.fromOffset(view.X / 2 + (i - (#pips + 1) / 2) * px * (1 + RestorePlan.PIPS.gap), y)
+			pip.px = px
+			pip.gui.Position = pip.at
+			pip.gui.Size = UDim2.fromOffset(px, px)
+		end
+	end
 	local function showPips()
 		if #pips > 0 then
 			return
 		end
-		local view = viewSize()
-		local P = RestorePlan.PIPS
-		local px = math.round(math.clamp(view.Y * P.size, P.min, P.max))
-		local y = hint.Position.Y.Offset + 24 + px * 0.7
-		for i = 1, #zones do
-			local at = UDim2.fromOffset(view.X / 2 + (i - (#zones + 1) / 2) * px * (1 + P.gap), y)
-			local g = Ui.new("Frame", { Name = "Pip", BackgroundColor3 = Theme.Colour.labelStroke, BackgroundTransparency = 0.6, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), Position = at, Size = UDim2.fromOffset(px, px), ZIndex = 4, Parent = wordLayer })
+		for _ = 1, #zones do
+			local g = Ui.new("Frame", { Name = "Pip", BackgroundColor3 = Theme.Colour.labelStroke, BackgroundTransparency = 0.6, BorderSizePixel = 0, AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = 4, Parent = wordLayer })
 			Ui.round().Parent = g
 			local edge = Ui.new("UIStroke", { Color = Theme.Colour.label, Thickness = 2, Transparency = 0.2, Parent = g })
-			table.insert(pips, { at = at, px = px, gui = g, edge = edge, grow = Motion.scale(g) })
+			table.insert(pips, { at = UDim2.new(), px = 0, gui = g, edge = edge, grow = Motion.scale(g) })
 		end
+		placePips()
 	end
 	local function lightPip()
 		pipsLit += 1
@@ -1090,17 +1116,27 @@ function CounterRestore.start(o: Options): any
 		aim()
 		layout()
 	end)
+	-- The gui learns its new size a moment after the camera does: buttons, words and pips follow it.
+	connect(root:GetPropertyChangedSignal("AbsoluteSize"), function()
+		aim()
+		layout()
+		if title and said then
+			say(said.text, said.style, hint.Text, true)
+			placePips()
+		end
+	end)
 
 	-- ------------------------------------------------------------------ every frame
 	local wasHeld = false
+	local waiting = o.hold == true
 	local last = Motion.now()
 	local function frame()
 		local now = Motion.now()
 		local raw = now - last
 		local dt = math.clamp(raw, 0, 0.1)
 		last = now
-		if not self.prepared then
-			return -- nothing moves until the pieces are ready
+		if not self.prepared or waiting then
+			return -- nothing moves until the pieces are ready and the scene is on screen
 		end
 		self.stats.frames = (self.stats.frames or 0) + 1
 		self.stats.dtMax = math.max(self.stats.dtMax or 0, dt)
@@ -1308,8 +1344,10 @@ function CounterRestore.start(o: Options): any
 		end
 		counter.LocalTransparencyModifier = 0
 		counter.Transparency = 0
-		camera.FieldOfView = fov0
-		camera.CFrame = cf0
+		if not waiting then
+			camera.FieldOfView = fov0
+			camera.CFrame = cf0
+		end
 	end
 
 	-- Skip: the same ending at once, from any point. Nothing about owning the counter depends
@@ -1358,6 +1396,22 @@ function CounterRestore.start(o: Options): any
 		enter("done")
 	end
 
+	-- Brings a held scene on screen: its clock starts here, from wherever the camera is now.
+	function self.show()
+		if not waiting then
+			return
+		end
+		waiting = false
+		cf0, fov0 = camera.CFrame, camera.FieldOfView
+		aim()
+		root.Visible = true
+		layout()
+		self.began = Motion.now()
+		phaseAt = self.began
+		last = self.began
+	end
+
+	root.Visible = not waiting
 	self.began = Motion.now()
 	self.phase = "enter"
 	phaseAt = self.began

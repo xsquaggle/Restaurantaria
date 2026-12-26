@@ -121,6 +121,13 @@ check("picture: oven stand-in until uploaded", ShopLines.picture(secondOven, leg
 check("picture: cups stand-in until uploaded", ShopLines.picture(portionCups, legacy), portionCups.art)
 check("picture: none at all", ShopLines.picture(jar, nothing), nil)
 
+check("picture: counter", ShopLines.picture(counter, all), "rst_hero_counter")
+-- The OWNED! stamp lies on the picture, also on one much wider than it is tall.
+check("stamp: a square picture", ShopLines.stampAt("shop_tip_jar", 448, 507), 0.74)
+check("stamp: no picture", ShopLines.stampAt(nil, 448, 507), 0.74)
+local onto = ShopLines.stampAt("rst_hero_counter", 448, 507)
+check("stamp: comes up onto the counter", onto > 0.5 and onto * 507 < 507 / 2 + 448 * 0.3 / 2, true)
+
 -- From a snapshot: the save's coins, the owned upgrades.
 local coins, b, level = ShopLines.fromSnapshot({ profile = { tips = 31 }, progress = { level = 4, upgrades = { tipJar = true, bench = false, awning = false } } })
 check("snapshot: level", level, 4)

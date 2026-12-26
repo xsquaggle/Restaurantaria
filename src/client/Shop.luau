@@ -204,7 +204,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 	-- The row of cards.
 	local gap, rowTop, rowH, cardW, footerH = L.gap, L.rowTop, L.rowH, L.cardW, L.footerH
 
-	type Card = { frame: Frame, buy: Widgets.Button, price: Widgets.Button, status: TextLabel, owned: Frame, well: ImageLabel, picture: ImageLabel, pending: boolean, stamp: Frame? }
+	type Card = { frame: Frame, buy: Widgets.Button, price: Widgets.Button, status: TextLabel, owned: Frame, well: ImageLabel, picture: ImageLabel, pending: boolean, art: string?, stamp: Frame? }
 	local cards: { [string]: Card } = {}
 	-- What each card was the last time the shop was drawn: nil before the first drawing, so a
 	-- card owned on arrival is stamped quietly and only a purchase made here gets its moment.
@@ -217,7 +217,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		local size = math.clamp(math.floor(math.min(wellW / 5.2, wellH / 3)), 18, 56)
 		local made = Widgets.lettering(scratch, "OWNED!", size, Theme.Lettering.stamp, "OwnedStamp")
 		scratch:Destroy()
-		made.root.Position = UDim2.fromScale(0.5, 0.74)
+		made.root.Position = UDim2.fromScale(0.5, ShopLines.stampAt(entry.art, wellW, wellH))
 		made.root.Rotation = -7
 		made.root.ZIndex = 4
 		made.root.Parent = entry.well
@@ -264,7 +264,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 						Motion.pop(markScale, 1.9, 0.92, 0.28)
 						Motion.pop(Motion.scale(entry.frame), 1, 1.03, 0.26)
 						Shine.burst(nil, entry.well, {
-							at = UDim2.fromScale(0.5, 0.74),
+							at = mark.Position,
 							count = 10,
 							from = px * 0.6,
 							to = px * 2.4,
@@ -382,7 +382,7 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		local check = Ui.new("ImageLabel", { Name = "Check", LayoutOrder = 1, BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, ImageColor3 = OWNED, Size = UDim2.fromOffset(footerH * 0.6, footerH * 0.6), Parent = owned })
 		Art.apply(check, "icon_save_check_mark")
 		Ui.text({ Name = "Word", LayoutOrder = 2, Text = "Owned", FontFace = Theme.Font.display, TextSize = textMain, TextColor3 = OWNED, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromScale(0, 1), TextWrapped = false, Parent = owned })
-		entry = { frame = card, buy = buy, price = price, status = status, owned = owned, well = well, picture = picture, pending = false }
+		entry = { frame = card, buy = buy, price = price, status = status, owned = owned, well = well, picture = picture, pending = false, art = pictureName }
 		cards[upgrade.id] = entry
 	end
 

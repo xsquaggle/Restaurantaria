@@ -1498,11 +1498,11 @@ function ctx.restoreCounter(ok: boolean)
 	require(script.Parent.CounterMoment).play({
 		gui = player.PlayerGui,
 		percent = Progression.percent(Progression.UpgradeById.counter.effect.patienceShare or 0),
-		room = function(): any
+		room = ui.stations.Order.room,
+		stage = function()
 			if ctx.station ~= "Order" then
 				ctx.switchTo("Order", true)
 			end
-			return ui.stations.Order.room
 		end,
 		done = function()
 			local rebuild = ctx.rebuildDue

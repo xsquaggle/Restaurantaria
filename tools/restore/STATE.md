@@ -1,19 +1,30 @@
 # Counter restoration: where it stands
 
-26 December 2026, 20:08 UTC. Branch `claude/project-thread-ookma5`. The section below is current; everything after it is the history of 24 December.
+26 December 2026, 20:36 UTC. Branch `claude/project-thread-ookma5`. The two sections below are current; everything after them is the history of 24 December.
+
+**The counter is sold and played (in the place: private version 105, not published; 104 is the celebration alone, 102 the state before it).**
+
+- Sold in the shop, page 2: `counter`, "Restore counter", 180 coins, level 4. Both numbers are PROPOSALS, not approved by Lawson. The server decides and saves it like every other upgrade (an id in the save's existing `upgrades` list; no new saved field). It counts as a thing bought for the star goals, like the others.
+- `patienceShare = 0.1`: the shift's patience is (150 s + bench + perks, after the day's card) x 1.1, once. Read from the server's own snapshot in play: 176 s for every guest with the bench (160 without the counter).
+- The room shows the worn counter until the save owns it (`OrderRoom`), then the clean one. A reload or a new day shows the clean one and plays nothing.
+- `CounterMoment.play` runs the scene from the purchase: the shop's own thanks, the worn room out of focus with the sponge and "LET'S FIX IT UP!" (words are a proposal) for about 3 seconds while the pieces are made out of sight, then board, scrub, celebration, and back to the shop on the page it was left. The purchase is already saved by then, so Skip, a fault or a closed game loses nothing.
+- Players whose game may not use the mesh and image tools get the light-only version: the counter restores itself and the same celebration follows (run once with `plain = true`).
+- Seen in Studio, memory store: bought from the Cut and the Order station at 1918x1080, scrub by hand, celebration, Continue, next day; bought and skipped at 667x374; reduced motion with the window changed from 667x374 to 1918x1080 in the middle of the scrub; the whole scene with the hold button at 705x338 (samsung_galaxy_a06). No error or warning in the console.
+- Fixed on the way: words, pips and buttons follow a change of window size; on a very low phone the camera tips so the counter stands above the buttons and the words above the worktop, and the warm floor reaches the screen's edge; the OWNED! stamp lies on the counter's wide picture.
+- The four small-screen fixes of `claude/project-thread-33cu3y` are merged and were seen at their sizes.
+- Not done: a real phone; the live game with other players' permissions; sounds; the items under "Not done" below that are still open.
 
 **The celebration (Lawson's brief, 26 Dec 19:24 UTC): replaces the ending card of 24 December.** The scrubbed counter is the hero; the panel arrives behind it; Shift Complete is the house style it is built from.
 
 - Built: `src/client/RestoreReveal.luau` (rewritten), beats, layout and cues in `RestorePlan.luau` (`REVEAL`, `HERO`, `revealLayout`, `CUE`), the hand-over in `CounterRestore.luau`, six picture ids `rst_*` in `src/shared/Assets.luau`. It reuses `Widgets.lettering`, `Widgets.button`, `Shine`, `Motion`, `MotionPlan`, `Theme` and Shift Complete's panel art and light. The medallions, boxed before-and-after, meter, turning rays and small button are gone.
 - The counter on the panel is a picture made in Blender from the approved clean counter, laid exactly over the room's counter, wiped in under the shine, and then the room's own counter is hidden until the card closes, so two are never seen. If its picture id is missing a ViewportFrame of the real mesh stands in (run once with all six ids removed: complete, no fault, only the emblem's place is empty).
 - Pictures, uploaded with Lawson's written yes (26 Dec 19:37 UTC, those six only): hero counter, its polish layer, its glow; Astra's sponge emblem, patience icon and bubble.
-- In the place: private versions 103 and 104 (104 is current; 102 is the rollback). Nothing published. The modules there are `tools/restore/proof/strip.py` copies without comments and with an empty paint table (runs need `studioMap = true`); no game script starts the scene, so players meet nothing new.
+- In the place: private versions 103 and 104 (104 is current; 102 is the rollback). Nothing published. The modules there are `tools/restore/proof/strip.py` copies without comments and with an empty paint table (runs need `studioMap = true`); up to version 104 no game script started the scene.
 - Seen in Studio on the memory store: full runs at 1918x1080 (button hold and a hand-dragged scrub) and 667x374, short runs on iphone_16_pro and ipad_10th_generation. Continue by click, Space and controller B; a tap or Space in the middle of the celebration (jumps to the finished card); Skip from the board; reduced motion (no flight, bounce or particles; the same finished card, complete in the frame it appears). After each: no fault, blur and card gone, camera back, nothing left in the world, only the save line in the console. Longest frame in the celebration 32 ms on this PC, which says nothing about a phone.
 - Checks: 66 of the new beat and layout checks passed inside Studio; the style gate passed here. The rest of the offline suite needs a cloud run.
 
 **Not done**
 
-- The purchase. Nothing sells the counter, saves it or gives the +10% patience yet: `captures/counter-restoration-INTEGRATION-NOTE-2026-12-24.md` in the work folder (upgrade `counter`, 180 coins, level 4, `patienceShare = .10`). The card states the benefit; the game does not yet apply it.
 - A real phone; controller B in the middle of the celebration; sounds (the cues use the kit's thump, tick and note).
 - Still drawn in code in the scrub, waiting for Astra: the sponge under the hand, the suds, the three progress pips.
 - For Lawson's eye: the counter picture is plain (flat faces, soft grey handles). A richer render needs his OK for one more upload.

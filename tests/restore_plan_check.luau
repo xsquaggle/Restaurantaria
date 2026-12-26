@@ -278,6 +278,15 @@ do
 	local halfWide = math.atan(math.tan(math.rad(fov) / 2) * 16 / 9)
 	near("14 studs across 90% of a 16:9 screen", 14 / 2 / (22 * math.tan(halfWide)), 0.9, 1e-6)
 	check("a narrow lens, as the room's own", fov > 15 and fov < 35, true)
+	-- On a low screen the camera tips down until the counter's foot is above the buttons.
+	local foot = RestorePlan.screenY(3, 22, 338, 19)
+	local tip = RestorePlan.tilt(foot, 274, 338, 19)
+	local ahead, down = 22 * math.cos(tip) + 3 * math.sin(tip), 3 * math.cos(tip) - 22 * math.sin(tip)
+	check("the foot starts behind the buttons", foot > 274, true)
+	near("tipped, it lands on the line asked for", RestorePlan.screenY(down, ahead, 338, 19), 274, 1e-6)
+	check("a foot that is clear is left alone", RestorePlan.tilt(200, 274, 338, 19), 0)
+	check("a pip on a phone", RestorePlan.pip(280), 22)
+	check("a pip on a desktop", RestorePlan.pip(1022), 44)
 end
 
 -- The mix: nothing in the restoration is louder than a button press.

@@ -641,6 +641,10 @@ end
 -- A pip over the counter for each cabinet, lit as it comes clean: share of the screen's height,
 -- its limits in px, the gap as a share of a pip, and the stagger of their hop at the finish.
 RestorePlan.PIPS = { size = 0.05, min = 22, max = 44, gap = 0.5, stagger = 0.08 }
+function RestorePlan.pip(height: number): number
+	local P = RestorePlan.PIPS
+	return math.round(math.clamp(height * P.size, P.min, P.max))
+end
 
 -- Light ticks in the hand on a phone or a gamepad: milliseconds and strength.
 RestorePlan.BUZZ = {
@@ -758,6 +762,21 @@ RestorePlan.CAMERA = { fill = 0.9, aimDown = -0.086 }
 function RestorePlan.fieldOfView(width: number, back: number, aspect: number, fill: number): number
 	local halfWide = math.atan(width / 2 / fill / back)
 	return math.deg(2 * math.atan(math.tan(halfWide) / aspect))
+end
+
+-- How far down the screen (px) a point lands, `down` below and `ahead` in front of the camera.
+function RestorePlan.screenY(down: number, ahead: number, height: number, fov: number): number
+	return height / 2 * (1 + down / ahead / math.tan(math.rad(fov) / 2))
+end
+
+-- How far the camera tips down (radians) to bring a point from `foot` px up to `limit` px: on a
+-- low screen the counter's foot would stand behind the buttons. 0 where it is clear already.
+function RestorePlan.tilt(foot: number, limit: number, height: number, fov: number): number
+	if foot <= limit then
+		return 0
+	end
+	local k = math.tan(math.rad(fov) / 2) / (height / 2)
+	return math.atan((foot - height / 2) * k) - math.atan((limit - height / 2) * k)
 end
 
 -- Sound: every cue of the restoration with its voice, pitch and gain, in one place so the mix

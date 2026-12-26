@@ -144,6 +144,18 @@ function ShopLines.layout(areaX: number, areaY: number, compact: boolean): Layou
 	}
 end
 
+-- Where the OWNED! stamp sits, as a share of the well's height: across the lower part of the
+-- picture. A picture much wider than it is tall (its height over its width, here) fills only the
+-- middle of the well, so the stamp comes up onto it.
+ShopLines.FLAT = { rst_hero_counter = 0.3 } :: { [string]: number }
+function ShopLines.stampAt(picture: string?, wellW: number, wellH: number): number
+	local flat = if picture then ShopLines.FLAT[picture] else nil
+	if not flat then
+		return 0.74
+	end
+	return math.min(0.74, 0.5 + 0.27 * wellW * flat / wellH)
+end
+
 -- The live progress the shop reads from a snapshot: the save's coins, the upgrades owned and the
 -- player's level.
 function ShopLines.fromSnapshot(snap: any): (number, Progression.Business, number)
