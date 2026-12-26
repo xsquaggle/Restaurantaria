@@ -189,7 +189,8 @@ function ShiftService.newShift(player: Player): Shift
 		ingredients = Recipes.ingredientsFor(menu),
 		customerCount = DayCards.guests(card, customerCountFor(player, effects), #Config.Shift.arrivals),
 		effects = effects,
-		patience = DayCards.patience(card, Config.Patience.seconds + effects.patience),
+		-- The bench, the perks and the day's card first; the restored counter's share of it all last.
+		patience = DayCards.patience(card, Config.Patience.seconds + effects.patience) * effects.patienceTimes,
 		startedAt = now() + (if card then Config.Shift.cardHold else 0),
 		nextArrival = 1,
 		nextId = 1,

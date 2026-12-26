@@ -23,10 +23,9 @@ local ScreenArea = require(script.Parent.ScreenArea)
 local OrderRoom = {}
 
 local COUNTER = "prop3d_order_counter"
--- The inherited counter: the same mesh and size with a worn finish. It is shown when
--- ReplicatedStorage's "CounterState" attribute is "worn" and the model is in Models3D;
--- otherwise the clean, restored counter is. Until restoration purchases exist the attribute
--- is set by hand in Studio.
+-- The inherited counter: the same size with a worn finish. It stands in the room until the save
+-- owns the "counter" upgrade (Progression.Upgrades), then the clean, restored one does. In
+-- Studio, ReplicatedStorage's "CounterState" attribute ("worn" or "clean") shows either.
 local WORN_COUNTER = "prop3d_order_counter_worn"
 -- The coin shop's room upgrades (Progression.Upgrades), each its own piece so each purchase
 -- shows on its own (roadmap 2026-12-01, section 7). Each is a MeshPart in Models3D, built in
@@ -84,17 +83,17 @@ function OrderRoom.available(): boolean
 	return Model3D.has(COUNTER)
 end
 
-local function counterName(): string
-	if ReplicatedStorage:GetAttribute("CounterState") == "worn" and Model3D.has(WORN_COUNTER) then
-		return WORN_COUNTER
-	end
-	return COUNTER
+local function counterName(owned: boolean): string
+	local forced = ReplicatedStorage:GetAttribute("CounterState")
+	local worn = if forced == "worn" then true elseif forced == "clean" then false else not owned
+	return if worn and Model3D.has(WORN_COUNTER) then WORN_COUNTER else COUNTER
 end
 
 -- ctx: the station context; container: the station's frame (its absolute rect is the work
 -- surface). Returns nil when the model is missing.
 function OrderRoom.new(ctx: any, container: GuiObject): any
-	local name = counterName()
+	local owned = ctx.snapshot and ctx.snapshot.progress and ctx.snapshot.progress.upgrades or {}
+	local name = counterName(owned.counter == true)
 	local size = Model3D.size(name) :: Vector3
 	local folder = Instance.new("Folder")
 	folder.Name = "OrderRoom"
@@ -111,7 +110,6 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 	-- The upgrades this save owns, each exactly once, at its place: the imported model, or its
 	-- declared stand-in card while the model is missing. pieces: what stands where (centre and
 	-- size in world studs), for the station's own use (the tip jar's first coin).
-	local owned = ctx.snapshot and ctx.snapshot.progress and ctx.snapshot.progress.upgrades or {}
 	local pieces: { [string]: { centre: Vector3, size: Vector3, standIn: boolean } } = {}
 	local cards: { ImageLabel } = {}
 	for id, modelName in OrderRoom.UPGRADE_MODELS do
@@ -223,7 +221,24 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 	folder.Parent = workspace
 
 	local camera = workspace.CurrentCamera
-	local room = { line = 0, folder = folder, origin = ORIGIN, size = size, pieces = pieces }
+	-- counter: the one standing in the room; worn: it is the inherited one.
+	local room = { line = 0, folder = folder, origin = ORIGIN, size = size, pieces = pieces, counter = counter, worn = name == WORN_COUNTER }
+
+	-- The restored counter takes the worn one's place, in the same spot.
+	function room.restore()
+		if not room.worn then
+			return
+		end
+		local clean = Model3D.build(COUNTER)
+		if not clean then
+			return
+		end
+		local old = room.counter
+		clean.CFrame = CFrame.new(old.Position) * clean.CFrame.Rotation
+		clean.Parent = folder
+		room.counter, room.worn = clean, false
+		old:Destroy()
+	end
 
 	-- Solve the camera so the counter spans the work surface (plus bleed) and its far top
 	-- edge lands on LINE of the work surface's height.

@@ -19,21 +19,24 @@ end
 
 local jar, bench, awning = Progression.UpgradeById.tipJar, Progression.UpgradeById.bench, Progression.UpgradeById.awning
 local secondOven, portionCups = Progression.UpgradeById.secondOven, Progression.UpgradeById.portionCups
+local counter = Progression.UpgradeById.counter
 local order = {}
 for i, u in Progression.Upgrades do
 	order[i] = u.id
 	check("order: by price, " .. u.id, i == 1 or u.price >= Progression.Upgrades[i - 1].price, true)
 end
-check("order", table.concat(order, " "), "tipJar bench secondOven awning portionCups")
+check("order", table.concat(order, " "), "tipJar bench secondOven awning portionCups counter")
 check("pages of three", ShopLines.pages(), 2)
 check("a full page fills the row", ShopLines.place(1) .. " " .. ShopLines.place(2) .. " " .. ShopLines.place(3), "1 2 3")
-check("a page of two stands in the middle", ShopLines.place(4) .. " " .. ShopLines.place(5), "1.5 2.5")
+check("the second page is full too", ShopLines.place(4) .. " " .. ShopLines.place(5) .. " " .. ShopLines.place(6), "1 2 3")
 check("names", jar.name .. "|" .. bench.name .. "|" .. awning.name, "Tip jar|Waiting bench|Striped awning")
 check("benefit: jar", Progression.benefit(jar.effect), "+1 coin per pizza")
 check("benefit: bench", Progression.benefit(bench.effect), "+10 seconds of patience")
 check("benefit: awning", Progression.benefit(awning.effect), "+1 guest per shift")
 check("benefit: second oven", Progression.benefit(secondOven.effect), "Bake two pizzas at once")
 check("benefit: portion cups", Progression.benefit(portionCups.effect), "Trays show what's left")
+check("benefit: counter", Progression.benefit(counter.effect), "+10% customer patience")
+check("benefit: a share as a percent", Progression.percent(0.1) .. " " .. Progression.percent(0.15), "10 15")
 check("benefit: bigger tips matches the jar wording", Progression.benefit(Progression.PerkById.biggerTips.effect), "+1 coin per pizza")
 check("benefit: plural", Progression.benefit({ coins = 2 }), "+2 coins per pizza")
 
@@ -42,6 +45,10 @@ local e = Progression.effects({ upgrades = { "tipJar", "bench", "awning" }, perk
 check("applied: jar coins", e.jarCoins, jar.effect.coins)
 check("applied: bench seconds", e.patience, bench.effect.patience)
 check("applied: awning guests", e.guests, awning.effect.guests)
+check("applied: no share of patience without the counter", e.patienceTimes, 1)
+local c = Progression.effects({ upgrades = { "counter" }, perks = {} })
+check("applied: the counter is a tenth more patience", c.patienceTimes, 1 + counter.effect.patienceShare)
+check("applied: and nothing else", string.format("%d %d %d %d", c.extraCoins, c.patience, c.guests, c.ovens), "0 0 0 0")
 check("applied: no oven repaired", e.ovens, 0)
 check("applied: second oven", Progression.effects({ upgrades = { "secondOven" }, perks = {} }).ovens, 1)
 
@@ -84,6 +91,15 @@ v = ShopLines.cardView(none, secondOven.price - 5, secondOven, 2)
 check("level 2: wallet decides", v.status, "Need 5 more")
 v = ShopLines.cardView({ upgrades = { "secondOven" }, perks = {} }, 0, secondOven, 1)
 check("owned below its level", v.state, "owned")
+
+v = ShopLines.cardView(none, 500, counter, 3)
+check("level 3: counter words", v.status, "Opens at level 4")
+v = ShopLines.cardView(none, counter.price - 1, counter, 4)
+check("level 4: counter one short", v.status, "Need 1 more")
+v = ShopLines.cardView(none, counter.price, counter, 4)
+check("level 4: counter can be bought", v.canBuy, true)
+v = ShopLines.cardView({ upgrades = { "counter" }, perks = {} }, 500, counter, 4)
+check("counter owned: not sold again", v.state .. " " .. tostring(v.canBuy), "owned false")
 
 -- Card pictures (audit v49 AR-64/65): the new art once uploaded, else the stand-in, else none;
 -- the jar, bench and awning keep their own pictures.

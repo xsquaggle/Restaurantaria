@@ -5,8 +5,9 @@
 -- +10% patience are the server's, and nothing here can change them. Whatever happens in here
 -- (skip, an error, a missing piece) ends on the same counter.
 --
--- MILESTONE A (24 Dec 2026): the board and the right cabinet. The rest of the sequence
--- (the other two cabinets, the hardware, the avatar's wipe, the reveal) is not built yet.
+-- In order: the board, the three cabinets, one wipe over what is left, and the celebration
+-- (RestoreReveal). CounterMoment starts it from the purchase. On a device that cannot make the
+-- pieces or the paint the counter is restored by the light alone; the celebration is the same.
 --
 -- What is supplied art and what is a stand-in:
 --  * the counter, the board, the screws and every colour on them: the approved worn model and
@@ -58,7 +59,8 @@ export type Options = {
 	clean: MeshPart, -- the clean counter (its picture is read; it is not moved or changed)
 	gui: Instance, -- where the restoration's own ScreenGui goes
 	zones: { string }?, -- which cabinets are scrubbed ("left", "centre", "right"); all when absent
-	studioMap: boolean?, -- read the paint map from the meshes in the place (RestoreKit.paintMap), not from the packed data
+	studioMap: boolean?, -- read the paint map from the meshes in the place (RestoreKit.paintMap) even when the packed data is there
+	plain: boolean?, -- leave out the hands-on part, as on a device without the mesh and image tools (for the checks)
 	pictureLimit: number?, -- paint on a picture at most this many pixels a side (the uploaded worn picture is 2048)
 	percent: number?, -- the patience bonus the ending card shows; 10 unless given
 	onDone: ((skipped: boolean) -> ())?,
@@ -398,7 +400,20 @@ function CounterRestore.start(o: Options): any
 		end
 	end
 
+	-- Making the scene is a second or two of work: it is done in slices, so whatever covers it
+	-- keeps moving.
+	local slice = os.clock()
+	local function breathe()
+		if os.clock() - slice > 0.02 then
+			task.wait()
+			slice = os.clock()
+		end
+	end
+
 	local function prepare()
+		if o.plain then
+			return
+		end
 		local began = os.clock()
 		local wornLook = counter:FindFirstChildOfClass("SurfaceAppearance")
 		local cleanLook = o.clean:FindFirstChildOfClass("SurfaceAppearance")
@@ -422,8 +437,8 @@ function CounterRestore.start(o: Options): any
 		end
 		self.stats.picture = size
 		if image and wornPixels and cleanPixels then
-			local blob = if o.studioMap then RestoreKit.paintMap(counter, o.clean) else nil
-			local built = RestorePaint.build(blob or decode(), size, math.ceil(Data.texels * 1.12 * (size / Data.atlas) ^ 2) + 4096)
+			local blob = if o.studioMap or Data.blob == "" then RestoreKit.paintMap(counter, o.clean, breathe) else nil
+			local built = RestorePaint.build(blob or decode(), size, math.ceil(Data.texels * 1.12 * (size / Data.atlas) ^ 2) + 4096, breathe)
 			RestorePaint.bind(built, wornPixels, cleanPixels, cleanSize)
 			map, picture = built, image
 			self.stats.texels = built.count
@@ -674,11 +689,15 @@ function CounterRestore.start(o: Options): any
 	-- The front becomes the approved clean counter itself, with its own faces and maps; the worn wooden
 	-- top stays. The crooked door, its hinges and the shelf's plank go with the old front.
 	local function renew()
-		if renewed or not front or not kit then
+		if renewed or not front then
 			return
 		end
 		renewed = true
 		front.Transparency = 0
+		if not kit then
+			counter.Transparency = 1
+			return
+		end
 		kit.body.Transparency = 1
 		if kit.details then
 			kit.details.Transparency = 1
@@ -724,6 +743,14 @@ function CounterRestore.start(o: Options): any
 			end
 		end
 	end
+	-- The board and what held it, gone at once; the hinges and other hardware stay as they are.
+	local function dropBoard()
+		if kit then
+			for _, piece in { kit.board, kit.shadow, kit.screws[1], kit.screws[2] } do
+				(piece :: BasePart).Transparency = 1
+			end
+		end
+	end
 	local function clearWords()
 		skip.frame.Visible = false
 		hint.Text = ""
@@ -766,6 +793,9 @@ function CounterRestore.start(o: Options): any
 			sponge.Visible = false
 			pointer = nil
 			held = false
+			if not map then
+				dropBoard()
+			end
 			renew()
 			clearWords()
 			buzz("done")
@@ -1086,7 +1116,9 @@ function CounterRestore.start(o: Options): any
 		floor.Size = UDim2.new(1, 400, 0, math.max(0, viewSize().Y - local2(cf * Vector3.new(0, -counter.Size.Y / 2, -counter.Size.Z / 2)).Y + 18))
 
 		if self.phase == "enter" and now - phaseAt >= T.enter + T.look and self.prepared then
-			enter("board")
+			-- Without the paint there is nothing to scrub: the light restores the counter by itself,
+			-- and the celebration is the same.
+			enter(if map then "board" else "finish")
 		elseif self.phase == "board" and rig then
 			for _, name in RestorePlan.rigStep(rig, dt) do
 				event(name)
@@ -1302,12 +1334,7 @@ function CounterRestore.start(o: Options): any
 		self.skipped = true
 		pointer = nil
 		held = false
-		if kit then
-			-- The board and what held it go; the hinges and other hardware stay as they are.
-			for _, piece in { kit.board, kit.shadow, kit.screws[1], kit.screws[2] } do
-				piece.Transparency = 1
-			end
-		end
+		dropBoard()
 		renew()
 		if map then
 			RestorePaint.wipe(map, RestorePaint.FRONT, -wipeHi, -wipeLo, 1)
@@ -1349,6 +1376,22 @@ function CounterRestore.start(o: Options): any
 		if not ok then
 			warn("[CounterRestore] prepare: " .. tostring(err))
 			self.fault = tostring(err)
+		end
+		if not kit and not front then
+			-- No pieces to work with: the restored counter itself takes the worn one's place at the end.
+			local whole = o.clean:Clone()
+			whole.Name = "RestoredCounter"
+			whole.Anchored, whole.CanCollide = true, false
+			whole.CFrame = counter.CFrame
+			whole.Transparency = 1
+			whole.Parent = counter.Parent
+			front = whole
+		end
+		if destroyed then
+			-- Given up on while it was being made: nothing of it stays.
+			destroyed = false
+			self.destroy()
+			return
 		end
 		-- The show starts now: the pieces were made before anything moved.
 		self.began = Motion.now()

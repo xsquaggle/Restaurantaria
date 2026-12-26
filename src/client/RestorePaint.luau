@@ -80,7 +80,7 @@ end
 -- per triangle 18 f32: its three corners in the worn picture (0..1, from the top left), on the
 -- counter's plane (metres), and in the clean picture; then a u32 zone, 4 = the top).
 -- size: the side of the worn picture as it will be shown. capacity: the most texels to hold.
-function RestorePaint.build(blob: buffer, size: number, capacity: number): Map
+function RestorePaint.build(blob: buffer, size: number, capacity: number, breathe: (() -> ())?): Map
 	assert(buffer.readstring(blob, 0, 4) == "PPT1", "not a paint map")
 	local n = buffer.readu32(blob, 4)
 	local claim = buffer.create(size * size)
@@ -95,6 +95,9 @@ function RestorePaint.build(blob: buffer, size: number, capacity: number): Map
 	for pass = 1, 2 do
 		local margin = if pass == 1 then 0.001 else RestorePaint.FAT
 		for t = 0, n - 1 do
+			if breathe and t % 32 == 0 then
+				breathe()
+			end
 			local o = HEADER + t * RECORD
 			local x0, y0 = buffer.readf32(blob, o) * size, buffer.readf32(blob, o + 4) * size
 			local x1, y1 = buffer.readf32(blob, o + 8) * size, buffer.readf32(blob, o + 12) * size
@@ -179,6 +182,9 @@ function RestorePaint.build(blob: buffer, size: number, capacity: number): Map
 
 	local noise = buffer.create(count)
 	for i = 0, count - 1 do
+		if breathe and i % 8192 == 0 then
+			breathe()
+		end
 		local v = blotch(buffer.readf32(ea, i * 4), buffer.readf32(eb, i * 4), buffer.readu32(idx, i * 4))
 		buffer.writeu8(noise, i, math.floor(math.clamp(v, 0, 1) * 255))
 	end

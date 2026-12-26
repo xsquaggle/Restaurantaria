@@ -96,14 +96,22 @@ end
 -- shift (guests). The benefit line the player reads is written from these same numbers
 -- (Progression.benefit), so the offer and the applied effect can never differ (Astra Reply 24).
 -- ovens: broken ovens put back to work. counts: each tray shows how many pieces the ticket still
--- needs (a kitchen help; it changes no grade).
-export type Effect = { coins: number?, patience: number?, guests: number?, ovens: number?, counts: boolean? }
+-- needs (a kitchen help; it changes no grade). patienceShare: a share more of a guest's whole
+-- patience (0.1 is a tenth), put on last, over the seconds and the day's card.
+export type Effect = { coins: number?, patience: number?, guests: number?, ovens: number?, counts: boolean?, patienceShare: number? }
+
+-- A share as the whole percent the player reads (0.1 is 10).
+function Progression.percent(share: number): number
+	return math.floor(share * 100 + 0.5)
+end
 
 function Progression.benefit(e: Effect): string
 	if e.coins then
 		return string.format("+%d coin%s per pizza", e.coins, if e.coins == 1 then "" else "s")
 	elseif e.patience then
 		return string.format("+%d seconds of patience", e.patience)
+	elseif e.patienceShare then
+		return string.format("+%d%% customer patience", Progression.percent(e.patienceShare))
 	elseif e.guests then
 		return string.format("+%d guest%s per shift", e.guests, if e.guests == 1 then "" else "s")
 	elseif e.ovens then
@@ -132,6 +140,9 @@ Progression.Upgrades = {
 	{ id = "secondOven", name = "Second oven", price = 80, level = 2, effect = { ovens = 1 }, art = "prop_oven" },
 	{ id = "awning", name = "Striped awning", price = 120, effect = { guests = 1 }, art = "shop_striped_awning" },
 	{ id = "portionCups", name = "Portion cups", price = 160, level = 3, effect = { counts = true }, art = "tray_pepperoni" },
+	-- The worn counter restored by hand (Lawson's brief, 24 and 26 Dec 2026: +10% patience, no
+	-- coins). Price and level are proposals. The card shows the restored counter's own picture.
+	{ id = "counter", name = "Restore counter", price = 180, level = 4, effect = { patienceShare = 0.1 }, art = "rst_hero_counter" },
 } :: { Upgrade }
 
 -- The perk choice on every level-up: one of three, applied from the next shift. A perk can
@@ -226,16 +237,18 @@ end
 
 -- What the upgrades and perks do to a shift. Coins are per pizza served; patience is seconds
 -- added to every guest's patience; guests are added to a shift after the tutorial.
--- ovens: repaired ones, on top of Config.Oven.startWorking.
-export type Effects = { extraCoins: number, jarCoins: number, perkCoins: number, patience: number, guests: number, ovens: number }
+-- ovens: repaired ones, on top of Config.Oven.startWorking. patienceTimes: what a guest's
+-- patience is multiplied by once everything else is in it (1 with no share owned).
+export type Effects = { extraCoins: number, jarCoins: number, perkCoins: number, patience: number, guests: number, ovens: number, patienceTimes: number }
 function Progression.effects(b: Business?): Effects
-	local out = { extraCoins = 0, jarCoins = 0, perkCoins = 0, patience = 0, guests = 0, ovens = 0 }
+	local out = { extraCoins = 0, jarCoins = 0, perkCoins = 0, patience = 0, guests = 0, ovens = 0, patienceTimes = 1 }
 	for _, u in Progression.Upgrades do
 		if Progression.owns(b, u.id) then
 			out.jarCoins += u.effect.coins or 0
 			out.patience += u.effect.patience or 0
 			out.guests += u.effect.guests or 0
 			out.ovens += u.effect.ovens or 0
+			out.patienceTimes += u.effect.patienceShare or 0
 		end
 	end
 	for _, p in Progression.Perks do

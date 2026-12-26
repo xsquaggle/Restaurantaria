@@ -258,6 +258,11 @@ local ctx: any = {
 	met = {} :: { [string]: boolean },
 	-- When the save was last told of each (ctx.meet), so a refused or lost write is sent again.
 	meetAt = {} :: { [string]: number },
+	-- The counter has been paid for and is about to be, or is being, restored by hand; and that
+	-- scene is on screen, with a layout rebuild it is holding back.
+	restoreDue = nil :: boolean?,
+	restoring = nil :: boolean?,
+	rebuildDue = nil :: boolean?,
 }
 
 -- The welcome of a newly bought upgrade was met (the tip jar's first coin, tapped): not again
@@ -461,6 +466,11 @@ ctx.openShop = function(page: number?)
 	end
 	local k = ui.cardScale
 	ctx.shop = Shop.open(ui.summary, ui.root.AbsoluteSize - Vector2.new(0, ui.cardTop), ctx.compact, snap, function(id: string, done: (boolean) -> ())
+		-- The counter is restored by hand (CounterMoment): until that is over the room keeps the
+		-- worn one. Only a purchase starts it; a save that already owns it just has it.
+		if id == "counter" then
+			ctx.restoreDue = true
+		end
 		ctx.send("buyUpgrade", { id = id }, function(ok: boolean)
 			if ok and id == "secondOven" then
 				ctx.freshOven = true
@@ -469,6 +479,9 @@ ctx.openShop = function(page: number?)
 				ctx.fresh[id] = true
 			end
 			done(ok)
+			if id == "counter" then
+				ctx.restoreCounter(ok)
+			end
 		end)
 	end, function()
 		ctx.shop = nil
@@ -641,6 +654,11 @@ local function background(name: string): Frame
 end
 
 local function buildLayout()
+	if ctx.restoring then
+		-- The counter in this room is being restored: the new layout follows when that is over.
+		ctx.rebuildDue = true
+		return
+	end
 	local shop = ctx.shop
 	local shopPage = if shop and shop.root.Parent and not shop.root:GetAttribute("Closing") then shop.page() else nil
 	destroyLayout()
@@ -1464,6 +1482,36 @@ function ctx.switchTo(name: string, how: (boolean | string)?)
 			ctx.station = name
 			showStation(name)
 			ctx.refresh()
+		end,
+	})
+end
+
+-- The counter was bought (ok) or refused. Bought: it is restored by hand in the Order room,
+-- over the shop, which is there again afterwards at the same page.
+function ctx.restoreCounter(ok: boolean)
+	if not ok or not ui or not ui.stations.Order.room or ctx.restoring then
+		ctx.restoreDue = nil
+		ctx.refresh()
+		return
+	end
+	ctx.restoring = true
+	require(script.Parent.CounterMoment).play({
+		gui = player.PlayerGui,
+		percent = Progression.percent(Progression.UpgradeById.counter.effect.patienceShare or 0),
+		room = function(): any
+			if ctx.station ~= "Order" then
+				ctx.switchTo("Order", true)
+			end
+			return ui.stations.Order.room
+		end,
+		done = function()
+			local rebuild = ctx.rebuildDue
+			ctx.restoring, ctx.restoreDue, ctx.rebuildDue = nil, nil, nil
+			if rebuild then
+				buildLayout()
+			else
+				ctx.refresh()
+			end
 		end,
 	})
 end

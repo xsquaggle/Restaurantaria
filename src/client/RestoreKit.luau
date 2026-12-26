@@ -346,7 +346,7 @@ function RestoreKit.front(clean: MeshPart, like: MeshPart, held: { EditableMesh 
 	RestoreKit.wear(part, clean)
 	return part
 end
-function RestoreKit.paintMap(worn: MeshPart, clean: MeshPart): buffer?
+function RestoreKit.paintMap(worn: MeshPart, clean: MeshPart, breathe: (() -> ())?): buffer?
 	local ok, wm, cm = pcall(function()
 		return AssetService:CreateEditableMeshAsync(worn.MeshContent), AssetService:CreateEditableMeshAsync(clean.MeshContent)
 	end)
@@ -360,7 +360,10 @@ function RestoreKit.paintMap(worn: MeshPart, clean: MeshPart): buffer?
 	-- mesh's own units.
 	local k = clean.MeshSize / worn.MeshSize
 	local n = 0
-	for _, f in faces do
+	for i, f in faces do
+		if breathe and i % 32 == 0 then
+			breathe()
+		end
 		local vs = wm:GetFaceVertices(f)
 		local us = wm:GetFaceUVs(f)
 		local corners = { wm:GetPosition(vs[1]), wm:GetPosition(vs[2]), wm:GetPosition(vs[3]) }

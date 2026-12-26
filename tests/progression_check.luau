@@ -9,6 +9,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local Server = ServerScriptService.Server
 local Shared = game:GetService("ReplicatedStorage").Shared
 local Config = require(Shared.Config)
+local DayCards = require(Shared.DayCards)
 local Progression = require(Shared.Progression)
 local Recipes = require(Shared.Recipes)
 local FakeStore = require(Server.FakeStore)
@@ -327,6 +328,56 @@ local function run()
 	s = ShiftService.start(p)
 	check("cards off: a plain day", ShiftService.snapshot(p).card, nil)
 	check("cards off: the plain count", s.shift.customerCount, Config.Shift.customerCount)
+
+	-- 12. The restored counter: a tenth more patience, put on once and last. Everything about
+	-- owning it is decided and saved here, whatever the scene on the player's screen does.
+	local price = Progression.UpgradeById.counter.price
+	p = newPlayer({ version = 2, tips = price + 5, xp = 259, shiftsCompleted = 2, recentShiftIds = {}, unlockedRecipes = { "cheese" }, tutorialBonusPaid = true, businesses = { pizzeria = { upgrades = { "bench" }, perks = { { level = 2, id = "biggerTips" }, { level = 3, id = "biggerTips" } }, served = 9 } } })
+	s = ShiftService.start(p)
+	check("counter: patience before it", s.shift.patience, Config.Patience.seconds + 10)
+	finish(s, 0, 0)
+	ok, why = act(s, "buyUpgrade", { id = "counter" })
+	check("counter: not for sale at level 3", why, "opens at a later level")
+	SaveService.change(p :: any, function(data)
+		data.xp = 260
+		data.pizzeria.perks = { { level = 2, id = "biggerTips" }, { level = 3, id = "biggerTips" }, { level = 4, id = "biggerTips" } }
+		data.tips = price - 1
+		return "changed"
+	end)
+	check("counter: refused one coin short", (act(s, "buyUpgrade", { id = "counter" })), false)
+	check("counter: not owned", ShiftService.snapshot(p).progress.upgrades.counter == true, false)
+	SaveService.change(p :: any, function(data)
+		data.tips = price + 5
+		return "changed"
+	end)
+	store.loseAckNext = 1
+	check("counter: bought at level 4, through a lost reply", (act(s, "buyUpgrade", { id = "counter" })), true)
+	check("counter: charged once", store.data[KEY].tips, 5)
+	check("counter: in the save", table.find(store.data[KEY].businesses.pizzeria.upgrades, "counter") ~= nil, true)
+	check("counter: in the snapshot", ShiftService.snapshot(p).progress.upgrades.counter, true)
+	act(s, "buyUpgrade", { id = "counter" })
+	check("counter: a second press charges nothing", store.data[KEY].tips, 5)
+	check("counter: owned after a reload", table.find(SaveService.sanitize(store.data[KEY]).pizzeria.upgrades, "counter") ~= nil, true)
+	check("counter: next shift", (act(s, "newShift")), true)
+	local function near(name: string, got: number, want: number)
+		check(name, math.floor(got * 1000 + 0.5) / 1000, want)
+	end
+	near("counter: with the bench, a tenth over both", s.shift.patience, (Config.Patience.seconds + 10) * 11 / 10)
+	check("counter: no coins", s.shift.effects.jarCoins, 0)
+	local base = Config.Patience.seconds
+	for _, case in {
+		{ "plain", {}, {}, nil, 165 },
+		{ "bench", { "bench" }, {}, nil, 176 },
+		{ "bench and a patience perk", { "bench" }, { { level = 2, id = "morePatience" } }, nil, 187 },
+		{ "bench and two", { "bench" }, { { level = 2, id = "morePatience" }, { level = 3, id = "morePatience" } }, nil, 198 },
+		{ "a rainy day", {}, {}, "rainy", 187 },
+		{ "a heatwave", {}, {}, "heat", 132 },
+	} :: { { any } } do
+		local upgrades = table.clone(case[2])
+		table.insert(upgrades, "counter")
+		local fx = Progression.effects({ upgrades = upgrades, perks = case[3] })
+		near("counter: " .. case[1], DayCards.patience(if case[4] then DayCards.ById[case[4]] else nil, base + fx.patience) * fx.patienceTimes, case[5])
+	end
 end
 
 local ok, err = pcall(run)

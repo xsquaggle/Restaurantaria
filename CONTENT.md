@@ -59,7 +59,7 @@ Every item is visible where it lives and shows its exact benefit before purchase
 |---|---|---|---|---|
 | Fix the second oven | 80 | Level 2 | Bake two pizzas at once | S2 |
 | Patch the roof | 100 | Level 2 | +1 coin a pizza; the drip and bucket go | S2 |
-| Polish the counter | 180 | Level 4 | +1 coin a pizza | S3 |
+| Restore counter (scrubbed clean by hand once bought) | 180 | Level 4 | +10% customer patience | S3 |
 | New window glass | 240 | Level 4 | +1 guest a day | S3 |
 | Fresh paint | 360 | Level 5 | +3 XP a pizza | S3 |
 | New floor | 420 | Level 7 | +10 s patience | S3 |

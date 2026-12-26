@@ -470,6 +470,11 @@ function Order.new(ctx: any, container: Frame)
 	end
 
 	function station.refresh(snap: any)
+		-- Owned: the restored counter stands in the room, unless it is about to be restored by
+		-- hand (Main's restoreCounter puts it there afterwards).
+		if room and room.worn and not ctx.restoreDue and ((snap.progress or {}).upgrades or {}).counter == true then
+			room.restore()
+		end
 		local seen = {}
 		local waiting: { any } = {}
 		for _, customer in snap.customers do
@@ -631,6 +636,7 @@ function Order.new(ctx: any, container: Frame)
 		end
 	end
 	station.world3D = room ~= nil
+	station.room = room
 	if room then
 		-- Not ctx.connect: layout teardown drops those before it destroys the frames.
 		frame.Destroying:Connect(function()
