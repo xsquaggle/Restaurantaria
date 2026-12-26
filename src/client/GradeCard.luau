@@ -124,9 +124,57 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	local holder = Ui.new("Frame", { Name = "GradeCard", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 45, Parent = parent })
 	local scratch = Widgets.scratch(holder)
 	local unit: number = scratch:GetAttribute("Unit") or 1
-	local D = GradePlan.badgeSize(area.Y)
-	local k = D / 420 -- against the largest badge
 	local centre = if stage and stage.centre then stage.centre else Vector2.new(area.X / 2, area.Y * 0.44)
+	-- The card sits between the top bar and the floor it was given.
+	local floor = if stage and stage.floor then stage.floor else area.Y
+	-- The room beside the tickets: what the chips and the advice may fill.
+	local room = 2 * math.min(centre.X, area.X - centre.X) * 0.96
+	local adviceText: string = if model.notes and model.notes[1] then model.notes[1] else ""
+	-- What the card has to hold with a badge `d` px across: the chips' widths and rows (two rows
+	-- where one does not fit the room) and the one line of advice (two where it does not fit).
+	local function measure(d: number): (GradePlan.Stack, { number }, { { number } }, number, boolean)
+		local at = GradePlan.stack(d, compact, band.size, 0, 0)
+		local widths: { number } = {}
+		for i, row in rows do
+			local w = Widgets.textWidth(scratch, row.name, Theme.Font.bodyBold, at.name) + Widgets.textWidth(scratch, row.value, Theme.Font.display, at.score) + math.round(at.chipH * (if compact then 0.7 else 0.9))
+			widths[i] = math.max(w, math.round(at.chipH * 2))
+		end
+		-- As many rows as that room needs, with the chips shared out evenly.
+		local needed, used = 1, 0
+		for _, w in widths do
+			if used > 0 and used + at.gap + w > room then
+				needed += 1
+				used = 0
+			end
+			used += (if used > 0 then at.gap else 0) + w
+		end
+		local each = math.ceil(#widths / needed)
+		local lines: { { number } } = {}
+		for i in widths do
+			if (i - 1) % each == 0 then
+				table.insert(lines, {})
+			end
+			table.insert(lines[#lines], i)
+		end
+		local adviceW, two = 0, false
+		if adviceText ~= "" then
+			local pad = if compact then 12 else 16
+			local wide = Widgets.textWidth(scratch, adviceText, Theme.Font.bodyBold, at.advice) + pad * 2 + 6
+			two = wide > room
+			adviceW = if two then math.min(room, math.ceil(wide * 0.56) + pad) else wide
+		end
+		return GradePlan.stack(d, compact, band.size, #lines, if adviceText == "" then 0 elseif two then 2 else 1), widths, lines, adviceW, two
+	end
+	local D = GradePlan.badgeSize(area.Y)
+	local S, widths, lines, adviceW, two = measure(D)
+	do
+		local fitted = GradePlan.fitBadge(area.Y, floor, compact, band.size, #lines, if adviceText == "" then 0 elseif two then 2 else 1)
+		if fitted ~= D then
+			D = fitted
+			S, widths, lines, adviceW, two = measure(D)
+		end
+	end
+	local k = S.k -- against the largest badge
 	local from: Vector2? = nil
 
 	-- The room: a little warmer and softer, by the size of the party.
@@ -181,7 +229,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 
 	-- The word, across the badge's lower edge.
 	-- In tiers (GradePlan.BANDS): PERFECT is gold and the largest, EXCELLENT a size up.
-	local wordSize = math.max(math.round(D * 0.2 * band.size), 24)
+	local wordSize = S.word
 	local wordLook = if band.style == "gold" then LOOK.number elseif band.style == "stamp" then LOOK.stamp else LOOK.word
 	local wordL = Widgets.lettering(scratch, band.word, wordSize, wordLook, "Word")
 	if wordL.w > area.X - 16 then
@@ -195,11 +243,8 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	local wordFade = fader(wordL.root)
 	light(wordFade, 0)
 
-	-- The parts, dealt as chips under the badge (two rows where one does not fit).
-	local chipH = math.max(math.round(84 * k), if compact then 32 else 40)
-	local nameSize = math.max(math.round(32 * k), if compact then Theme.Type.secondary else Theme.Type.primary)
-	local scoreSize = math.max(math.round(46 * k), 18)
-	local gap = math.max(math.round(14 * k), 6)
+	-- The parts, dealt as chips under the badge (`lines` rows of them).
+	local chipH, gap = S.chipH, S.gap
 	local chips: { { root: Frame, scale: UIScale, fade: Fader, x: number, y: number, w: number } } = {}
 	-- The chip that wobbles is the one the advice is about (GradePlan.advised), not simply the
 	-- lowest score; with no such chip nothing wobbles.
@@ -208,32 +253,8 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 		kinds[i] = row.kind
 	end
 	local weakest = GradePlan.advised(kinds, model.lead)
-	-- The room beside the tickets: what the chips and the advice may fill.
-	local room = 2 * math.min(centre.X, area.X - centre.X) * 0.96
 	do
-		local widths = {}
-		for i, row in rows do
-			local w = Widgets.textWidth(scratch, row.name, Theme.Font.bodyBold, nameSize) + Widgets.textWidth(scratch, row.value, Theme.Font.display, scoreSize) + math.round(chipH * (if compact then 0.7 else 0.9))
-			widths[i] = math.max(w, math.round(chipH * 2))
-		end
-		-- As many rows as that room needs, with the chips shared out evenly.
-		local needed, used = 1, 0
-		for _, w in widths do
-			if used > 0 and used + gap + w > room then
-				needed += 1
-				used = 0
-			end
-			used += (if used > 0 then gap else 0) + w
-		end
-		local each = math.ceil(#widths / needed)
-		local lines: { { number } } = {}
-		for i in widths do
-			if (i - 1) % each == 0 then
-				table.insert(lines, {})
-			end
-			table.insert(lines[#lines], i)
-		end
-		local y = D * 0.5 + wordSize * 0.75 + chipH * 0.5
+		local y = S.chipsY
 		for _, line in lines do
 			local total = 0
 			for _, i in line do
@@ -248,8 +269,8 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 					Widgets.piece("Pill", "lvl_pill", Assets.Meta.levelPill, chipH / 50, { Size = UDim2.fromScale(1, 1), ZIndex = 1, Parent = root })
 				end
 				local pad = math.round(chipH * 0.3)
-				Ui.text({ Name = "Name", Text = rows[i].name, FontFace = Theme.Font.bodyBold, TextSize = nameSize, TextColor3 = LIGHT.onMint, TextWrapped = false, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(pad, 0), Size = UDim2.new(1, -pad * 2, 1, -2), ZIndex = 2, Parent = root })
-				local score = Widgets.lettering(scratch, rows[i].value, scoreSize, LOOK.number, "Score")
+				Ui.text({ Name = "Name", Text = rows[i].name, FontFace = Theme.Font.bodyBold, TextSize = S.name, TextColor3 = LIGHT.onMint, TextWrapped = false, TextXAlignment = Enum.TextXAlignment.Left, Position = UDim2.fromOffset(pad, 0), Size = UDim2.new(1, -pad * 2, 1, -2), ZIndex = 2, Parent = root })
+				local score = Widgets.lettering(scratch, rows[i].value, S.score, LOOK.number, "Score")
 				score.root.AnchorPoint = Vector2.new(1, 0.5)
 				score.root.Position = UDim2.new(1, -pad + 6, 0.5, -1)
 				score.root.ZIndex = 3
@@ -261,41 +282,26 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			y += chipH + gap
 		end
 	end
-	local lastY = D * 0.5 + wordSize * 0.75 - chipH * 0.5
-	for _, chip in chips do
-		lastY = math.max(lastY, chip.y)
-	end
-	local bottom = lastY + chipH / 2
 	-- The one line of advice (the first note), under the chips.
 	local advice: ImageLabel? = nil
 	local adviceFade: Fader? = nil
 	local adviceScale: UIScale? = nil
-	local adviceText: string? = if model.notes then model.notes[1] else nil
-	if adviceText and adviceText ~= "" then
-		local size = math.max(math.round(28 * k), if compact then Theme.Type.secondary else Theme.Type.primary)
+	if adviceText ~= "" then
 		local pad = if compact then 12 else 16
-		local wide = Widgets.textWidth(scratch, adviceText, Theme.Font.bodyBold, size) + pad * 2 + 6
-		-- One line where it fits the room, two where it does not.
-		local two = wide > room
-		local w = if two then math.min(room, math.ceil(wide * 0.56) + pad) else wide
-		local h = (if two then size * 2 + 6 else size) + (if compact then 12 else 20)
-		bottom = lastY + chipH / 2 + gap + h
 		local meta = Assets.Meta.hintChip
-		local chip = Ui.new("ImageLabel", { Name = "Advice", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Slice, SliceCenter = meta.slice, SliceScale = math.min(h, size + 20) / meta.height, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(0, lastY + chipH / 2 + gap + h / 2), Size = UDim2.fromOffset(w, h), ZIndex = 5, Parent = world })
+		local chip = Ui.new("ImageLabel", { Name = "Advice", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Slice, SliceCenter = meta.slice, SliceScale = math.min(S.adviceH, S.advice + 20) / meta.height, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(0, S.adviceY), Size = UDim2.fromOffset(adviceW, S.adviceH), ZIndex = 5, Parent = world })
 		Art.apply(chip, "ui_hint_chip")
-		Ui.text({ Name = "Line", Text = adviceText, FontFace = Theme.Font.bodyBold, TextSize = size, TextColor3 = C.ink, TextWrapped = two, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(pad, 0), Size = UDim2.new(1, -pad * 2, 1, 0), ZIndex = 6, Parent = chip })
+		Ui.text({ Name = "Line", Text = adviceText, FontFace = Theme.Font.bodyBold, TextSize = S.advice, TextColor3 = C.ink, TextWrapped = two, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(pad, 0), Size = UDim2.new(1, -pad * 2, 1, 0), ZIndex = 6, Parent = chip })
 		advice = chip
 		adviceScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = chip })
 		adviceFade = fader(chip)
 		light(adviceFade, 0)
 	end
 
-	-- The whole card sits between the top bar and the floor it was given.
-	local floor = if stage and stage.floor then stage.floor else area.Y
 	-- A tap in the room skips; the tickets and the tabs beside and under it stay in reach (a
 	-- press there is the player moving on, and Main closes the card).
 	local tap = Ui.new("TextButton", { Name = "Tap", Text = "", AutoButtonColor = false, BackgroundTransparency = 1, Size = UDim2.fromOffset(if stage and stage.centre then math.min(area.X, stage.centre.X * 2) else area.X, floor), ZIndex = 1, Parent = holder })
-	centre = Vector2.new(centre.X, math.max(D * 0.5 + 6, math.min(centre.Y, floor - bottom - 6)))
+	centre = Vector2.new(centre.X, math.max(D * 0.5 + GradePlan.MARGIN, math.min(centre.Y, floor - S.bottom - GradePlan.MARGIN)))
 	world.Position = UDim2.fromOffset(centre.X, centre.Y)
 
 	-- In front: the puff, sparkles, the coins that fly and what they pay.

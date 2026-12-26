@@ -326,6 +326,33 @@ local GLOBALS: any = setmetatable({
 			return { Min = { X = minX, Y = minY }, Max = { X = maxX, Y = maxY }, Width = maxX - minX, Height = maxY - minY }
 		end,
 	},
+	-- Gradients and tween settings that client modules build when they load (Shine, Shop): kept as
+	-- they are given.
+	NumberSequence = {
+		new = function(...)
+			return { ... }
+		end,
+	},
+	NumberSequenceKeypoint = {
+		new = function(time, value, envelope)
+			return { Time = time, Value = value, Envelope = envelope or 0 }
+		end,
+	},
+	ColorSequence = {
+		new = function(...)
+			return { ... }
+		end,
+	},
+	ColorSequenceKeypoint = {
+		new = function(time, value)
+			return { Time = time, Value = value }
+		end,
+	},
+	TweenInfo = {
+		new = function(...)
+			return { ... }
+		end,
+	},
 	typeof = function(v: any): string
 		return if getmetatable(v) == Inst then "Instance" else type(v)
 	end,
