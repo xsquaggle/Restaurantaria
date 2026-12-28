@@ -22,6 +22,7 @@ local AwningPlan = require(script.Parent.AwningPlan)
 local BenchStand = require(script.Parent.BenchStand)
 local OrderLobby = require(script.Parent.OrderLobby)
 local ScreenArea = require(script.Parent.ScreenArea)
+local Theme = require(script.Parent.Theme)
 
 local OrderRoom = {}
 
@@ -54,12 +55,29 @@ OrderRoom.UPGRADE_MODELS = { tipJar = "prop3d_tip_jar", bench = "prop3d_bench", 
 -- picture of it, cut from its ground, on a flat panel that faces the camera, at the model's
 -- measured width (Roblox import notes: the jar is 1.21 studs wide). Nothing else stands in:
 -- an owned upgrade with neither model nor card has no piece in the room.
-type Spot = { foot: Vector3, card: { art: string, width: number }? }
+-- `glass`: its see-through parts get a second coat (thicken, below).
+type Spot = { foot: Vector3, card: { art: string, width: number }?, glass: boolean? }
 OrderRoom.UPGRADE_SPOTS = {
-	tipJar = { foot = Vector3.new(-6.3, 0, 0.2), card = { art = "room_tip_jar_card", width = 1.21 } },
+	tipJar = { foot = Vector3.new(-6.3, 0, 0.2), card = { art = "room_tip_jar_card", width = 1.21 }, glass = true },
 	bench = { foot = Vector3.new(9, -2.9, 12) },
 	awning = { foot = Vector3.new(-2, 5.6, 13.6) },
 } :: { [string]: Spot }
+
+-- The jar's glass is thin (its model's own alpha): against the painted room it all but vanished,
+-- so the jar the player had just won was gone the moment it stood on the counter (seen on the
+-- recording of 28 Dec 2026). A second coat of the same shell, both in the house teal, makes it
+-- the green glass of its picture; what is inside still shows through.
+local GLASS = Theme.Colour.actionEdge:Lerp(Theme.Colour.white, 0.25)
+local function thicken(piece: Instance)
+	for _, part in piece:GetDescendants() do
+		if part:IsA("MeshPart") and part.Transparency > 0 then
+			part.Color, part.Transparency = GLASS, 0.02
+			local coat = part:Clone()
+			coat.Name, coat.Size, coat.CastShadow = "Coat", part.Size * 1.004, false
+			coat.Parent = part.Parent
+		end
+	end
+end
 
 -- Far from the baseplate and spawn so nothing else is in shot.
 local ORIGIN = Vector3.new(0, 400, 0)
@@ -114,12 +132,13 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 	-- The upgrades this save owns, each exactly once, at its place: the imported model, or its
 	-- declared stand-in card while the model is missing. pieces: what stands where (centre and
 	-- size in world studs), for the station's own use (the tip jar's first coin).
-	local pieces: { [string]: { centre: Vector3, size: Vector3, standIn: boolean } } = {}
+	local pieces: { [string]: { centre: Vector3, size: Vector3, standIn: boolean, model: PVInstance } } = {}
 	local cards: { ImageLabel } = {}
-	for id, modelName in OrderRoom.UPGRADE_MODELS do
+	local function standPiece(id: string)
 		local spot = OrderRoom.UPGRADE_SPOTS[id]
-		if not owned[id] or not spot then
-			continue
+		local modelName = OrderRoom.UPGRADE_MODELS[id]
+		if not spot or not modelName or pieces[id] then
+			return
 		end
 		local source = ReplicatedStorage:FindFirstChild("Models3D")
 		local template = source and source:FindFirstChild(modelName)
@@ -128,8 +147,11 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		local piece, box = Model3D.stand(modelName, foot)
 		if piece and box then
 			piece.Name = modelName
+			if spot.glass then
+				thicken(piece)
+			end
 			piece.Parent = folder
-			pieces[id] = { centre = foot + Vector3.new(0, box.Y / 2, 0), size = box, standIn = false }
+			pieces[id] = { centre = foot + Vector3.new(0, box.Y / 2, 0), size = box, standIn = false, model = piece }
 		elseif spot.card and Art.has(spot.card.art) then
 			local meta = Assets.Meta.roomJarCard
 			local w = spot.card.width
@@ -160,7 +182,12 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 			picture.Parent = face
 			table.insert(cards, picture)
 			panel.Parent = folder
-			pieces[id] = { centre = panel.Position, size = Vector3.new(w, h, w), standIn = true }
+			pieces[id] = { centre = panel.Position, size = Vector3.new(w, h, w), standIn = true, model = panel }
+		end
+	end
+	for id in OrderRoom.UPGRADE_MODELS do
+		if owned[id] then
+			standPiece(id)
 		end
 	end
 
@@ -269,6 +296,14 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		if bench then
 			bench.place(camera, plane, benchAt)
 		end
+	end
+
+	-- A piece bought while this room stands (TipJarMoment): the imported model at its place, now
+	-- instead of at the next layout. Returns it, or nil while the model is not imported.
+	function room.place(id: string): any
+		standPiece(id)
+		local piece = pieces[id]
+		return if piece and not piece.standIn then piece else nil
 	end
 
 	-- Solve the camera so the counter spans the work surface (plus bleed) and its far top

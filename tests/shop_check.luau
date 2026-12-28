@@ -30,25 +30,26 @@ check("pages of three", ShopLines.pages(), 2)
 check("a full page fills the row", ShopLines.place(1) .. " " .. ShopLines.place(2) .. " " .. ShopLines.place(3), "1 2 3")
 check("the second page is full too", ShopLines.place(4) .. " " .. ShopLines.place(5) .. " " .. ShopLines.place(6), "1 2 3")
 check("names", jar.name .. "|" .. bench.name .. "|" .. awning.name, "Tip jar|Waiting bench|Striped awning")
-check("benefit: jar", Progression.benefit(jar.effect), "+1 coin per pizza")
+check("benefit: jar", Progression.benefit(jar.effect), "Customers can leave tips")
 check("benefit: bench", Progression.benefit(bench.effect), "+10 seconds of patience")
 check("benefit: awning", Progression.benefit(awning.effect), "+1 guest per shift")
 check("benefit: second oven", Progression.benefit(secondOven.effect), "Bake two pizzas at once")
 check("benefit: portion cups", Progression.benefit(portionCups.effect), "Trays show what's left")
 check("benefit: counter", Progression.benefit(counter.effect), "+10% customer patience")
 check("benefit: a share as a percent", Progression.percent(0.1) .. " " .. Progression.percent(0.15), "10 15")
-check("benefit: bigger tips matches the jar wording", Progression.benefit(Progression.PerkById.biggerTips.effect), "+1 coin per pizza")
+check("benefit: bigger tips", Progression.benefit(Progression.PerkById.biggerTips.effect), "+1 coin per pizza")
 check("benefit: plural", Progression.benefit({ coins = 2 }), "+2 coins per pizza")
 
 -- The offer and the applied effect are the same numbers.
 local e = Progression.effects({ upgrades = { "tipJar", "bench", "awning" }, perks = {} })
-check("applied: jar coins", e.jarCoins, jar.effect.coins)
+check("applied: the jar's tips", e.tipChance .. "/" .. e.tipMost, jar.effect.tipChance .. "/" .. jar.effect.tipMost)
+check("applied: the jar pays no certain coin", e.perkCoins, 0)
 check("applied: bench seconds", e.patience, bench.effect.patience)
 check("applied: awning guests", e.guests, awning.effect.guests)
 check("applied: no share of patience without the counter", e.patienceTimes, 1)
 local c = Progression.effects({ upgrades = { "counter" }, perks = {} })
 check("applied: the counter is a tenth more patience", c.patienceTimes, 1 + counter.effect.patienceShare)
-check("applied: and nothing else", string.format("%d %d %d %d", c.extraCoins, c.patience, c.guests, c.ovens), "0 0 0 0")
+check("applied: and nothing else", string.format("%d %d %d %d", c.perkCoins + c.tipChance, c.patience, c.guests, c.ovens), "0 0 0 0")
 check("applied: no oven repaired", e.ovens, 0)
 check("applied: second oven", Progression.effects({ upgrades = { "secondOven" }, perks = {} }).ovens, 1)
 
@@ -137,6 +138,19 @@ coins, b, level = ShopLines.fromSnapshot({})
 check("empty snapshot: level 1", level, 1)
 check("empty snapshot: 0 coins", coins, 0)
 check("empty snapshot: nothing owned", #b.upgrades, 0)
+
+-- The first purchase (ShopLines.firstBuy): the glove points at the shop and at the tip jar after
+-- the first shift only, once it is saved, and only while the jar can be bought.
+local function after(shifts: number, coins2: number, owned: boolean, finished: boolean, recorded: boolean): string?
+	return ShopLines.firstBuy({ finished = finished, recorded = recorded, profile = { tips = coins2, shiftsCompleted = shifts }, progress = { level = 1, upgrades = { tipJar = owned } } })
+end
+check("first buy: the tip jar after the first shift", after(1, jar.price, false, true, true), "tipJar")
+check("first buy: not before the shift is saved", after(1, jar.price, false, true, false), nil)
+check("first buy: not while a shift runs", after(1, jar.price, false, false, true), nil)
+check("first buy: not once it is owned", after(1, 0, true, true, true), nil)
+check("first buy: not without the coins", after(1, jar.price - 1, false, true, true), nil)
+check("first buy: not after later shifts", after(2, 40, false, true, true), nil)
+check("first buy: nothing in an empty snapshot", ShopLines.firstBuy({}), nil)
 
 -- The panel and its cards (ShopLines.layout). The well's height is what the picture gets: the
 -- sweep of 24 Dec 2026 found it at 25 px on a 360 px high phone.
