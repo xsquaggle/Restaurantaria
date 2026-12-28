@@ -471,9 +471,13 @@ function Order.new(ctx: any, container: Frame)
 
 	function station.refresh(snap: any)
 		-- Owned: the restored counter stands in the room, unless it is about to be restored by
-		-- hand (Main's restoreCounter puts it there afterwards).
+		-- hand (Main's restoreByHand puts it there afterwards).
 		if room and room.worn and not ctx.restoreDue and ((snap.progress or {}).upgrades or {}).counter == true then
 			room.restore()
+		end
+		-- The awning the same way, over the window.
+		if room and not ctx.restoreDue and ((snap.progress or {}).upgrades or {}).awning == true then
+			room.hang()
 		end
 		local seen = {}
 		local waiting: { any } = {}

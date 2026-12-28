@@ -468,7 +468,8 @@ ctx.openShop = function(page: number?)
 	ctx.shop = Shop.open(ui.summary, ui.root.AbsoluteSize - Vector2.new(0, ui.cardTop), ctx.compact, snap, function(id: string, done: (boolean) -> ())
 		-- The counter is restored by hand (CounterMoment): until that is over the room keeps the
 		-- worn one. Only a purchase starts it; a save that already owns it just has it.
-		if id == "counter" then
+		local byHand = id == "counter" or (id == "awning" and ui ~= nil and require(script.Parent.AwningMoment).ready(ui.stations.Order.room))
+		if byHand then
 			ctx.restoreDue = true
 		end
 		ctx.send("buyUpgrade", { id = id }, function(ok: boolean)
@@ -479,8 +480,8 @@ ctx.openShop = function(page: number?)
 				ctx.fresh[id] = true
 			end
 			done(ok)
-			if id == "counter" then
-				ctx.restoreCounter(ok)
+			if byHand then
+				ctx.restoreByHand(id, ok)
 			end
 		end)
 	end, function()
@@ -1486,18 +1487,21 @@ function ctx.switchTo(name: string, how: (boolean | string)?)
 	})
 end
 
--- The counter was bought (ok) or refused. Bought: it is restored by hand in the Order room,
--- over the shop, which is there again afterwards at the same page.
-function ctx.restoreCounter(ok: boolean)
+-- The counter or the awning was bought (ok) or refused. Bought: it is restored by hand in the
+-- Order room, over the shop, which is there again afterwards at the same page.
+function ctx.restoreByHand(id: string, ok: boolean)
 	if not ok or not ui or not ui.stations.Order.room or ctx.restoring then
 		ctx.restoreDue = nil
 		ctx.refresh()
 		return
 	end
 	ctx.restoring = true
-	require(script.Parent.CounterMoment).play({
+	local effect = (Progression.UpgradeById :: any)[id].effect
+	local moment: any = require(if id == "awning" then script.Parent.AwningMoment else script.Parent.CounterMoment)
+	moment.play({
 		gui = player.PlayerGui,
-		percent = Progression.percent(Progression.UpgradeById.counter.effect.patienceShare or 0),
+		percent = Progression.percent(effect.patienceShare or 0),
+		guests = effect.guests or 0,
 		room = ui.stations.Order.room,
 		stage = function()
 			if ctx.station ~= "Order" then

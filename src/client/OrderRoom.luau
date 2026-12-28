@@ -17,6 +17,8 @@ local Shared = ReplicatedStorage.Shared
 local Art = require(Shared.Art)
 local Assets = require(Shared.Assets)
 local Model3D = require(Shared.Model3D)
+local AwningHang = require(script.Parent.AwningHang)
+local AwningPlan = require(script.Parent.AwningPlan)
 local OrderLobby = require(script.Parent.OrderLobby)
 local ScreenArea = require(script.Parent.ScreenArea)
 
@@ -240,6 +242,19 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		old:Destroy()
 	end
 
+	-- The restored awning over the painted window: on the backdrop itself, so guests stand in front
+	-- of it. A model of it (prop3d_awning), the 3D lobby or missing pictures leave it out.
+	local hung: AwningHang.Hang? = nil
+	local hangAt: AwningPlan.Box? = nil -- its window's box on the picture, px (solve)
+	function room.hang()
+		if hung or lobby or pieces.awning or not hangAt or not Art.has("awn_cloth") then
+			return
+		end
+		local made = AwningHang.new(surface)
+		made.place(hangAt)
+		hung = made
+	end
+
 	-- Solve the camera so the counter spans the work surface (plus bleed) and its far top
 	-- edge lands on LINE of the work surface's height.
 	local function solve(): CFrame
@@ -303,11 +318,26 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		local u, v, w, h = ScreenArea.paintRoom(cover, roomTo, meta.width, meta.height, 1.01)
 		plane.Size = Vector3.new(w, h, 0.1)
 		plane.CFrame = CFrame.new(-(u + w / 2), -(v + h / 2), plane.Position.Z)
+		-- The awning keeps clear of the top bar and inside the room's part of the screen.
+		local k = meta.width / w
+		local _, bar = cast(wantMidX, rectPos.Y)
+		hangAt = AwningPlan.inRoom(AwningPlan.painted(meta.width, meta.height), (bar - v) * k, ((cast(rectPos.X, rectPos.Y)) - u) * k, (roomTo - u) * k)
+		if hung then
+			hung.place(hangAt :: AwningPlan.Box)
+		end
 		return cf
 	end
 
 	local active = false
 	local fixed: CFrame? = nil
+	-- For the awning's restoration (AwningMoment): the backdrop, the room's camera, where the awning
+	-- hangs on the picture and where the window is painted.
+	function room.window(): any
+		if lobby or not fixed or not hangAt then
+			return nil
+		end
+		return { plane = plane, view = fixed, fov = camera.FieldOfView, canvas = Vector2.new(meta.width, meta.height), hang = hangAt, painted = AwningPlan.painted(meta.width, meta.height) }
+	end
 	bindings += 1
 	local binding = "OrderRoomCamera" .. bindings
 
@@ -345,6 +375,9 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 			RunService:BindToRenderStep(binding, Enum.RenderPriority.Camera.Value + 1, function()
 				camera.CameraType = Enum.CameraType.Scriptable
 				camera.CFrame = fixed :: CFrame
+				if hung then
+					hung.step()
+				end
 			end)
 		else
 			RunService:UnbindFromRenderStep(binding)
