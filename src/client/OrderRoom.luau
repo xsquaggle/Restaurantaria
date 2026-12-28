@@ -19,6 +19,7 @@ local Assets = require(Shared.Assets)
 local Model3D = require(Shared.Model3D)
 local AwningHang = require(script.Parent.AwningHang)
 local AwningPlan = require(script.Parent.AwningPlan)
+local BenchStand = require(script.Parent.BenchStand)
 local OrderLobby = require(script.Parent.OrderLobby)
 local ScreenArea = require(script.Parent.ScreenArea)
 
@@ -46,8 +47,9 @@ OrderRoom.UPGRADE_MODELS = { tipJar = "prop3d_tip_jar", bench = "prop3d_bench", 
 --    measured there at 667 x 375: the guest's box reached 16 px into the jar's, and the glass
 --    all but vanished against the shirt). -6.3 is as far as the whole jar stays in view: the
 --    ticket rail covers the counter's last quarter stud.
---  * bench, awning: FIRST GUESSES, not seen yet (their models are not imported): the bench on
---    the floor against the back of the room left of centre, the awning over the window.
+--  * awning: a FIRST GUESS, over the window (its model is not used: AwningHang hangs it).
+--  * bench: only for the 3D lobby. With the painted room it stands at its own place on the picture,
+--    found anew for every screen (BenchStand).
 -- `card` is a DECLARED STAND-IN for a model that is not imported yet: the shop card's own
 -- picture of it, cut from its ground, on a flat panel that faces the camera, at the model's
 -- measured width (Roblox import notes: the jar is 1.21 studs wide). Nothing else stands in:
@@ -255,6 +257,20 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		hung = made
 	end
 
+	-- The bench, at its place on the painting. Its model is not in the place, or the 3D lobby is on:
+	-- this leaves things as they are.
+	local bench: BenchStand.Stand? = nil
+	local benchAt: BenchStand.Spot? = nil -- (solve)
+	function room.seat()
+		if bench or lobby or not benchAt then
+			return
+		end
+		bench = BenchStand.new(folder, OrderRoom.UPGRADE_MODELS.bench)
+		if bench then
+			bench.place(camera, plane, benchAt)
+		end
+	end
+
 	-- Solve the camera so the counter spans the work surface (plus bleed) and its far top
 	-- edge lands on LINE of the work surface's height.
 	local function solve(): CFrame
@@ -325,6 +341,10 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		if hung then
 			hung.place(hangAt :: AwningPlan.Box)
 		end
+		benchAt = BenchStand.spot(camera, plane, wantLine, railX, ctx.compact == true)
+		if bench then
+			bench.place(camera, plane, benchAt)
+		end
 		return cf
 	end
 
@@ -337,6 +357,13 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 			return nil
 		end
 		return { plane = plane, view = fixed, fov = camera.FieldOfView, canvas = Vector2.new(meta.width, meta.height), hang = hangAt, painted = AwningPlan.painted(meta.width, meta.height) }
+	end
+	-- For the bench's restoration (BenchMoment): the backdrop, the room's camera, the bench's place.
+	function room.floor(): any
+		if lobby or not fixed or not benchAt or not Model3D.hasPiece(OrderRoom.UPGRADE_MODELS.bench) then
+			return nil
+		end
+		return { plane = plane, view = fixed, fov = camera.FieldOfView, spot = benchAt }
 	end
 	bindings += 1
 	local binding = "OrderRoomCamera" .. bindings
@@ -400,6 +427,9 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 	-- customers. Valid after the first solve; computed now so layout can use it.
 	camera.CameraType = Enum.CameraType.Scriptable
 	fixed = solve()
+	if pieces.bench then
+		room.seat()
+	end
 
 	-- A world point on the station's frame: x, y in pixels from its top left, z the depth.
 	function room.project(p: Vector3): Vector3

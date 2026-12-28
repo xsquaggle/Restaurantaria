@@ -103,7 +103,7 @@ function BenchBody.new(parent: Instance, z: number): Body
 	local frame = Ui.new("Frame", { Name = "Body", BackgroundTransparency = 1, AnchorPoint = MIDDLE, ZIndex = 2, Parent = root })
 	local glow = image("bnc_glow", frame, 1)
 	glow.Size = UDim2.fromScale(BenchPlan.GLOW.w, BenchPlan.GLOW.h)
-	glow.ImageColor3 = Theme.Light.ray
+	glow.ImageColor3 = Theme.Light.gold
 	glow.ImageTransparency = 1
 
 	local self = { root = root, x = 0, foot = 0, w = 1, pieces = {}, rivets = {} } :: any
@@ -215,8 +215,13 @@ function BenchBody.new(parent: Instance, z: number): Body
 	function self.halo(n: number)
 		glow.ImageTransparency = 1 - n
 	end
-	function self.shadow(n: number)
-		self.dark = { 1 - n, 1 - n, 1 - n * 0.55 }
+	-- Under its feet, and (on a floor) along the ground between them.
+	function self.shadow(n: number, between: number?)
+		self.dark = { 1 - n, 1 - n, 1 - n * 0.55 * (between or 1) }
+	end
+	-- 0 as it is, 1 gone: the room's own bench is there instead.
+	function self.fade(n: number)
+		hero.ImageTransparency = n
 	end
 	function self.cover(y: number?)
 		-- Only what is not tilted is cut by the engine, so the caller sets it upright first.

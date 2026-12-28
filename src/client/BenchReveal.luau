@@ -165,7 +165,7 @@ function BenchReveal.show(o: Options): Card
 		titlePx = math.floor(titlePx * most / titleW)
 		titleW = Widgets.textWidth(o.scratch, TITLE, Theme.Font.display, titlePx)
 	end
-	local titleRow = Ui.new("Frame", { Name = "Title", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(L.cardW / 2, L.titleY), Size = UDim2.fromOffset(titleW, titlePx * 1.4), ZIndex = 4, Parent = front })
+	local titleRow = Ui.new("Frame", { Name = "Title", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(L.cardW / 2, L.titleY), Size = UDim2.fromOffset(titleW, titlePx * 1.4), ZIndex = 7, Parent = front })
 	for i = 1, #TITLE do
 		local ch = string.sub(TITLE, i, i)
 		if ch ~= " " then
@@ -397,7 +397,7 @@ function BenchReveal.show(o: Options): Card
 			if instant or reduced then
 				lifted, swell = 1, 1
 				body.halo(0.8)
-				body.shadow(0.4)
+				body.shadow(0.4, 0)
 				glory(restGlory)
 				return
 			end
@@ -569,7 +569,11 @@ function BenchReveal.show(o: Options): Card
 			o.buzz("done")
 			party.pulse(1)
 			local px = L.numberPx
-			pop(numberGrow, 0.8, 1.28, 0.5)
+			pop(numberGrow, 0.8, 1.2, 0.5)
+			-- The word beside it is pushed aside and comes back.
+			run(unit.root, 0.5, function(p)
+				unit.root.Position = unitAt + UDim2.fromOffset(L.numberPx * 0.13 * math.sin(math.pi * math.min(1, p * 1.25)), 0)
+			end)
 			pop(iconGrow, 1, 1.12, 0.4)
 			pop(unitGrow, 0.92, 1.12, 0.42)
 			Shine.flare(nil, reward, { at = numberAt, size = px * 2.6, from = 0.6, to = 1.9, life = 0.7, art = "fx_oven_glow", peak = 0.08, z = 1 })
@@ -669,7 +673,7 @@ function BenchReveal.show(o: Options): Card
 		light(now)
 		-- Its shadow on the card fades in as it comes to stand there.
 		if not leaving then
-			body.shadow(0.42 + 0.06 * math.clamp(lifted, 0, 1))
+			body.shadow(0.42 + 0.06 * math.clamp(lifted, 0, 1), 1 - math.clamp(lifted, 0, 1))
 		end
 		rays.setTurn(MotionPlan.raysTurn(now, if t > T.card then t - T.card else math.huge) % 360)
 		party.step(now)
@@ -744,7 +748,7 @@ function BenchReveal.show(o: Options): Card
 		gone = 0
 		run("lift", BenchPlan.T.home, function(p)
 			gone = p
-			body.shadow(0.48 * (1 - math.sin(math.pi * p)))
+			body.shadow(0.48 * (1 - math.sin(math.pi * p)), p)
 			room(1 - math.clamp((p - 0.2) / 0.8, 0, 1))
 			o.leave(MotionPlan.easeInOut(p))
 			party.fade(math.min(1, p * 1.6))

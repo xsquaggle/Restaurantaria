@@ -479,6 +479,10 @@ function Order.new(ctx: any, container: Frame)
 		if room and not ctx.restoreDue and ((snap.progress or {}).upgrades or {}).awning == true then
 			room.hang()
 		end
+		-- And the bench, on the floor.
+		if room and not ctx.restoreDue and ((snap.progress or {}).upgrades or {}).bench == true then
+			room.seat()
+		end
 		local seen = {}
 		local waiting: { any } = {}
 		for _, customer in snap.customers do

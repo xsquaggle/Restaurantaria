@@ -11,8 +11,8 @@ local Plan = client("BenchPlan")
 local W, H, INSET = VIEW.w, VIEW.h, VIEW.inset
 -- The painted room behind, a still of the game (hd-order.jpg): where the bench will stand, where
 -- the counter's top hides it, and the part the camera goes in to, as shares of the picture.
-local STAND = { x = 0.637, foot = 0.633, w = 0.166, counter = 0.628 }
-local CLOSE = { x = 0.655, y = 0.475, w = 0.26 }
+local STAND = { x = Plan.ROOM.x, foot = Plan.ROOM.foot, w = Plan.ROOM.w, counter = 0.628 }
+local CLOSE = Plan.VIEW
 local BACK = 1920 / 1079
 local rest = { w = math.max(W, (H + INSET) * BACK) }
 rest.h = rest.w / BACK

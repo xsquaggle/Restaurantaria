@@ -57,7 +57,9 @@ export type Options = {
 	-- line of what stands in front of it.
 	home: () -> (number, number, number, number?),
 	hold: boolean?, -- make the scene out of sight and wait for show()
-	arrived: (() -> ())?, -- the picture has just come to its place: the room can show its own bench
+	-- The picture has just come to its place: the room can show its own bench there. True when it
+	-- does: the picture then fades off it.
+	arrived: (() -> boolean?)?,
 	onDone: ((skipped: boolean) -> ())?,
 	stay: boolean?, -- keep the finished scene up after onDone, until destroy()
 }
@@ -362,7 +364,8 @@ function BenchRestore.start(o: Options): any
 				local p = toScreen(s.bx + dx, s.by + dy)
 				g.Position = UDim2.fromOffset(p.X, p.Y)
 				g.Rotation = turn + spin
-				g.ImageTransparency = fade
+				g.ImageTransparency = fade * fade
+				g.Size = UDim2.fromOffset(px * (1 - 0.65 * fade), px * (1 - 0.65 * fade))
 				s.under.Visible = false
 				continue
 			end
@@ -538,6 +541,7 @@ function BenchRestore.start(o: Options): any
 	-- The room behind the card and on the way home: how far the camera is in, how soft it is, how
 	-- much of the scene's own warm light is left (the card brings its own).
 	local carded, back, away = 0, 0, 0
+	local handed = false -- the room's own bench stands under the picture
 	local function focus()
 		o.look((1 - BenchRestore.BACK * back) * (1 - away))
 		o.soften((BenchRestore.SOFT + (Theme.Light.blur - BenchRestore.SOFT) * carded) * (1 - away))
@@ -615,7 +619,7 @@ function BenchRestore.start(o: Options): any
 			body.light(nil, 0)
 			body.shadow(0)
 			if o.arrived then
-				o.arrived()
+				handed = o.arrived() == true
 			end
 			local x, foot, w = o.home()
 			if not reduced then
@@ -803,6 +807,9 @@ function BenchRestore.start(o: Options): any
 			local x, foot, w, front = o.home()
 			body.cover(front)
 			body.stand(x, foot, w, { y = 0, squash = if reduced then 0 else -0.10 * math.exp(-8 * t) * math.cos(2 * math.pi * 3.4 * t), tilt = 0 })
+			if handed then
+				body.fade(math.clamp((t - T.hand) / T.handFor, 0, 1))
+			end
 			air(now)
 			if self.phase == "stand" and t >= T.stand then
 				enter("done")
@@ -1002,6 +1009,9 @@ function BenchRestore.start(o: Options): any
 			reveal = nil
 		else
 			self.skipped = true
+			-- The loose pieces are not carried into the room.
+			body.root.Visible = false
+			leafLayer.Visible, toolLayer.Visible, wordLayer.Visible = false, false, false
 		end
 		pointer = nil
 		held = false

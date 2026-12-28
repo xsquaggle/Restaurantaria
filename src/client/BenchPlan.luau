@@ -58,7 +58,9 @@ BenchPlan.T = {
 	board = 0.32, -- a board that is mostly swept finishes itself in this long
 	cheer = 0.34, -- the last board's gleam before the pieces lift
 	home = 0.42, -- after Continue: the bench goes to its place in the room
-	stand = 0.75, -- and is seen standing there before the shop comes back
+	stand = 0.95, -- and is seen standing there before the shop comes back
+	hand = 0.22, -- once it has settled, the picture fades off the room's own bench
+	handFor = 0.25,
 }
 
 -- The pieces come together, in seconds from the lift. `at` is the moment a piece strikes.
@@ -220,10 +222,19 @@ function BenchPlan.looseOf(name: string): Loose
 	error("no loose part " .. name)
 end
 
+-- The same throws everywhere, in the game and in the offline checks: numbers in 0..1 from a seed.
+local function dice(seed: number): (number, number) -> number
+	local n = seed
+	return function(low: number, high: number): number
+		n = (n * 16807) % 2147483647
+		return low + (high - low) * n / 2147483647
+	end
+end
+
 -- The dirty workbench: its three boards and the leaves on them.
 function BenchPlan.field(compact: boolean): Field
 	local S = BenchPlan.SWEEP
-	local rng = Random.new(17)
+	local roll = dice(90210)
 	local boards: { Board } = {}
 	local leaves: { Leaf } = {}
 	for i, name in S.boards do
@@ -234,10 +245,10 @@ function BenchPlan.field(compact: boolean): Field
 		local n = if i == 1 then (if compact then 17 else 23) else (if compact then 11 else 15)
 		boards[i] = { index = i, x = loose.x, y = loose.y, half = half, deep = deep, tilt = math.rad(loose.tilt), dust = dust, leaves = n, done = false }
 		for k = 1, n do
-			local along = ((k - 0.5) / n * 2 - 1) * 0.95 + rng:NextNumber(-0.055, 0.055)
-			local over = (if k % 2 == 0 then 0.40 else -0.40) + rng:NextNumber(-0.42, 0.42)
+			local along = ((k - 0.5) / n * 2 - 1) * 0.95 + roll(-0.055, 0.055)
+			local over = (if k % 2 == 0 then 0.40 else -0.40) + roll(-0.42, 0.42)
 			local kind = if k % 9 == 5 then 7 elseif k % 7 == 3 then 8 else (k * 5 + i * 2) % BenchPlan.LEAVES.leaf + 1
-			local r = (if compact then 0.044 else 0.039) * rng:NextNumber(0.78, 1.2) * (if kind == 8 then 0.68 elseif kind == 7 then 0.86 else 1)
+			local r = (if compact then 0.044 else 0.039) * roll(0.78, 1.2) * (if kind == 8 then 0.68 elseif kind == 7 then 0.86 else 1)
 			local lx, ly = along * half, over * deep
 			local c, s = math.cos(boards[i].tilt), math.sin(boards[i].tilt)
 			table.insert(leaves, {
@@ -246,14 +257,14 @@ function BenchPlan.field(compact: boolean): Field
 				y = loose.y + lx * s + ly * c,
 				r = r,
 				kind = kind,
-				turn = rng:NextNumber(0, 360),
+				turn = roll(0, 360),
 				vx = 0,
 				vy = 0,
 				spin = 0,
 				lift = 0,
 				state = "on",
 				awake = false,
-				phase = rng:NextNumber(0, 6.28),
+				phase = roll(0, 6.28),
 				rest = 0,
 				bounced = 0,
 			})
@@ -628,23 +639,28 @@ function BenchPlan.cardLayout(viewX: number, viewY: number, inset: number): Card
 	local P = BenchPlan.PICTURE
 	local tall = viewY + inset
 	local compact = tall < 520
-	local cardH = math.round(tall * (if compact then 0.855 else 0.845))
+	local cardH = math.round(tall * (if compact then 0.86 else 0.862))
 	local unit = cardH / 850
-	local emblemPx = math.round(if compact then cardH * 0.225 else 190 * unit)
-	local over = emblemPx * 0.63
+	local emblemPx = math.round(if compact then cardH * 0.212 else 172 * unit)
+	local over = emblemPx * 0.69
 	local cardTop = (tall - cardH - over) / 2 + over - inset
-	local titlePx = math.round(if compact then cardH * 0.108 else 90 * unit)
-	local iconPx = math.round(if compact then cardH * 0.165 else 116 * unit)
+	local titlePx = math.round(if compact then cardH * 0.103 else 90 * unit)
+	local iconPx = math.round(if compact then cardH * 0.150 else 116 * unit)
 	local buttonH = math.max(48, math.round((if compact then 0 else 84) * unit))
 	local inside = emblemPx - over
 	local gap = if compact then cardH * 0.021 else 18 * unit
 	-- What is left between the title and the benefit is the bench's, from its top to its seat.
 	local titleY = inside + gap * 0.2 + titlePx / 2
-	local heroTop = titleY + titlePx / 2 + gap * 0.7
+	local heroTop = titleY + titlePx / 2 + gap * 0.85
 	local buttonY = cardH - gap * 1.15 - buttonH / 2
 	local rewardY = buttonY - buttonH / 2 - gap * 0.75 - iconPx / 2
-	local seat = rewardY - iconPx / 2 - gap * 0.35
+	local seat = rewardY - iconPx / 2 - gap * 0.85
 	local heroW = math.min((seat - heroTop) / ((P.seat - P.top) * P.aspect), viewX * 0.78)
+	-- On a tablet its width is the limit: what height is left over goes round it.
+	local spare = math.max(0, seat - heroTop - heroW * (P.seat - P.top) * P.aspect)
+	titleY += spare * 0.35
+	seat -= spare * 0.3
+	rewardY -= spare * 0.12
 	local cardW = math.round(math.min(heroW * 0.80, if compact then viewX * 0.62 else 830 * unit))
 	return {
 		unit = unit,
@@ -664,7 +680,7 @@ function BenchPlan.cardLayout(viewX: number, viewY: number, inset: number): Card
 		rewardH = iconPx,
 		rewardY = rewardY,
 		iconPx = iconPx,
-		numberPx = math.round(if compact then cardH * 0.118 else 92 * unit),
+		numberPx = math.round(if compact then cardH * 0.114 else 92 * unit),
 		labelPx = math.max(16, math.round(if compact then cardH * 0.055 else 38 * unit)),
 		buttonW = math.round(if compact then cardW * 0.46 else 400 * unit),
 		buttonH = buttonH,
@@ -706,7 +722,8 @@ end
 
 -- The view of the bench's place while it is worked on: the camera goes in to this part of the
 -- painting (its middle and how wide the screen's view of it is), as shares of it.
-BenchPlan.VIEW = { x = 0.655, y = 0.475, w = 0.26 }
+-- It ends before the plain partition the rail stands on (ScreenArea.ROOM_SHARE).
+BenchPlan.VIEW = { x = 0.582, y = 0.470, w = 0.26 }
 
 -- ------------------------------------------------------------------------------------- the sound
 
