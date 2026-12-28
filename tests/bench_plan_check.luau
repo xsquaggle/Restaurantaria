@@ -6,6 +6,7 @@
 
 local Client = game:GetService("StarterPlayer").StarterPlayerScripts.Client
 local BenchPlan = require(Client.BenchPlan)
+local Sounds = require(Client.Sounds)
 
 local failures = {}
 local passed = 0
@@ -185,6 +186,38 @@ for _, s in { { "big screen", -14, 2071, 643, 683, 1460, false }, { "laptop", -1
 	check(name .. ": right of the middle", mid - half > rail * 0.5, true)
 	check(name .. ": at least nine tenths of it over the counter", foot - line <= high * 0.1 + 0.01, true)
 	check(name .. ": large enough to see", half * 2 >= rail * 0.19, true)
+end
+
+-- ---------------------------------------------------------------- the sounds
+-- Every turn of every cue is a part of the sheet, every part is some cue's, and no two overlap.
+local parts = Sounds.SHEETS.bench.parts
+local used: { [string]: boolean } = {}
+local loudest, loudestName = 0, ""
+for name, c in BenchPlan.CUE do
+	for turn = 1, math.max(c.files or 1, #c.gain) do
+		local voice, gain = BenchPlan.voice(name, turn)
+		check(voice .. ": on the sheet", parts[voice] ~= nil, true)
+		check(voice .. ": heard, and not over the top", gain > 0 and gain <= 0.35, true)
+		used[voice] = true
+		if gain > loudest then
+			loudest, loudestName = gain, name
+		end
+	end
+end
+check("the card is the loudest", loudestName, "card")
+check("a tenth count still has a sound", (BenchPlan.voice("count", 10)), "bnc_count")
+check("a fourth board starts again", (BenchPlan.voice("board", 4)), "bnc_board_1")
+local rows = {}
+for name, at in parts do
+	check(name .. ": some cue's", used[name], true)
+	table.insert(rows, at)
+end
+check("thirty-six sounds", #rows, 36)
+table.sort(rows, function(a, b)
+	return a[1] < b[1]
+end)
+for i = 2, #rows do
+	check(string.format("part %d starts clear of the one before", i), rows[i][1] - (rows[i - 1][1] + rows[i - 1][2]) >= 0.1, true)
 end
 
 local report = string.format("bench plan checks: %d passed, %d failed", passed, #failures)

@@ -547,9 +547,10 @@ local function shoot(extra)
 	end
 	print("F{" .. extra .. ',"d":[' .. table.concat(buf, ",") .. "]}")
 end
--- One step of the clock: threads that are due, the motions, then the render steps.
+-- One step of the clock, in Roblox's order: the render steps, threads that are due, the motions.
 local function tick(dt)
 	clock += dt
+	for _, f in table.clone(bound) do f(dt) end
 	for i = #threads, 1, -1 do
 		local th = threads[i]
 		if th.at <= clock then
@@ -558,5 +559,4 @@ local function tick(dt)
 		end
 	end
 	Run.Heartbeat:Fire(dt)
-	for _, f in table.clone(bound) do f(dt) end
 end
