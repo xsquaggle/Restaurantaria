@@ -135,6 +135,9 @@ if EMB:
 bpy.context.view_layer.update()
 info={n:[round(v,4) for v in (lambda q:(q.x,1-q.y))(wv(S,c,(box(o)[0]+box(o)[1])/2))] for n,o in P.items()}
 json.dump(info,open(OUT+'/places.json','w'),indent=1)
+if WHAT==['rivet']:      # one rivet close up (width 6200 for a picture of 256), rounder than the model's
+    P['rivetBL'].modifiers.new('s','SUBSURF').render_levels=3; x,y=info['rivetBL']; r=S.render; r.use_border=r.use_crop_to_border=True
+    r.border_min_x,r.border_max_x,r.border_min_y,r.border_max_y=x-.03,x+.03,1-y-.03/ASP,1-y+.03/ASP; G['rivet']=['rivetBL']
 for n in WHAT:
     show=G.get(n,[n])
     for k,o in P.items(): o.hide_render=k not in show
