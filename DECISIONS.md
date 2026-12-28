@@ -215,3 +215,4 @@ One line each: what, why, how to reverse. Newest at the bottom. Calls made by Cl
 - 2026-12-28 The bench in the room is the card's own picture on the backdrop, not the 3D model | in Studio the model came in late and piece by piece, had pale blue legs and no outline beside the painted furniture | import `prop3d_bench` as a placed piece: `room.seat` then stays out
 - 2026-12-28 The bench stands at the right under the chalkboard, its back to the wall | the only free floor of the painting; a third guest in line covers half of it | `BenchPlan.ROOM`
 - 2026-12-28 The bench on its card is about 60% of a wide screen, not 70 to 80% | a bench is much taller than a counter: wider would push the title or the benefit off the card | `BenchPlan.cardLayout`
+- 2026-12-28 The party bubbles' see-through is in the picture, not the code | one place to judge it, and the rim and highlights stay whole while the middle clears | `tools/awning/bubbles.py` MIDDLE
