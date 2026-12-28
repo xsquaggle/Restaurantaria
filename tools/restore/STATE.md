@@ -1,8 +1,8 @@
 # Counter restoration: where it stands
 
-26 December 2026, 20:36 UTC. Branch `claude/project-thread-ookma5`. The two sections below are current; everything after them is the history of 24 December.
+28 December 2026, 04:13 UTC. Branch `claude/project-thread-ookma5`. The two sections below are current; everything after them is the history of 24 December.
 
-**The counter is sold and played (in the place: private version 105, not published; 104 is the celebration alone, 102 the state before it).**
+**The counter is sold and played (in the place: private version 106, not published; 105 is the same with a grey flash at the swap, 104 is the celebration alone, 102 the state before it).**
 
 - Sold in the shop, page 2: `counter`, "Restore counter", 180 coins, level 4. Both numbers are PROPOSALS, not approved by Lawson. The server decides and saves it like every other upgrade (an id in the save's existing `upgrades` list; no new saved field). It counts as a thing bought for the star goals, like the others.
 - `patienceShare = 0.1`: the shift's patience is (150 s + bench + perks, after the day's card) x 1.1, once. Read from the server's own snapshot in play: 176 s for every guest with the bench (160 without the counter).
@@ -12,6 +12,7 @@
 - Seen in Studio, memory store: bought from the Cut and the Order station at 1918x1080, scrub by hand, celebration, Continue, next day; bought and skipped at 667x374; reduced motion with the window changed from 667x374 to 1918x1080 in the middle of the scrub; the whole scene with the hold button at 705x338 (samsung_galaxy_a06). No error or warning in the console.
 - Fixed on the way: words, pips and buttons follow a change of window size; on a very low phone the camera tips so the counter stands above the buttons and the words above the worktop, and the warm floor reaches the screen's edge; the OWNED! stamp lies on the counter's wide picture.
 - The four small-screen fixes of `claude/project-thread-33cu3y` are merged and were seen at their sizes.
+- Played by Lawson on 28 Dec 2026 ("Looks and feels great!"). He saw the restored front stand grey for a moment at the swap (0.28 s in our own recording). Cause: it waited at Transparency 1, and Roblox fetches a SurfaceAppearance's maps only once the part is drawn; `PreloadAsync` does not cover them (its docs). Now it waits at 0.98 from the start of the scene (`FAINT`), and a Skip in the first second keeps the scrubbed front (`WARM`). Seen frame by frame at 1700x653: hold to scrub, Continue, and Skip from the board, no grey frame. Not seen: the first-second branch itself, a slow connection.
 - Not done: a real phone; the live game with other players' permissions; sounds; the items under "Not done" below that are still open.
 
 **The celebration (Lawson's brief, 26 Dec 19:24 UTC): replaces the ending card of 24 December.** The scrubbed counter is the hero; the panel arrives behind it; Shift Complete is the house style it is built from.

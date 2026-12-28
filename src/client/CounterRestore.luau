@@ -41,6 +41,11 @@ local CounterRestore = {}
 
 local T = RestorePlan.T
 local SCRUB = RestorePlan.SCRUB
+-- The restored front waits all but invisible, never at 1: Roblox fetches a SurfaceAppearance's maps
+-- only once the part is drawn (PreloadAsync skips them), and shown cold it stood grey for 0.28 s
+-- (Lawson, 28 Dec 2026). WARM is how long it must have been drawn before it may take over.
+local FAINT = 0.98
+local WARM = 1.0 -- s
 -- The stand-ins' colours, all from the kit.
 local LOOK = {
 	foam = Theme.Colour.white,
@@ -373,6 +378,7 @@ function CounterRestore.start(o: Options): any
 	local front: MeshPart? = nil
 	local frontMeshes: { EditableMesh } = {}
 	local renewed = false
+	local drawnFrom = math.huge -- when the clean front was first drawn (see FAINT)
 	type Floater = { gui: Frame, edge: UIStroke, glint: Frame, x: number, y: number, r: number, born: number, life: number, sway: number, phase: number }
 	local floaters: { Floater } = {}
 	local floatAt, popAt, popRun = 0, 0, 0
@@ -487,8 +493,9 @@ function CounterRestore.start(o: Options): any
 			local fronted, clean = pcall(RestoreKit.front, o.clean, counter, frontMeshes)
 			front = if fronted then clean else nil
 			if front then
-				front.Transparency = 1
+				front.Transparency = FAINT
 				front.Parent = counter.Parent
+				drawnFrom = Motion.now()
 			end
 			self.stats.front = if front then 1 else 0
 			if made.board then
@@ -717,6 +724,9 @@ function CounterRestore.start(o: Options): any
 	local function renew()
 		if renewed or not front then
 			return
+		end
+		if kit and Motion.now() - drawnFrom < WARM then
+			return -- its maps may not be in yet (a very quick Skip): the scrubbed front stays
 		end
 		renewed = true
 		front.Transparency = 0
@@ -1437,7 +1447,7 @@ function CounterRestore.start(o: Options): any
 			whole.Name = "RestoredCounter"
 			whole.Anchored, whole.CanCollide = true, false
 			whole.CFrame = counter.CFrame
-			whole.Transparency = 1
+			whole.Transparency = FAINT
 			whole.Parent = counter.Parent
 			front = whole
 		end
