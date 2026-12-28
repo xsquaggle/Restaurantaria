@@ -134,7 +134,7 @@ end
 -- SHOP_DECOR_TOOLS_01 arrive. Portion cups open at level 3, not the plan's 6, while levels past
 -- 3 unlock nothing else.
 export type Upgrade = { id: string, name: string, price: number, effect: Effect, requires: string?, level: number?, art: string }
--- The tip jar costs what the first shift ends with (Config.Rewards.tutorialGuarantee; Lawson,
+-- The tip jar costs the least a first shift ends with (Config.Rewards.tutorialGuarantee; Lawson,
 -- 28 Dec 2026: "make the tip jar cost $5").
 Progression.Upgrades = {
 	{ id = "tipJar", name = "Tip jar", price = 5, effect = { coins = 1 }, art = "shop_tip_jar" },

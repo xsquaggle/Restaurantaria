@@ -351,11 +351,10 @@ Config.Rewards = {
 	xpPerOrder = 10,
 	-- Old even rank curve, kept for the summary checks; the game's levels are Progression's curve.
 	xpPerRank = 100,
-	-- What a save's first shift ends with, whatever its pizza was worth: exactly the tip jar's
-	-- price (Lawson 2026-12-28: "just have the player be set to 5 coins at the end of a shift,
-	-- regardless, when the tutorial points them to the menu to go buy it"). The first order pays
-	-- its own coins up to this many and no more; what is missing is the one-time tutorial bonus,
-	-- paid as its own labelled amount, never folded into the tip or grade (Lawson 2026-10-21).
+	-- The least a save's first shift ends with, and the tip jar's price (Lawson 2026-12-28: "if the
+	-- player's balance is below 5 coins after the first shift, it gets automatically set to 5
+	-- coins"). What is missing is the one-time tutorial bonus, paid as its own labelled amount,
+	-- never folded into the tip or grade (Lawson 2026-10-21). A better first shift keeps its coins.
 	tutorialGuarantee = 5,
 }
 
