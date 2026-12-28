@@ -8,6 +8,7 @@
 local AwningCloth = require(script.Parent.AwningCloth)
 local AwningPlan = require(script.Parent.AwningPlan)
 local Motion = require(script.Parent.Motion)
+local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
 
 local AwningHang = {}
@@ -15,11 +16,14 @@ local AwningHang = {}
 local COLUMNS = 40
 local EVERY, FOR, STRONG = 8.5, 1.7, 0.62 -- seconds between breaths, how long one lasts, its strength
 
-export type Hang = { place: (box: AwningPlan.Box) -> (), step: () -> (), destroy: () -> () }
+export type Hang = { place: (box: AwningPlan.Box, under: number) -> (), step: () -> (), destroy: () -> () }
 
--- `surface`: the backdrop's gui; the box is the window's, in its px (AwningPlan.inRoom).
+-- `surface`: the backdrop's gui; the box is the window's, in its px (AwningPlan.inRoom), and `under`
+-- the top bar's lower edge there.
 function AwningHang.new(surface: Instance): Hang
 	local sheet = Ui.new("Frame", { Name = "Awning", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Parent = surface })
+	-- Between the top bar and the awning's own, wall: the painting's faded awning showed there.
+	local wall = Ui.new("Frame", { Name = "Wall", BackgroundColor3 = Theme.Colour.wallShade, BorderSizePixel = 0, Parent = sheet })
 	local cloth = AwningCloth.new(sheet, COLUMNS, 3, false)
 	cloth.shadow(0.3)
 	local P = AwningPlan.PICTURE
@@ -32,8 +36,14 @@ function AwningHang.new(surface: Instance): Hang
 		end)
 	end
 	return {
-		place = function(box)
-			cloth.place(AwningPlan.onWindow(box))
+		place = function(box, under)
+			local x, y, w = AwningPlan.onWindow(box)
+			local k = w / P.w
+			local gap = y + (AwningPlan.PARTS.barTop - P.h / 2) * k - under
+			wall.Visible = gap < 0.1 * box.h
+			wall.Position = UDim2.fromOffset(x + (P.left - P.w / 2) * k, under - 0.02 * box.h)
+			wall.Size = UDim2.fromOffset((P.right - P.left) * k, gap + 0.02 * box.h + 40 * k)
+			cloth.place(x, y, w)
 			draw(0, 0)
 			still = true
 		end,

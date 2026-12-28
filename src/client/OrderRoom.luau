@@ -273,12 +273,13 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 	-- of it. A model of it (prop3d_awning), the 3D lobby or missing pictures leave it out.
 	local hung: AwningHang.Hang? = nil
 	local hangAt: AwningPlan.Box? = nil -- its window's box on the picture, px (solve)
+	local hangUnder = 0 -- the top bar's lower edge there
 	function room.hang()
 		if hung or lobby or pieces.awning or not hangAt or not Art.has("awn_cloth") then
 			return
 		end
 		local made = AwningHang.new(surface)
-		made.place(hangAt)
+		made.place(hangAt, hangUnder)
 		hung = made
 	end
 
@@ -356,9 +357,10 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		-- The awning keeps clear of the top bar and inside the room's part of the screen.
 		local k = meta.width / w
 		local _, bar = cast(wantMidX, rectPos.Y)
-		hangAt = AwningPlan.inRoom(AwningPlan.painted(meta.width, meta.height), (bar - v) * k, ((cast(rectPos.X, rectPos.Y)) - u) * k, (roomTo - u) * k)
+		hangUnder = (bar - v) * k
+		hangAt = AwningPlan.inRoom(AwningPlan.painted(meta.width, meta.height), hangUnder, ((cast(rectPos.X, rectPos.Y)) - u) * k, (roomTo - u) * k)
 		if hung then
-			hung.place(hangAt :: AwningPlan.Box)
+			hung.place(hangAt :: AwningPlan.Box, hangUnder)
 		end
 		return cf
 	end
