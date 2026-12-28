@@ -20,6 +20,7 @@ local Art = require(game:GetService("ReplicatedStorage").Shared.Art)
 local AwningCloth = require(script.Parent.AwningCloth)
 local AwningPlan = require(script.Parent.AwningPlan)
 local AwningRestore = require(script.Parent.AwningRestore)
+local AwningReveal = require(script.Parent.AwningReveal)
 local Motion = require(script.Parent.Motion)
 local MotionPlan = require(script.Parent.MotionPlan)
 local Theme = require(script.Parent.Theme)
@@ -29,8 +30,9 @@ local Widgets = require(script.Parent.Widgets)
 local AwningMoment = {}
 
 -- Seconds, as CounterMoment.T: the shop's own thanks; the wash over the shop; from the wash to the
--- soft room; the least the line stays, to be read; into focus.
-AwningMoment.T = { stamp = 1.0, close = 0.22, thin = 0.3, least = 1.15, open = 0.45 }
+-- soft room; the least the line stays, to be read, and the most, for pictures still on their way;
+-- into focus.
+AwningMoment.T = { stamp = 1.0, close = 0.22, thin = 0.3, least = 1.15, most = 6, open = 0.45 }
 AwningMoment.VEIL = 0.5 -- how clear the wash is over the soft room
 AwningMoment.LINE = "LET'S FIX IT UP!"
 -- Screens that stay as they are: this one, the scene's own, and the turn-your-device note.
@@ -55,6 +57,14 @@ function AwningMoment.ready(room: any): boolean
 	return room ~= nil and room.window ~= nil and room.window() ~= nil
 end
 
+-- Fetches everything the moment shows, in the background: called when the shop that sells the
+-- awning opens, so the cloth is there the first time its window is looked at.
+function AwningMoment.preload()
+	local names = table.clone(AwningCloth.PICTURES)
+	table.move(AwningReveal.PICTURES, 1, #AwningReveal.PICTURES, #names + 1, names)
+	Art.preload(names)
+end
+
 local function curtain(parent: Instance, reduced: boolean): any
 	local gui = Ui.new("ScreenGui", { Name = "AwningCurtain", ResetOnSpawn = false, DisplayOrder = 70, ScreenInsets = Enum.ScreenInsets.None, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Parent = parent })
 	-- Clear at first, and already taking every press meant for the shop.
@@ -72,6 +82,15 @@ local function curtain(parent: Instance, reduced: boolean): any
 	line.root.ZIndex = 2
 	line.root.Parent = middle
 	local grow = Motion.scale(middle)
+	-- A picture that is not drawn is not loaded: the cloth's rest as faint dots under the veil.
+	local dots: { ImageLabel } = {}
+	for i, name in { "awn_emblem", "awn_leaves", table.unpack(AwningCloth.PICTURES) } do
+		if Art.has(name) then
+			local dot = Ui.new("ImageLabel", { Name = "Warm", BackgroundTransparency = 1, Position = UDim2.fromOffset(i * 3, 2), Size = UDim2.fromOffset(2, 2), ImageTransparency = 0.98, Parent = gui })
+			Art.apply(dot, name)
+			table.insert(dots, dot)
+		end
+	end
 	-- Leaves blowing past behind the emblem: what is about to be swept off.
 	local leaves: { { gui: ImageLabel, y: number, px: number, speed: number, phase: number } } = {}
 	if not reduced and Art.has("awn_leaves") then
@@ -84,6 +103,15 @@ local function curtain(parent: Instance, reduced: boolean): any
 		end
 	end
 	local self: any = {}
+
+	function self.loaded(): boolean
+		for _, dot in dots do
+			if dot.Image ~= "" and not dot.IsLoaded then
+				return false
+			end
+		end
+		return true
+	end
 
 	function self.close()
 		Motion.run(veil, AwningMoment.T.close, function(p)
@@ -262,7 +290,9 @@ function AwningMoment.play(o: Options)
 				finished = true
 			end,
 		})
-		task.wait(math.max(0, AwningMoment.T.least - (os.clock() - down)))
+		while os.clock() - down < AwningMoment.T.least or (not cover.loaded() and os.clock() - down < AwningMoment.T.most) do
+			task.wait()
+		end
 		session.show()
 		cover.open(function(n: number)
 			soft = n

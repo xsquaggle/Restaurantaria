@@ -35,7 +35,7 @@ local TITLE = "AWNING RESTORED!"
 local WHITE = Theme.Colour.white
 local HALF = UDim2.fromScale(0.5, 0.5)
 local MIDDLE = Vector2.new(0.5, 0.5)
-AwningReveal.PICTURES = { "awn_emblem", "awn_leaves", "ar68_day_team", "ar66_fx_dust", "ui_panel_summary", "fx_oven_glow", "fx_sparkle", "fx_select_ring", "fx_contact_shadow", "ui_button_primary_idle", "ui_button_primary_pressed" }
+AwningReveal.PICTURES = { "rst_bubble", "fx_party_bubbles", "fx_confetti_atlas", "awn_emblem", "awn_leaves", "ar68_day_team", "ar66_fx_dust", "ui_panel_summary", "fx_oven_glow", "fx_sparkle", "fx_select_ring", "fx_contact_shadow", "ui_button_primary_idle", "ui_button_primary_pressed" }
 
 export type Options = {
 	parent: GuiObject, -- a layer that fills the screen
@@ -165,9 +165,10 @@ function AwningReveal.show(o: Options): Card
 		end
 	end
 
-	-- The reward: the guests, the gold number and what it is. The shop's own words for it.
+	-- The reward: the guests, the gold number and what it is, over the awning's gold light, which
+	-- lay on the guests' faces. The shop's own words for it.
 	local benefit = if o.guests == 1 then "Guest per Shift" else "Guests per Shift"
-	local reward = Ui.new("Frame", { Name = "Reward", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(L.cardW / 2, L.rewardY), Size = UDim2.fromOffset(L.cardW, L.rewardH), ZIndex = 4, Parent = holder })
+	local reward = Ui.new("Frame", { Name = "Reward", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(L.cardW / 2, L.rewardY), Size = UDim2.fromOffset(L.cardW, L.rewardH), ZIndex = 4, Parent = top })
 	local number = Widgets.lettering(o.scratch, "+" .. o.guests, L.numberPx, Theme.Lettering.number, "Bonus")
 	local labelW = Widgets.textWidth(o.scratch, benefit, Theme.Font.display, L.labelPx)
 	local gap = math.round(L.rewardH * 0.14)
