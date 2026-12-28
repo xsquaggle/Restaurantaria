@@ -507,6 +507,72 @@ ctx.openShop = function(page: number?)
 	ctx.underShop()
 end
 
+-- The pieces of the screen that come in from its edges once Pete's letter is gone.
+local function hudPieces(): { any }
+	local out = {}
+	local function add(parent: Instance, name: string, from: UDim2)
+		local piece = parent:FindFirstChild(name)
+		if piece and piece:IsA("GuiObject") then
+			table.insert(out, { gui = piece, from = from })
+		end
+	end
+	for _, parent in { topGui, ui.root } do
+		add(parent, "Strip", UDim2.fromOffset(0, -120))
+		add(parent, "Hud", UDim2.fromOffset(0, -120))
+	end
+	add(ui.root, "Rail", UDim2.fromOffset(ui.root.Rail.AbsoluteSize.X + 80, 0))
+	add(ui.root, "Nav", UDim2.fromOffset(0, ui.root.Nav.AbsoluteSize.Y + 60))
+	return out
+end
+
+-- Pete's letter as a new player gets it: over the whole screen, outside this layout, so a rebuilt
+-- one only takes up again (IntroMoment). What stands in ctx.paper holds back what waits for any
+-- card: the pointer, the day's card. False when the game has no picture of the letter.
+local function showLetter(): boolean
+	local IntroMoment = require(script.Parent.IntroMoment)
+	if not IntroMoment.ready() then
+		return false
+	end
+	local layer = Ui.new("Frame", { Name = "PaperLayer", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 60, Parent = ui.root })
+	ctx.paperAs = { kind = "note" }
+	ctx.paper = { root = Ui.new("Frame", { Name = "Letter", BackgroundTransparency = 1, Parent = layer }) }
+	if ctx.intro then
+		return true
+	end
+	ctx.intro = IntroMoment.play({
+		gui = player.PlayerGui,
+		note = PaperCard.NOTE,
+		room = function()
+			return ui and ui.stations.Order.room
+		end,
+		stage = function()
+			if ctx.station ~= "Order" then
+				ctx.switchTo("Order", true)
+			end
+		end,
+		hud = hudPieces,
+		left = function()
+			if ctx.paper then
+				ctx.paper.root.Parent:Destroy()
+			end
+			ctx.paper, ctx.paperAs = nil, nil
+			ctx.noteSeen = true
+			ctx.pointerWaits = true
+			ctx.refresh()
+		end,
+		hand = function(at: Vector2)
+			ctx.pointerWaits = nil
+			ui.tutorial.from(at)
+		end,
+		done = function()
+			ctx.pointerWaits = nil
+			ctx.intro = nil
+		end,
+	})
+	ctx.refresh()
+	return true
+end
+
 -- The card over everything. Built in a layer of its own that draws larger on a tall screen, as
 -- the summary's does.
 local function showPaper(kind: string, fresh: boolean?, after: (() -> ())?)
@@ -516,6 +582,9 @@ local function showPaper(kind: string, fresh: boolean?, after: (() -> ())?)
 	end
 	if ctx.paper then
 		ctx.paper.root.Parent:Destroy()
+	end
+	if kind == "note" and showLetter() then
+		return
 	end
 	local k = ui.cardScale
 	local layer = Ui.new("Frame", { Name = "PaperLayer", BackgroundTransparency = 1, Position = UDim2.fromOffset(0, ui.cardTop), Size = UDim2.new(1 / k, 0, 1 / k, -ui.cardTop / k), ZIndex = 60, Parent = ui.root }, { Ui.new("UIScale", { Scale = k }) })
@@ -2840,7 +2909,7 @@ RunService.RenderStepped:Connect(function()
 	local firstShift = ((snap.profile or {}).shiftsCompleted or 0) == 0 and not gui:GetAttribute("HideTutorial")
 	local hint = nil
 	-- Not under a card that is waiting for its own button (Pete's letter): one instruction at a time.
-	if firstShift and not snap.finished and current and current.hint and not ctx.learned[ctx.station] and not ctx.paper then
+	if firstShift and not snap.finished and current and current.hint and not ctx.learned[ctx.station] and not ctx.paper and not ctx.pointerWaits then
 		hint = current.hint(snap, now)
 	end
 	ui.tutorial.show(hint, now)

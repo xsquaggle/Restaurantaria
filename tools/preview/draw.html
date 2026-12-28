@@ -43,6 +43,7 @@ function pic(ctx, d, x, y, w, h) {
   const grey = r === g && g === b && r < 255 && (d.n === "awn_cloth" || d.n === "awn_dust");
   const src = grey ? p : tinted(d.n, d.c);
   let [ox, oy, sw, sh] = d.o; if (!sw || !sh) { ox = oy = 0; sw = p.width; sh = p.height; }
+  if (sw < 0) { ctx.save(); ctx.translate(2 * x + w, 0); ctx.scale(-1, 1); pic(ctx, { ...d, o: [ox + sw, oy, -sw, sh] }, x, y, w, h); ctx.restore(); return; }
   if (d.s) {
     const [l, t, rr, bb, k] = d.s, xs = [0, l, rr, p.width], ys = [0, t, bb, p.height];
     const L = l * k, R = (p.width - rr) * k, T = t * k, B = (p.height - bb) * k;
