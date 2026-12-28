@@ -171,7 +171,7 @@ function AwningReveal.show(o: Options): Card
 	local number = Widgets.lettering(o.scratch, "+" .. o.guests, L.numberPx, Theme.Lettering.number, "Bonus")
 	local labelW = Widgets.textWidth(o.scratch, benefit, Theme.Font.display, L.labelPx)
 	local gap = math.round(L.rewardH * 0.14)
-	local iconW = L.iconPx * 1.3
+	local iconW = math.round(L.iconPx * 1.2)
 	local left = (L.cardW - (iconW + gap + number.w + gap * 0.6 + labelW)) / 2
 	local iconAt = UDim2.fromOffset(left + iconW / 2, L.rewardH / 2)
 	local icon = Ui.new("Frame", { Name = "Icon", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = iconAt, Size = UDim2.fromOffset(iconW, iconW), Visible = false, ZIndex = 3, Parent = reward })
@@ -537,7 +537,7 @@ function AwningReveal.show(o: Options): Card
 				number.root.Visible = true
 				-- From above, down onto the card.
 				run(numberGrow, T.payoff - T.reward - 0.1, function(p)
-					numberGrow.Scale = 2.1 - 1.1 * p * p
+					numberGrow.Scale = 1.55 - 0.55 * p * p
 				end)
 			end)
 		end },

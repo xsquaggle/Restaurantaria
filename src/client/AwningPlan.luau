@@ -479,9 +479,9 @@ function AwningPlan.cardLayout(viewX: number, viewY: number, inset: number): Car
 	local inside = emblemPx - over
 	local gap = (cardH - (inside + titlePx + seen + iconPx + buttonH)) / 5.1
 	local titleY = inside + gap * 0.5 + titlePx / 2
-	local heroTop = titleY + titlePx / 2 + gap * 1.15
-	local rewardY = heroTop + seen + gap * 1.05 + iconPx / 2
-	local buttonY = rewardY + iconPx / 2 + gap * 0.9 + buttonH / 2
+	local heroTop = titleY + titlePx / 2 + gap * 0.95
+	local rewardY = heroTop + seen + gap * 1.4 + iconPx / 2 -- the guests stand clear of the cloth
+	local buttonY = rewardY + iconPx / 2 + gap * 0.85 + buttonH / 2
 	return {
 		unit = unit,
 		compact = compact,
