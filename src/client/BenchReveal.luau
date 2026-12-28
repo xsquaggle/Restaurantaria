@@ -559,6 +559,8 @@ function BenchReveal.show(o: Options): Card
 		end },
 		-- ...and the last one lands.
 		{ at = T.payoff, run = function(instant)
+			-- On a slow device the count's last frame can come after this one: it must not write over it.
+			Motion.stop(named("count"))
 			showing(o.seconds)
 			numberGrow.Scale = 1
 			cue("reward")

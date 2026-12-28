@@ -217,3 +217,5 @@ One line each: what, why, how to reverse. Newest at the bottom. Calls made by Cl
 - 2026-12-28 The bench on its card is about 60% of a wide screen, not 70 to 80% | a bench is much taller than a counter: wider would push the title or the benefit off the card | `BenchPlan.cardLayout`
 - 2026-12-28 The party bubbles' see-through is in the picture, not the code | one place to judge it, and the rim and highlights stay whole while the middle clears | `tools/awning/bubbles.py` MIDDLE
 - 2026-12-28 Lawson: the awning reads "+1 guest capacity!"; the upgrade behind it stays one more guest a shift "for now" | his words in the project chat | `Progression.benefit`, `AwningReveal`; the shop's line and the Lunch rush perk share the wording (without the exclamation mark, like the lines beside them)
+- 2026-12-28 The bench's 36 sounds are one uploaded file, played in parts | one upload to approve and to check, one load before the moment, and no first-use gap on any of them | `Sounds.SHEETS`, `tools/bench/sounds.py`
+- 2026-12-28 Each bench sound plays at the level it has in Astra's own preview film | that is the balance Lawson was given to listen to | `BenchPlan.CUE`

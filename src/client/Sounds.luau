@@ -88,7 +88,7 @@ Sounds.CLIMB_RESET = 0.6
 --   bench  Astra's 36 for the bench's restoration (tools/bench/sounds.py lays them out)
 Sounds.SHEETS = {
 	bench = {
-		id = "",
+		id = "rbxassetid://139334566347028", -- uploaded 2026-12-28 on Lawson's yes
 		parts = {
 			bnc_board_1 = { 0.10, 0.35 }, bnc_board_2 = { 0.60, 0.35 }, bnc_board_3 = { 1.10, 0.35 }, bnc_brush_1 = { 1.60, 0.22 },
 			bnc_brush_2 = { 1.95, 0.22 }, bnc_brush_3 = { 2.30, 0.22 }, bnc_card = { 2.65, 0.35 }, bnc_clack_1 = { 3.15, 0.16 },
