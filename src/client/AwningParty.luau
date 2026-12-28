@@ -9,7 +9,7 @@
 -- `step`, so a tap that hurries the card on leaves the paper falling.
 --
 -- Art: Astra's confetti atlas (fx_confetti_atlas) and, for the bubbles, fx_party_bubbles, asked of
--- Astra. Until it is uploaded they are her soap bubble (rst_bubble) over a soft tinted glow.
+-- Astra. Until it is uploaded they are her soap bubble (rst_bubble) tinted from inside.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -40,7 +40,7 @@ function AwningParty.new(parent: GuiObject, L: AwningPlan.CardLayout, view: Vect
 	local gone = 0
 
 	-- ---------------------------------------------------------------- the bubbles
-	type Bubble = { spot: AwningPlan.Bubble, gui: GuiObject, scale: UIScale, parts: { { gui: ImageLabel, rest: number } }, poppedAt: number, x: number, y: number, size: number }
+	type Bubble = { spot: AwningPlan.Bubble, gui: GuiObject, scale: UIScale, parts: { { gui: GuiObject, rest: number, prop: string } }, poppedAt: number, x: number, y: number, size: number }
 	local air = Ui.new("Frame", { Name = "Bubbles", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Visible = false, Parent = parent })
 	local sheet = Art.has("fx_party_bubbles")
 	local bubbles: { Bubble } = {}
@@ -51,7 +51,7 @@ function AwningParty.new(parent: GuiObject, L: AwningPlan.CardLayout, view: Vect
 		local function part(name: string, share: number, colour: Color3, rest: number): ImageLabel
 			local made = Ui.new("ImageLabel", { Name = name, BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(share, share), ImageColor3 = colour, ImageTransparency = rest, ZIndex = 3, Parent = gui })
 			Art.apply(made, name)
-			table.insert(parts, { gui = made, rest = rest })
+			table.insert(parts, { gui = made, rest = rest, prop = "ImageTransparency" })
 			return made
 		end
 		if sheet then
@@ -60,8 +60,11 @@ function AwningParty.new(parent: GuiObject, L: AwningPlan.CardLayout, view: Vect
 			ball.ImageRectSize = Vector2.new(S.cell, S.cell)
 			ball.ImageRectOffset = Vector2.new((spot.kind - 1) % S.cols * S.cell, (spot.kind - 1) // S.cols * S.cell)
 		else
-			part("fx_oven_glow", 1.7, Theme.Party[spot.kind], 0.3)
-			part("rst_bubble", 1, WHITE:Lerp(Theme.Party[spot.kind], 0.25), 0.15)
+			-- The oven's glow round them read as heat: the colour stays inside the skin.
+			local tint = Ui.new("Frame", { Name = "Tint", BackgroundColor3 = Theme.Party[spot.kind], BackgroundTransparency = 0.5, BorderSizePixel = 0, AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.93, 0.93), ZIndex = 3, Parent = gui })
+			Ui.round().Parent = tint
+			table.insert(parts, { gui = tint, rest = 0.5, prop = "BackgroundTransparency" })
+			part("rst_bubble", 1, WHITE, 0.05)
 		end
 		bubbles[i] = { spot = spot, gui = gui, scale = Motion.scale(gui), parts = parts, poppedAt = -10, x = spot.x, y = spot.y, size = 1 }
 	end
@@ -121,9 +124,11 @@ function AwningParty.new(parent: GuiObject, L: AwningPlan.CardLayout, view: Vect
 				g.Position = UDim2.fromOffset(f.x, f.y)
 				g.Rotation = f.turn
 				-- End over end: it narrows, and darkens as it turns its edge.
-				g.Size = UDim2.fromOffset(p.throw.size * f.scale * f.face, p.throw.size * f.scale)
+				-- In the end it shrinks away: a faded one was a smudge on whatever it hung over.
+				local px = p.throw.size * f.scale * (1 - f.fade)
+				g.Size = UDim2.fromOffset(px * f.face, px)
 				g.ImageColor3 = WHITE:Lerp(Theme.Light.shadow, (1 - f.face) * 0.28 + (if p.throw.front then 0 else 0.05))
-				g.ImageTransparency = 1 - (1 - f.fade) * (1 - gone)
+				g.ImageTransparency = gone
 			end
 		end
 	end
@@ -163,7 +168,7 @@ function AwningParty.new(parent: GuiObject, L: AwningPlan.CardLayout, view: Vect
 			gone = n
 			for _, b in bubbles do
 				for _, p in b.parts do
-					p.gui.ImageTransparency = 1 - (1 - p.rest) * (1 - n)
+					(p.gui :: any)[p.prop] = 1 - (1 - p.rest) * (1 - n)
 				end
 			end
 		end,

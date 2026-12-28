@@ -32,6 +32,7 @@ Theme.Colour = {
 	praise = Color3.fromHex("#4CC35A"),
 	-- Scene stand-ins until station art exists.
 	wall = Color3.fromHex("#F3E2C4"),
+	wallShade = Color3.fromHex("#DBC498"), -- the painted Order room's wall beside its window
 	counter = Color3.fromHex("#B98A5E"),
 	tile = Color3.fromHex("#EAD7B5"),
 }

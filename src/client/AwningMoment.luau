@@ -20,6 +20,7 @@ local Art = require(game:GetService("ReplicatedStorage").Shared.Art)
 local AwningCloth = require(script.Parent.AwningCloth)
 local AwningPlan = require(script.Parent.AwningPlan)
 local AwningRestore = require(script.Parent.AwningRestore)
+local AwningReveal = require(script.Parent.AwningReveal)
 local Motion = require(script.Parent.Motion)
 local MotionPlan = require(script.Parent.MotionPlan)
 local Theme = require(script.Parent.Theme)
@@ -29,8 +30,9 @@ local Widgets = require(script.Parent.Widgets)
 local AwningMoment = {}
 
 -- Seconds, as CounterMoment.T: the shop's own thanks; the wash over the shop; from the wash to the
--- soft room; the least the line stays, to be read; into focus.
-AwningMoment.T = { stamp = 1.0, close = 0.22, thin = 0.3, least = 1.15, open = 0.45 }
+-- soft room; the least the line stays, to be read, and the most, for pictures still on their way;
+-- into focus; and at the end the wash over the window and off the shop again.
+AwningMoment.T = { stamp = 1.0, close = 0.22, thin = 0.3, least = 1.15, most = 6, open = 0.45, over = 0.16, off = 0.28 }
 AwningMoment.VEIL = 0.5 -- how clear the wash is over the soft room
 AwningMoment.LINE = "LET'S FIX IT UP!"
 -- Screens that stay as they are: this one, the scene's own, and the turn-your-device note.
@@ -55,6 +57,14 @@ function AwningMoment.ready(room: any): boolean
 	return room ~= nil and room.window ~= nil and room.window() ~= nil
 end
 
+-- Fetches everything the moment shows, in the background: called when the shop that sells the
+-- awning opens, so the cloth is there the first time its window is looked at.
+function AwningMoment.preload()
+	local names = table.clone(AwningCloth.PICTURES)
+	table.move(AwningReveal.PICTURES, 1, #AwningReveal.PICTURES, #names + 1, names)
+	Art.preload(names)
+end
+
 local function curtain(parent: Instance, reduced: boolean): any
 	local gui = Ui.new("ScreenGui", { Name = "AwningCurtain", ResetOnSpawn = false, DisplayOrder = 70, ScreenInsets = Enum.ScreenInsets.None, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Parent = parent })
 	-- Clear at first, and already taking every press meant for the shop.
@@ -72,6 +82,15 @@ local function curtain(parent: Instance, reduced: boolean): any
 	line.root.ZIndex = 2
 	line.root.Parent = middle
 	local grow = Motion.scale(middle)
+	-- A picture that is not drawn is not loaded: the cloth's rest as faint dots under the veil.
+	local dots: { ImageLabel } = {}
+	for i, name in { "awn_emblem", "awn_leaves", table.unpack(AwningCloth.PICTURES) } do
+		if Art.has(name) then
+			local dot = Ui.new("ImageLabel", { Name = "Warm", BackgroundTransparency = 1, Position = UDim2.fromOffset(i * 3, 2), Size = UDim2.fromOffset(2, 2), ImageTransparency = 0.98, Parent = gui })
+			Art.apply(dot, name)
+			table.insert(dots, dot)
+		end
+	end
 	-- Leaves blowing past behind the emblem: what is about to be swept off.
 	local leaves: { { gui: ImageLabel, y: number, px: number, speed: number, phase: number } } = {}
 	if not reduced and Art.has("awn_leaves") then
@@ -84,6 +103,24 @@ local function curtain(parent: Instance, reduced: boolean): any
 		end
 	end
 	local self: any = {}
+
+	-- The screen's left and right edges in the view's px: past the view's own beside a notch.
+	local left, right = gui.AbsolutePosition.X, gui.AbsolutePosition.X + gui.AbsoluteSize.X
+	function self.edges(): (number, number)
+		if gui.Parent then
+			left, right = gui.AbsolutePosition.X, gui.AbsolutePosition.X + gui.AbsoluteSize.X
+		end
+		return left, right
+	end
+
+	function self.loaded(): boolean
+		for _, dot in dots do
+			if dot.Image ~= "" and not dot.IsLoaded then
+				return false
+			end
+		end
+		return true
+	end
 
 	function self.close()
 		Motion.run(veil, AwningMoment.T.close, function(p)
@@ -151,9 +188,29 @@ local function curtain(parent: Instance, reduced: boolean): any
 	return self
 end
 
+-- The way back to the shop: the same warm wash over the window, and off what is shown under it.
+local function wash(parent: Instance): () -> ()
+	local T = AwningMoment.T
+	local gui = Ui.new("ScreenGui", { Name = "AwningWash", ResetOnSpawn = false, DisplayOrder = 71, ScreenInsets = Enum.ScreenInsets.None, Parent = parent })
+	local veil = Ui.new("Frame", { Name = "Veil", BackgroundColor3 = Theme.Light.warmRoom, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Parent = gui })
+	Motion.run(veil, T.over, function(p)
+		veil.BackgroundTransparency = 1 - p
+	end)
+	task.wait(T.over)
+	veil.BackgroundTransparency = 0
+	return function()
+		Motion.run(veil, T.off, function(p)
+			veil.BackgroundTransparency = MotionPlan.easeOut(p)
+		end, function()
+			gui:Destroy()
+		end)
+	end
+end
+
 -- The camera for a view of the room's window (OrderRoom's `window`): the painting's plane, the
--- room's own camera, where the awning hangs on the picture and where its window is painted.
-local function director(window: any, origin: () -> Vector2)
+-- room's own camera, where the awning hangs on the picture and where its window is painted. `edges`
+-- are the screen's left and right, which a notch puts past the view's own.
+local function director(window: any, origin: () -> Vector2, edges: () -> (number, number))
 	local camera = workspace.CurrentCamera
 	local plane: BasePart = window.plane
 	local canvas: Vector2 = window.canvas
@@ -186,12 +243,14 @@ local function director(window: any, origin: () -> Vector2)
 		local q = if math.abs(rest.w - w0) < 1 then e else (w - w0) / (rest.w - w0)
 		local x = x0 + (at.X + rest.x + rest.w / 2 - x0) * q
 		local y = y0 + (at.Y + rest.y + rest.h / 2 - y0) * q
-		if e > 0 then
-			local turn = CFrame.Angles(0, math.pi, 0) * CFrame.Angles(tilt0 * (1 - e), 0, 0)
-			local far = wide * k / w
-			camera.CFrame = CFrame.new(c - turn:VectorToWorldSpace(Vector3.new((x - view.X / 2) * far / k, (view.Y / 2 - y) * far / k, -far))) * turn
-		end
 		local h = w * hang.h / hang.w
+		local turn = CFrame.Angles(0, math.pi, 0) * CFrame.Angles(tilt0 * (1 - e), 0, 0)
+		-- Closer still where the picture would end inside the screen, from the awning's bar.
+		local left, right = edges()
+		local close = AwningPlan.closer(x - left, px / hang.w * w, right - x, (canvas.X - px) / hang.w * w)
+		local far = wide * k / w / close
+		local down = view.Y / 2 - y - h / 2 * (close - 1)
+		camera.CFrame = CFrame.new(c - turn:VectorToWorldSpace(Vector3.new((x - view.X / 2) * far / k, down * far / k, -far))) * turn
 		local top = camera:WorldToViewportPoint(world(px, 0)).Y
 		return { x = x - at.X - w / 2, y = y - at.Y - h / 2, w = w, h = h }, top - at.Y
 	end
@@ -251,7 +310,7 @@ function AwningMoment.play(o: Options)
 				local gui = o.gui:FindFirstChild("AwningRestore")
 				local root = gui and gui:FindFirstChild("Root")
 				return (if root then (root :: GuiObject).AbsolutePosition else Vector2.zero) + GuiService:GetGuiInset()
-			end),
+			end, cover.edges),
 			soften = function(px: number)
 				scenes = px
 				focus()
@@ -262,7 +321,9 @@ function AwningMoment.play(o: Options)
 				finished = true
 			end,
 		})
-		task.wait(math.max(0, AwningMoment.T.least - (os.clock() - down)))
+		while os.clock() - down < AwningMoment.T.least or (not cover.loaded() and os.clock() - down < AwningMoment.T.most) do
+			task.wait()
+		end
 		session.show()
 		cover.open(function(n: number)
 			soft = n
@@ -278,6 +339,7 @@ function AwningMoment.play(o: Options)
 		if not ok then
 			warn("[AwningMoment] " .. tostring(err))
 		end
+		local off = if ok and not reduced then wash(o.gui) else nil
 		-- The room's own awning is up before the scene's goes.
 		pcall(room.hang)
 		if session then
@@ -291,6 +353,9 @@ function AwningMoment.play(o: Options)
 		blur:Destroy()
 		cover.destroy()
 		o.done()
+		if off then
+			off()
+		end
 	end)
 end
 

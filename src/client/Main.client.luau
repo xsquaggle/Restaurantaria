@@ -465,6 +465,9 @@ ctx.openShop = function(page: number?)
 	if not ui or not snap or not snap.finished or (ctx.shop and ctx.shop.root.Parent) then
 		return
 	end
+	if not table.find((snap.progress or {}).upgrades or {}, "awning") then
+		require(script.Parent.AwningMoment).preload()
+	end
 	local k = ui.cardScale
 	ctx.shop = Shop.open(ui.summary, ui.root.AbsoluteSize - Vector2.new(0, ui.cardTop), ctx.compact, snap, function(id: string, done: (boolean) -> ())
 		-- The counter is restored by hand (CounterMoment): until that is over the room keeps the

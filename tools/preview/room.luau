@@ -13,7 +13,7 @@ window.x += x0
 window.y += y0
 local box = Plan.inRoom(window, tonumber(SET.bar), 0, tonumber(SET.rail))
 local hang = Hang.new(gui)
-hang.place(box)
+hang.place(box, tonumber(SET.bar))
 while clock < 11 do
 	for _ = 1, 60 / FPS do
 		tick(1 / 60)

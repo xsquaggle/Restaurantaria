@@ -35,7 +35,7 @@ local TITLE = "AWNING RESTORED!"
 local WHITE = Theme.Colour.white
 local HALF = UDim2.fromScale(0.5, 0.5)
 local MIDDLE = Vector2.new(0.5, 0.5)
-AwningReveal.PICTURES = { "awn_emblem", "awn_leaves", "ar68_day_team", "ar66_fx_dust", "ui_panel_summary", "fx_oven_glow", "fx_sparkle", "fx_select_ring", "fx_contact_shadow", "ui_button_primary_idle", "ui_button_primary_pressed" }
+AwningReveal.PICTURES = { "rst_bubble", "fx_party_bubbles", "fx_confetti_atlas", "awn_emblem", "awn_leaves", "ar68_day_team", "ar66_fx_dust", "ui_panel_summary", "fx_oven_glow", "fx_sparkle", "fx_select_ring", "fx_contact_shadow", "ui_button_primary_idle", "ui_button_primary_pressed" }
 
 export type Options = {
 	parent: GuiObject, -- a layer that fills the screen
@@ -165,9 +165,12 @@ function AwningReveal.show(o: Options): Card
 		end
 	end
 
-	-- The reward: the guests, the gold number and what it is. The shop's own words for it.
+	-- The reward: the guests, the gold number and what it is, over the awning's gold light, which
+	-- lay on the guests' faces. The shop's own words for it.
 	local benefit = if o.guests == 1 then "Guest per Shift" else "Guests per Shift"
-	local reward = Ui.new("Frame", { Name = "Reward", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(L.cardW / 2, L.rewardY), Size = UDim2.fromOffset(L.cardW, L.rewardH), ZIndex = 4, Parent = holder })
+	local reward = Ui.new("Frame", { Name = "Reward", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(L.cardW / 2, L.rewardY), Size = UDim2.fromOffset(L.cardW, L.rewardH), ZIndex = 4, Parent = top })
+	-- Its light stays on the card, behind the awning: in front it washed out the hem and Continue.
+	local lit = Ui.new("Frame", { Name = "RewardLight", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = reward.Position, Size = reward.Size, ZIndex = 3, Parent = holder })
 	local number = Widgets.lettering(o.scratch, "+" .. o.guests, L.numberPx, Theme.Lettering.number, "Bonus")
 	local labelW = Widgets.textWidth(o.scratch, benefit, Theme.Font.display, L.labelPx)
 	local gap = math.round(L.rewardH * 0.14)
@@ -201,6 +204,7 @@ function AwningReveal.show(o: Options): Card
 	button.frame.Position = UDim2.fromOffset(L.cardW / 2, L.buttonY)
 	button.frame.Size = UDim2.fromOffset(L.buttonW, L.buttonH)
 	button.frame.ZIndex = 4
+	button.frame.Visible = false -- until the card has its size: tiny words peeped out under the hem
 	button.frame.Parent = holder
 	button:setLabel("")
 	local word = Widgets.lettering(o.scratch, "Continue", math.max(20, math.round(L.buttonH * 0.44)), Theme.Lettering.name, "Word")
@@ -429,6 +433,7 @@ function AwningReveal.show(o: Options): Card
 		end },
 		-- The frame the card reaches its size: the thump, the paper and the bubbles, all on it.
 		{ at = T.arrive, run = function(instant)
+			button.frame.Visible = true
 			party.burst()
 			if instant or reduced then
 				return
@@ -554,8 +559,8 @@ function AwningReveal.show(o: Options): Card
 			local px = L.numberPx
 			pop(numberGrow, 0.84, 1.2, 0.46)
 			pop(iconGrow, 1, 1.12, 0.4)
-			Shine.flare(nil, reward, { at = numberAt, size = px * 2.6, from = 0.6, to = 1.9, life = 0.7, art = "fx_oven_glow", peak = 0.08, z = 1 })
-			Shine.ring(nil, reward, { at = numberAt, from = px * 1.1, to = px * 3.6, life = 0.5, colour = Shine.GOLD, peak = 0.05, z = 2 })
+			Shine.flare(nil, lit, { at = numberAt, size = px * 2.6, from = 0.6, to = 1.9, life = 0.7, art = "fx_oven_glow", peak = 0.08, z = 1 })
+			Shine.ring(nil, lit, { at = numberAt, from = px * 1.1, to = px * 3.6, life = 0.5, colour = Shine.GOLD, peak = 0.05, z = 2 })
 			Shine.burst(nil, reward, { at = numberAt, count = 10, from = px * 0.7, to = px * 2, size = math.max(16, px * 0.52), colours = { Shine.GOLD, Shine.WARM, Shine.GOLD }, halo = Shine.GOLD, z = 7, seed = 7, life = 0.55, stagger = 0.06 })
 			run("glow", 0.6, function(p)
 				iconGlow.set(1.3 - 0.3 * MotionPlan.easeOut(p), 0.3 + 0.35 * MotionPlan.easeOut(p))

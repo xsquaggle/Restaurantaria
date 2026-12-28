@@ -45,8 +45,9 @@ AwningPlan.CLOTH = {
 	from = { 130, 1020 }, -- the picture's x at each half's left edge
 } :: { canvas: { Box }, valance: { Box }, from: { number } }
 AwningPlan.PARTS = {
-	bar = { { x = 0, y = 0, w = 922, h = 121 }, { x = 0, y = 125, w = 922, h = 121 } },
-	barAt = { 106, 1020 },
+	-- The halves meet without a lap: where they lay over each other their soft edge showed as a notch.
+	bar = { { x = 0, y = 0, w = 918, h = 121 }, { x = 4, y = 125, w = 918, h = 121 } },
+	barAt = { 106, 1024 },
 	barTop = 54,
 	arm = { { x = 0, y = 250, w = 135, h = 222 }, { x = 141, y = 250, w = 135, h = 222 } },
 	armAt = { 59, 1854 },
@@ -72,7 +73,7 @@ AwningPlan.T = {
 	drop = 0.5, -- the cord swings in
 	auto = 0.2, -- a tap on the cord: it is pulled for the player in this long
 	home = 0.36, -- after Continue: the awning goes back over the window
-	hang = 0.7, -- and is seen there in the room before the shop comes back
+	hang = 0.8, -- and is seen there, in its breeze, before the shop comes back
 }
 
 -- The celebration, from the moment the cord lets go (Lawson's beats; seconds).
@@ -176,7 +177,7 @@ end
 
 -- Columns for a cloth this wide on screen: narrow enough that a wave has no steps in it.
 function AwningPlan.columns(px: number): number
-	return 2 * math.clamp(math.round(px / 9 / 2), 18, 56)
+	return 2 * math.clamp(math.round(px / 7 / 2), 18, 84)
 end
 
 -- -------------------------------------------------------------------------------- the sweep
@@ -393,6 +394,10 @@ AwningPlan.CUE = {
 	home = { voice = "tick", pitch = 1.25, gain = 0.4 },
 } :: { [string]: { voice: string, pitch: number, gain: number } }
 
+-- How much of the way out to the room's own view the camera goes behind the card: as far as the
+-- painting still fills the screen. All the way out, the parts the rail and the tabs cover showed bare.
+AwningPlan.AWAY = 0.55
+
 -- The stripes' notes: a major scale up to the octave's fifth step, so five make a little tune.
 AwningPlan.SCALE = { 1, 9 / 8, 5 / 4, 3 / 2, 2 }
 
@@ -441,12 +446,22 @@ function AwningPlan.inRoom(window: Box, under: number, left: number, right: numb
 	local P = AwningPlan.PICTURE
 	local _, y, w = AwningPlan.onWindow(window)
 	local k = w / P.w
-	local clear = 0.03 * window.h
+	local clear = 0.015 * window.h
 	local wide = (P.seenR - P.seenL) * k
 	local x = window.x + window.w / 2
 	x = math.max(left + clear + wide / 2, math.min(x, right - clear - wide / 2))
-	local down = math.max(0, under + clear - (y - (P.h / 2 - P.seenT) * k))
+	local down = under + clear - (y - (P.h / 2 - P.seenT) * k)
+	-- A sliver of window between the two bars is closed: the painting's own faded awning showed in it.
+	if down < -0.12 * window.h then
+		down = 0
+	end
 	return { x = x - window.w / 2, y = window.y + down, w = window.w, h = window.h }
+end
+
+-- How much closer the camera goes so the painting reaches both sides of the screen: `left` and
+-- `right` px of screen beside the window's middle, of which the picture covers `hasL` and `hasR`.
+function AwningPlan.closer(left: number, hasL: number, right: number, hasR: number): number
+	return math.max(1, left * 1.012 / hasL, right * 1.012 / hasR)
 end
 
 -- The awning's picture over a window at `box`: the middle and the width.
@@ -530,12 +545,15 @@ AwningPlan.PARTY = {
 	drag = 4.4, -- how fast the air slows the paper (1/s)
 	fall = 0.17, -- of the screen's height a second it drifts down at
 	life = 4.6,
-	front = 0.4, -- share of the pieces that fall in front of the awning's ends, beside the card
+	front = 0.3, -- share of the pieces that fall in front of the awning's ends, beside the card
 	seed = 2028,
 }
 -- The atlas's pieces, by how often each is thrown: mostly paper, a few stars and curls, and here
 -- and there a slice of pepperoni or a leaf of basil.
 local PIECES = { 1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 8, 9, 5, 7, 14, 15, 16, 15, 16, 3, 2, 10, 12 }
+-- In front of the awning's ends: only what reads as paper on both of its colours (red on red was a
+-- stain on the clean cloth).
+local FRONTS = { 2, 15, 8, 14, 3, 2, 15, 5, 4 }
 
 export type Bubble = { x: number, y: number, r: number, kind: number, far: number, dx: number, dy: number, phase: number }
 -- The bubbles: how far out each sits in the margin beside the card (0 at its edge, 1 at the
@@ -666,7 +684,7 @@ function AwningPlan.confetti(L: CardLayout, viewX: number, viewY: number, inset:
 			drag = drag,
 			fall = fall,
 			size = math.max(14, L.cardH * 0.074 * roll(0.78, 1.18) * (if front then 1.2 else 1)),
-			piece = PIECES[math.floor(roll(1, #PIECES + 0.999))],
+			piece = if front then FRONTS[math.floor(roll(1, #FRONTS + 0.999))] else PIECES[math.floor(roll(1, #PIECES + 0.999))],
 			front = front,
 			delay = roll(0, 0.045),
 			life = P.life * roll(0.78, 1.08),
