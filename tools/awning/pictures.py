@@ -203,14 +203,4 @@ parts.paste(white, (0, gy))
 at["glow"] = {"x": 0, "y": gy, "w": g.width, "h": g.height, "pad": pad}
 parts.save(f"{out}/awn_parts.png")
 
-# The room's own small copy, from the Order camera's height, without the thick outline: the
-# painting it hangs on has none.
-q = Image.new("RGBA", (1024, 300), (0, 0, 0, 0))
-for n in ("arms", "canvas", "valance", "bar"):
-    q.alpha_composite(load(f"room_{n}"))
-q = lined(q, 2)
-bbq = q.getbbox()
-q = q.crop((bbq[0] - 2, bbq[1] - 2, bbq[2] + 2, bbq[3] + 2))
-solid(q).save(f"{out}/awn_room.png")
-
-print(json.dumps({"cloth": places, "parts": at, "room": q.size, "X": [X0, X1, MID, LAP], "P": P}, indent=1))
+print(json.dumps({"cloth": places, "parts": at, "X": [X0, X1, MID, LAP], "P": P}, indent=1))

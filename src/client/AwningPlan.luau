@@ -57,8 +57,6 @@ AwningPlan.PARTS = {
 	glow = { x = 0, y = 480, w = 880, h = 348 },
 	glowPad = 140, -- px of the picture the soft silhouette runs past it on every side
 } :: { [string]: any }
--- The view for the Order room (awn_room): its size, and where the cloth hangs on it.
-AwningPlan.ROOM = { w = 972, h = 225, seenL = 0.0, seenR = 1.0 }
 -- awn_leaves: four across, two down.
 AwningPlan.LEAVES = { cols = 4, rows = 2, w = 1024, h = 512, count = 8 }
 

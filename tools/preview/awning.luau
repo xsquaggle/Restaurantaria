@@ -1,5 +1,6 @@
 -- The awning restoration, played by a script: swipes, a pull of the cord, the card, Continue.
--- SET: mode = swipe | hold | tap | skip; stay = seconds on the card.
+-- SET: mode = swipe | hold | tap (the cord) | skip (in the sweep); stay = seconds on the card;
+-- hurry = seconds after the cord lets go that a tap asks for the resting card.
 local Restore = client("AwningRestore")
 local Plan = client("AwningPlan")
 local W, H, INSET = VIEW.w, VIEW.h, VIEW.inset
@@ -82,7 +83,7 @@ local stay = tonumber(SET.stay or "4.2")
 local leftAt = nil
 local reveal
 local names = {}
-local over = nil
+local hurried = false
 while clock < 40 do
 	for _ = 1, 60 / FPS do
 		tick(1 / 60)
@@ -91,7 +92,9 @@ while clock < 40 do
 			table.insert(names, phase)
 			print(string.format("phase %.2f %s", clock, phase))
 		end
-		if phase == "sweep" and mode == "swipe" and plan[n] then
+		if mode == "skip" and phase == "sweep" and clock > 2.4 then
+			session.skip()
+		elseif phase == "sweep" and mode ~= "hold" and plan[n] then
 			local s = plan[n]
 			since = since or clock
 			local t = clock - since - s.wait
@@ -145,6 +148,10 @@ while clock < 40 do
 				print(string.format("release %.2f", clock))
 			end
 			reveal = session.reveal()
+			if SET.hurry and reveal and not hurried and clock - began > tonumber(SET.hurry) then
+				hurried = true
+				reveal.skip()
+			end
 			if reveal and reveal.rested() and clock - began > 3.05 + stay and not leftAt then
 				leftAt = clock
 				print(string.format("continue %.2f", clock))
