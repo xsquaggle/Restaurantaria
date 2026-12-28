@@ -507,10 +507,10 @@ AwningPlan.PARTY = {
 	cell = 128, -- px of a piece on fx_confetti_atlas (4 by 4)
 	pieces = 96,
 	piecesCompact = 54,
-	drag = 3.6, -- how fast the air slows the paper (1/s)
+	drag = 4.4, -- how fast the air slows the paper (1/s)
 	fall = 0.17, -- of the screen's height a second it drifts down at
 	life = 4.6,
-	front = 0.3, -- share of the pieces that fall in front of the awning's ends, beside the card
+	front = 0.4, -- share of the pieces that fall in front of the awning's ends, beside the card
 	seed = 28,
 }
 -- The atlas's pieces, by how often each is thrown: mostly paper, a few stars and curls, and here
@@ -600,14 +600,19 @@ function AwningPlan.confetti(L: CardLayout, viewX: number, viewY: number, inset:
 		-- Spread evenly over the pieces, in the order they are drawn.
 		local front = math.floor(i * fronts / n) > sofar
 		if front then
-			-- From the card's upper edge out to its own side, high or low by turns; none of these can
-			-- cross the words.
+			-- Out to its own side, high or low by turns: over the card's top edge, or off its side.
+			-- None of these can cross the words.
 			sofar += 1
 			local side = if sofar % 2 == 0 then 1 else -1
 			local out_, up = (sofar * 0.6180339) % 1, (sofar * 0.7548776) % 1
-			x, y = L.x + side * halfW * rng:NextNumber(0.72, 0.98), L.cardY - halfH * rng:NextNumber(0.6, 0.98)
 			toX = L.x + side * (halfW + tall * 0.08 + (reachX - halfW - tall * 0.08) * out_)
-			toY = L.cardY - halfH * (0.2 + 1.15 * up)
+			if sofar % 5 < 3 then
+				x, y = L.x + side * halfW * rng:NextNumber(0.3, 1), L.cardY - halfH * 1.05
+				toY = L.cardY - halfH * (1.12 + 0.28 * up)
+			else
+				x, y = L.x + side * halfW * 1.05, L.cardY - halfH * rng:NextNumber(0.35, 0.95)
+				toY = L.cardY - halfH * (0.1 + 0.9 * up)
+			end
 		else
 			local a = math.rad(-196 + 212 * (i - 0.5) / n + rng:NextNumber(-3, 3))
 			local far = 0.4 + 0.6 * ((i * 0.6180339) % 1) ^ 0.8
