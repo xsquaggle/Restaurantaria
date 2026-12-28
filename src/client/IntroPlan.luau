@@ -434,8 +434,9 @@ end
 
 -- ---------------------------------------------------------------------------------- the card
 
--- It springs up from below, a little small and turned: how far along, its size, its tilt.
-IntroPlan.CARD = { from = 0.62, rise = 0.5, tilt = 4.5 }
+-- It springs out from behind the envelope, small and turned: how far along, its size, its tilt.
+-- Nothing of it shows before the envelope drops away.
+IntroPlan.CARD = { from = 0.42, rise = -0.05, tilt = 4.5 }
 function IntroPlan.pop(t: number): (number, number, number)
 	local q = MotionPlan.sprung(t, MotionPlan.SPRING.unfold)
 	return q, IntroPlan.CARD.from + (1 - IntroPlan.CARD.from) * q, IntroPlan.CARD.tilt * (1 - q)
