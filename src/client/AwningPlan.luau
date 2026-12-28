@@ -458,10 +458,10 @@ function AwningPlan.inRoom(window: Box, under: number, left: number, right: numb
 	return { x = x - window.w / 2, y = window.y + down, w = window.w, h = window.h }
 end
 
--- How much closer the camera goes so the painting reaches the screen's left edge: `room` px from
--- there to the window's middle, of which the picture covers `has`.
-function AwningPlan.closer(room: number, has: number): number
-	return math.max(1, room * 1.012 / has)
+-- How much closer the camera goes so the painting reaches both sides of the screen: `left` and
+-- `right` px of screen beside the window's middle, of which the picture covers `hasL` and `hasR`.
+function AwningPlan.closer(left: number, hasL: number, right: number, hasR: number): number
+	return math.max(1, left * 1.012 / hasL, right * 1.012 / hasR)
 end
 
 -- The awning's picture over a window at `box`: the middle and the width.

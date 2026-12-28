@@ -104,13 +104,13 @@ local function curtain(parent: Instance, reduced: boolean): any
 	end
 	local self: any = {}
 
-	-- The screen's left edge in the view's px: under nought beside a notch.
-	local left = gui.AbsolutePosition.X
-	function self.edge(): number
+	-- The screen's left and right edges in the view's px: past the view's own beside a notch.
+	local left, right = gui.AbsolutePosition.X, gui.AbsolutePosition.X + gui.AbsoluteSize.X
+	function self.edges(): (number, number)
 		if gui.Parent then
-			left = gui.AbsolutePosition.X
+			left, right = gui.AbsolutePosition.X, gui.AbsolutePosition.X + gui.AbsoluteSize.X
 		end
-		return left
+		return left, right
 	end
 
 	function self.loaded(): boolean
@@ -208,9 +208,9 @@ local function wash(parent: Instance): () -> ()
 end
 
 -- The camera for a view of the room's window (OrderRoom's `window`): the painting's plane, the
--- room's own camera, where the awning hangs on the picture and where its window is painted. `edge`
--- is the screen's left edge, which a notch puts left of the view's own.
-local function director(window: any, origin: () -> Vector2, edge: () -> number)
+-- room's own camera, where the awning hangs on the picture and where its window is painted. `edges`
+-- are the screen's left and right, which a notch puts past the view's own.
+local function director(window: any, origin: () -> Vector2, edges: () -> (number, number))
 	local camera = workspace.CurrentCamera
 	local plane: BasePart = window.plane
 	local canvas: Vector2 = window.canvas
@@ -244,14 +244,13 @@ local function director(window: any, origin: () -> Vector2, edge: () -> number)
 		local x = x0 + (at.X + rest.x + rest.w / 2 - x0) * q
 		local y = y0 + (at.Y + rest.y + rest.h / 2 - y0) * q
 		local h = w * hang.h / hang.w
-		if e > 0 then
-			local turn = CFrame.Angles(0, math.pi, 0) * CFrame.Angles(tilt0 * (1 - e), 0, 0)
-			-- Closer still where the picture would end inside the screen, from the awning's bar.
-			local close = AwningPlan.closer(x - edge(), px / hang.w * w)
-			local far = wide * k / w / close
-			local down = view.Y / 2 - y - h / 2 * (close - 1)
-			camera.CFrame = CFrame.new(c - turn:VectorToWorldSpace(Vector3.new((x - view.X / 2) * far / k, down * far / k, -far))) * turn
-		end
+		local turn = CFrame.Angles(0, math.pi, 0) * CFrame.Angles(tilt0 * (1 - e), 0, 0)
+		-- Closer still where the picture would end inside the screen, from the awning's bar.
+		local left, right = edges()
+		local close = AwningPlan.closer(x - left, px / hang.w * w, right - x, (canvas.X - px) / hang.w * w)
+		local far = wide * k / w / close
+		local down = view.Y / 2 - y - h / 2 * (close - 1)
+		camera.CFrame = CFrame.new(c - turn:VectorToWorldSpace(Vector3.new((x - view.X / 2) * far / k, down * far / k, -far))) * turn
 		local top = camera:WorldToViewportPoint(world(px, 0)).Y
 		return { x = x - at.X - w / 2, y = y - at.Y - h / 2, w = w, h = h }, top - at.Y
 	end
@@ -311,7 +310,7 @@ function AwningMoment.play(o: Options)
 				local gui = o.gui:FindFirstChild("AwningRestore")
 				local root = gui and gui:FindFirstChild("Root")
 				return (if root then (root :: GuiObject).AbsolutePosition else Vector2.zero) + GuiService:GetGuiInset()
-			end, cover.edge),
+			end, cover.edges),
 			soften = function(px: number)
 				scenes = px
 				focus()
