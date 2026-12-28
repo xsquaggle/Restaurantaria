@@ -147,7 +147,7 @@ function task.cancel() end
 -- ------------------------------------------------------------------ instances
 local Inst, Methods = {}, {}
 local GUI = { Position = ud2(), Size = ud2(), AnchorPoint = v2(), Rotation = 0, Visible = true, ZIndex = 1, BackgroundTransparency = 0, BackgroundColor3 = c3(0.64, 0.64, 0.64), ClipsDescendants = false, Active = false }
-local IMAGE = { ImageTransparency = 0, ImageColor3 = c3(1, 1, 1), ImageRectOffset = v2(), ImageRectSize = v2(), SliceScale = 1 }
+local IMAGE = { ImageTransparency = 0, ImageColor3 = c3(1, 1, 1), IsLoaded = true, ImageRectOffset = v2(), ImageRectSize = v2(), SliceScale = 1 }
 local TEXT = { Text = "Label", TextSize = 14, TextColor3 = c3(), TextTransparency = 0, TextStrokeTransparency = 1, TextScaled = false }
 local function merge(...)
 	local out = {}
@@ -292,6 +292,9 @@ function Methods.GetAttributeChangedSignal() return signal() end
 function abs(self)
 	local class = self.ClassName
 	if ISA[class] == "LayerCollector" then
+		if self.ScreenInsets == Enum.ScreenInsets.None then
+			return { x = 0, y = -VIEW.inset, w = VIEW.w, h = VIEW.h + VIEW.inset, s = 1 }
+		end
 		return { x = 0, y = 0, w = VIEW.w, h = VIEW.h, s = 1 }
 	end
 	local p = self.Parent
@@ -327,6 +330,8 @@ rawget(GuiService, "_p").GetGuiInset = function() return v2(0, VIEW.inset) end
 GuiService.ReducedMotionEnabled = false
 local UIS = service("UserInputService")
 UIS.PreferredInput = Enum.PreferredInput.KeyboardAndMouse
+-- A tween that never runs: what one moves stays where it was.
+rawget(service("TweenService"), "_p").Create = function() return { Play = function() end, Cancel = function() end } end
 local PlayerGui = make("PlayerGui", "PlayerGui", game)
 local warnings = {}
 
@@ -537,7 +542,8 @@ local function shoot(extra)
 			if ISA[c.ClassName] == "GuiObject" then table.insert(kids, { c, c.ZIndex, i }) end
 		end
 		table.sort(kids, function(p, q) return if p[2] ~= q[2] then p[2] < q[2] else p[3] < q[3] end)
-		for _, c in kids do walk(c[1], 0, 0, VIEW.w, VIEW.h, 1, { 1, 0, 0, 1, 0, 0 }, 1) end
+		local a = abs(g)
+		for _, c in kids do walk(c[1], a.x, a.y, a.w, a.h, 1, { 1, 0, 0, 1, 0, 0 }, 1) end
 	end
 	print("F{" .. extra .. ',"d":[' .. table.concat(buf, ",") .. "]}")
 end

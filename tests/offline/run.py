@@ -80,6 +80,7 @@ DEFAULT_CHECKS = [
     "tests/snapshot_sync_check.luau",
     "tests/awning_plan_check.luau",
     "tests/bench_plan_check.luau",
+    "tests/intro_plan_check.luau",
 ]
 
 

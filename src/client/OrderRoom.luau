@@ -306,6 +306,7 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 
 	-- Solve the camera so the counter spans the work surface (plus bleed) and its far top
 	-- edge lands on LINE of the work surface's height.
+	local fixedFov: number? = nil
 	local function solve(): CFrame
 		local inset = GuiService:GetGuiInset()
 		local rectPos = container.AbsolutePosition + inset
@@ -342,6 +343,7 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		cf = CFrame.new(x, eyeY, eyeZ) * CFrame.Angles(0, math.pi, 0) * CFrame.Angles(pitch, 0, 0)
 		camera.CFrame = cf
 		camera.FieldOfView = fov
+		fixedFov = fov
 		local f = camera:WorldToViewportPoint(far)
 		room.line = f.Y - rectPos.Y
 		-- The background plane fills the whole screen at its depth, past the safe area too (the
@@ -384,6 +386,13 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 
 	local active = false
 	local fixed: CFrame? = nil
+	-- For Pete's letter (IntroMoment): the camera closer in, 1 its own view and less a part of it. In
+	-- is safe anywhere: the picture's edges only move out.
+	function room.lens(share: number)
+		if fixed and fixedFov then
+			camera.FieldOfView = math.deg(2 * math.atan(math.tan(math.rad(fixedFov) / 2) * math.min(1, share)))
+		end
+	end
 	-- For the awning's restoration (AwningMoment): the backdrop, the room's camera, where the awning
 	-- hangs on the picture and where the window is painted.
 	function room.window(): any

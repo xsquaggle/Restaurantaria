@@ -477,6 +477,20 @@ local Assets = {
 	bnc_frame_l_dirty = "rbxassetid://79524170960849",
 	bnc_frame_r = "rbxassetid://91986665281676",
 	bnc_frame_r_dirty = "rbxassetid://107918846448341",
+	-- Pete's letter (28 Dec 2026): Astra's ar62_pete_letter in three pieces, art/ui/intro
+	-- (tools/intro/split_letter.py): the bare sheet, the key, the signature. Uploaded with
+	-- Lawson's yes the same day.
+	int_letter_sheet = "rbxassetid://85089480689053",
+	int_key = "rbxassetid://82410368498581",
+	int_signature = "rbxassetid://125100983501193",
+	-- Its envelope, seal, roll and emblem: Astra's pack of the same day in its moving parts
+	-- (tools/intro/envelope.py). Lawson sent them for this, knowing they would be uploaded.
+	int_env_back = "rbxassetid://114284754114966",
+	int_env_front = "rbxassetid://140230885646702",
+	int_env_flap = "rbxassetid://127984284004118",
+	int_seal = "rbxassetid://132947354757420",
+	int_roll = "rbxassetid://75905541148919",
+	int_emblem = "rbxassetid://103823173478740",
 }
 
 -- Layout metadata measured from the runtime exports (fractions of the exported image).

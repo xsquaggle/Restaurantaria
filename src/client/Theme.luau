@@ -104,6 +104,8 @@ Theme.Light = {
 	blur = 14, -- px of blur on the 3D room
 	-- A soft shadow on the cream face (under a piece about to land).
 	shadow = Color3.fromHex("#482C24"),
+	-- The black of a film: Pete's letter opens out of it, between two bars of it.
+	cinema = Color3.fromHex("#0B0706"),
 	-- Gold light (sparkles, a card's halo) and the white of a sparkle's core.
 	gold = Color3.fromRGB(255, 196, 64),
 	spark = Color3.fromRGB(255, 249, 232),

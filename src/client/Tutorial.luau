@@ -7,6 +7,9 @@
 -- pointer's text or the station's status there, never both, and a hint with an empty text
 -- points without a line (MAKE-01, one instruction at a time). Each
 -- station's pointer stops once that action has been done. The art never takes input.
+-- The glove moves like everything else in the game: it springs in, travels from one target to the
+-- next along a small arc, and the halo opens where it lands. After Pete's letter it comes from
+-- where the player's finger was (from).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
@@ -14,6 +17,8 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage.Shared
 local Art = require(Shared.Art)
 local Assets = require(Shared.Assets)
+local Motion = require(script.Parent.Motion)
+local MotionPlan = require(script.Parent.MotionPlan)
 local Ui = require(script.Parent.Ui)
 
 local Tutorial = {}
@@ -96,10 +101,24 @@ function Tutorial.new(parent: GuiObject, compact: boolean, avoid: GuiObject?)
 	local haloPulse = TweenService:Create(halo, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { ImageTransparency = 0.5 })
 	haloPulse:Play()
 
+	local size = Motion.scale(pivot)
+	local haloGrow = Motion.scale(halo)
+	-- Its way to the target: where it set out (nil: on the spot, out of nothing), when, and turned
+	-- how; where it was drawn last, and what it pointed at.
+	type Way = { from: Vector2?, turn: number, at: number }
+	local way: Way? = nil
+	local seen: { at: Vector2, turn: number, target: GuiObject }? = nil
+	local entry: Vector2? = nil
+
 	local self = {}
+	-- Its next entrance starts at `at` (screen px, as AbsolutePosition).
+	function self.from(at: Vector2)
+		entry = at - layer.AbsolutePosition
+	end
 	function self.show(hint: Hint?, now: number)
 		layer.Visible = hint ~= nil
 		if not hint then
+			seen = nil
 			return
 		end
 		local origin = layer.AbsolutePosition
@@ -195,11 +214,41 @@ function Tutorial.new(parent: GuiObject, compact: boolean, avoid: GuiObject?)
 				else Vector2.new(0, -1)
 			local reach = math.sin(now * 5) * 0.5 + 0.5
 			local bob = towards * reach * (if compact then 4 else 6) - towards * 6
-			pivot.Position = UDim2.fromOffset(tipAt.X + bob.X, tipAt.Y + bob.Y)
+			local turn = ROTATION[from]
+			-- Pointed at something new: it comes from there, or springs up where it is needed.
+			local before = seen
+			if not before or before.target ~= t then
+				way = if entry then { from = entry, turn = -28, at = now } elseif before then { from = before.at, turn = before.turn, at = now } else { from = nil, turn = turn, at = now }
+				entry = nil
+			end
+			local put, big = tipAt + bob, 1
+			local open = 1 -- the halo
+			local w = way
+			if w and not Motion.reduced() then
+				local since = now - w.at
+				local q = MotionPlan.sprung(since, MotionPlan.SPRING.settle)
+				if w.from then
+					local gone = tipAt - w.from
+					-- Up over the straight line, and turning on the way.
+					put = w.from + gone * q + bob * math.clamp(q, 0, 1) - Vector2.new(0, math.min(60, gone.Magnitude * 0.16) * math.sin(math.pi * math.clamp(q, 0, 1)))
+					turn = w.turn + (turn - w.turn) * q
+				else
+					put -= towards * handSize * 0.9 * (1 - q)
+					big = math.max(0, q)
+				end
+				open = math.max(0, MotionPlan.sprung(since - 0.16, MotionPlan.SPRING.pop))
+				if since > 1.5 then
+					way = nil
+				end
+			end
+			seen = { at = put, turn = turn, target = t }
+			pivot.Position = UDim2.fromOffset(put.X, put.Y)
 			pivot.Visible = glove
 			hand.Visible = tapping and reach < CONTACT
 			pressed.Visible = tapping and reach >= CONTACT
-			pivot.Rotation = ROTATION[from]
+			pivot.Rotation = turn
+			size.Scale = big
+			haloGrow.Scale = open
 			-- The halo rings the tap point on the target's edge, clear of its label.
 			halo.Position = if glove
 				then UDim2.fromOffset(tipAt.X - towards.X * haloSize * 0.15, tipAt.Y - towards.Y * haloSize * 0.15)
