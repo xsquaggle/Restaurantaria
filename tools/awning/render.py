@@ -428,6 +428,8 @@ for name in draw:
     for other, objects in layers.items():
         for o in objects:
             o.visible_camera = other == name
+            # The arms are seen in the open while the cloth is rolled up: it does not shade them.
+            o.visible_shadow = o.visible_diffuse = o.visible_glossy = name != "arms" or other in ("arms", "bar")
     scene.render.filepath = os.path.join(out, f"{name_}_{name}.png")
     bpy.ops.render.render(write_still=True)
 

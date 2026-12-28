@@ -82,6 +82,13 @@ def cloth(prefix):
     c = seams(load(f"{prefix}_canvas"), "canvas")
     v = seams(load(f"{prefix}_valance"), "valance")
     c = lined(c)
+    # The slope runs on behind the valance: no line at its front edge, and its last colours go on
+    # down, so nothing dark shows at the fold while the two move.
+    a = np.asarray(c).copy()
+    x0, x1, front_ = int(P["frontLeft"][0]), int(P["frontRight"][0]), int(P["frontLeft"][1])
+    for x in range(x0 - OUT - 2, x1 + OUT + 3):
+        a[front_ - 14:, x] = a[front_ - 14, x]
+    c = Image.fromarray(a, "RGBA")
     # The valance has no line along its top: there it is one cloth with the slope.
     keep = Image.new("L", v.size, 0)
     ImageDraw.Draw(keep).rectangle((0, int(P["frontLeft"][1]) + 2, v.width, v.height), fill=255)
