@@ -1144,18 +1144,17 @@ local function celebrateRank(show: Show, pr: Motion.Presentation?)
 	})
 end
 
--- Light along the bar: a flash over the filled part and a sweep across the whole track.
+-- Light along the bar: a flash and a sweep, both inside the fill, so its round end keeps its
+-- shape and nothing runs on over the part still to earn.
 local function barLight(show: Show, pr: Motion.Presentation?, life: number)
-	local view = show.view
-	local track, lead = view.track, leadFill(show)
-	if not track or not lead then
+	local lead = leadFill(show)
+	if not lead then
 		return
 	end
-	Shine.flash(pr, lead.body, { life = life * 0.75, peak = 0.3, z = zAbove(lead.body, 2), corner = UDim.new(0.5, 0) })
-	Shine.sheen(pr, track, {
+	Shine.flash(pr, lead.body, { life = life * 0.75, peak = 0.5, z = zAbove(lead.body, 2), corner = UDim.new(0.5, 0) })
+	Shine.sheen(pr, lead.body, {
 		life = life,
 		peak = 0.2,
-		inset = Vector2.new(view.insetX, view.insetY),
 		corner = UDim.new(0.5, 0),
 		z = zAbove(lead.body, 3),
 		angle = 12,
@@ -1467,8 +1466,10 @@ local function fillLight(show: Show, pr: Motion.Presentation, duration: number):
 	local out = Motion.T.starOut
 	local leave = 1 - math.min(Motion.T.starLeave / duration, 0.4)
 	return function(p: number)
-		-- In over the first 8 %, out as the star leaves: the end is itself again under the hop.
-		local alpha = math.min(p / 0.08, 1) * (1 - math.clamp((p - leave + 0.08) / 0.16, 0, 1))
+		-- In as the star reaches the tip, out as it leaves: with no star over it the end is the
+		-- fill's own.
+		local alpha = (if runner then math.clamp(p / out * 2 - 1, 0, 1) else math.min(p / 0.08, 1))
+			* (1 - math.clamp((p - leave + 0.08) / 0.16, 0, 1))
 		glow.BackgroundTransparency = 1 - 0.85 * alpha
 		local x = lead.tip
 		comet.root.Position = UDim2.new(0, x, 0.5, 0)
@@ -1495,8 +1496,10 @@ local function fillLight(show: Show, pr: Motion.Presentation, duration: number):
 				local dive = MotionPlan.easeIn(math.max(u - 0.3, 0) / 0.7)
 				local lift = h * 0.7 * math.sin(math.pi * math.min(u / 0.75, 1))
 				at = at:Lerp(Vector2.new(x - lead.height / 2, tip.Y), dive) - Vector2.new(0, lift)
-				sizeK = (1 + 0.22 * MotionPlan.easeOut(u / 0.3)) * (1 - 0.85 * dive)
+				sizeK = (1 + 0.22 * MotionPlan.easeOut(u / 0.3)) * (1 - 0.75 * dive)
 				spin = 200 * dive
+				-- It melts into the fill over the last of the dive.
+				runner.ImageTransparency = math.clamp((dive - 0.5) / 0.5, 0, 1)
 			end
 			runner.Position = UDim2.fromOffset(at.X, at.Y)
 			runner.Size = UDim2.fromOffset(runPx * sizeK, runPx * sizeK)
@@ -1519,6 +1522,26 @@ local function fillLight(show: Show, pr: Motion.Presentation, duration: number):
 		emitted = math.max(emitted, due)
 		if p >= 1 then
 			if runner and runner.Parent then
+				-- The round end lights up as it takes the star, and gives a little under it.
+				Shine.flare(pr, lead.body, {
+					at = UDim2.new(1, -lead.height * 0.55, 0.5, 0),
+					size = lead.height,
+					from = 0.6,
+					to = 1.1,
+					life = 0.4,
+					peak = 0.05,
+					z = zAbove(lead.body, 3),
+				})
+				local give = Motion.keyOf(lead.root, "give")
+				local far = h * 0.4
+				pr:own(give, function()
+					lead:push(0)
+				end)
+				Motion.run(give, Motion.T.starGive, function(q)
+					lead:push(far * math.sin(math.pi * math.sqrt(q)) * (1 - q))
+				end, function()
+					lead:push(0)
+				end)
 				Shine.burst(pr, track, {
 					at = UDim2.new(0, x - lead.height / 2, 0.5, 0),
 					count = 6,

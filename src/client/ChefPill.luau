@@ -159,6 +159,11 @@ function ChefPill.new(parent: Instance, pillH: number, compact: boolean, order: 
 	})
 	Art.apply(track, "ui_xp_track")
 	local fill = XpBar.new(track, "Fill", { x = insetX, y = insetY, w = 0, h = fillH, z = 3 })
+	-- Ready for the first XP a player ever wins, here and on the Shift complete card.
+	XpBar.warm(track, "ui_xp_fill", insetX + 3, math.floor(trackH / 2))
+	if Art.has("icon_xp_star") then
+		XpBar.warm(track, "icon_xp_star", insetX + 6, math.floor(trackH / 2))
+	end
 
 	local pill = {} :: Pill
 	pill.frame = frame

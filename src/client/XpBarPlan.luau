@@ -13,9 +13,9 @@ local Assets = require(game:GetService("ReplicatedStorage").Shared.Assets)
 
 local XpBarPlan = {}
 
--- The smallest bead, of the pill's height: the first XP of a level reads as a drop in the well's
--- end, not as a crumb.
-XpBarPlan.SPECK = 0.7
+-- The smallest bead's length, of the pill's height: the first XP of a level reads as a drop in the
+-- well's end, not as a crumb (0.7 was one on the top bar's small bar).
+XpBarPlan.SPECK = 1
 
 export type Plan = {
 	-- The picture, px from the well's top left; `scale` is 1 once it is as tall as the bar.
