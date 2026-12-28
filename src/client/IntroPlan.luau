@@ -86,7 +86,9 @@ IntroPlan.REVEAL = {
 }
 -- The black waits this long at most for its pictures.
 IntroPlan.PATIENCE = 5
-IntroPlan.ROOM = { least = 0.3, most = 2 } -- and for the game's own screens under the black
+-- And for the game's own screens under the black: until their pictures are there, or no more of
+-- them come for `calm` (one that lies out of sight never does).
+IntroPlan.ROOM = { least = 0.3, calm = 0.3, most = 2 }
 -- With no envelope to open (its pictures are not in the game, or motion is reduced) the card
 -- starts this long after the black.
 IntroPlan.WITHOUT = 0.95

@@ -172,7 +172,8 @@ function PeteIntro.show(o: Options): Card
 	local start = o.from
 	local asked = Motion.now()
 	local waiting = true -- black, until its pictures and the room are there
-	local before = if start then start.since else 0
+	-- Laid out again before it was opened, it starts over from the black; its taps still count.
+	local before = if start and start.opened then start.since else 0
 	local began, lit = asked - before, asked
 	local taps = if start then start.taps else 0
 	local openedAt: number? = nil -- the last tap
@@ -1385,9 +1386,8 @@ function PeteIntro.show(o: Options): Card
 		if start.opened then
 			openedAt = Motion.now()
 			skip()
-		elseif sealed then
-			said = true
-			shut = start.since >= T.drop
+		elseif sealed and taps > 0 then
+			said, shut = true, true
 			body = IntroPlan.body(0)
 			local n = taps
 			if n >= 1 then

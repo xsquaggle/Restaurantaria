@@ -99,36 +99,40 @@ function IntroMoment.play(o: Options): Session
 	end
 	-- They lie laid out and drawn under its black before they go: a screen that is switched off
 	-- keeps its old size, and a picture that was never drawn is not there when it comes back.
-	local since = 0
-	local function drawn(parent: Instance): boolean
+	local since, missing, calm = 0, -1, 0
+	local function undrawn(parent: Instance): number
+		local n = 0
 		for _, child in parent:GetChildren() do
 			if child:IsA("GuiObject") then
 				if not child.Visible then
 					continue
 				end
-				if (child:IsA("ImageLabel") or child:IsA("ImageButton")) and child.Image ~= "" and not child.IsLoaded then
-					return false
+				if (child:IsA("ImageLabel") or child:IsA("ImageButton")) and child.Image ~= "" and child.ImageTransparency < 1 and not child.IsLoaded then
+					n += 1
 				end
 			end
-			if not drawn(child) then
-				return false
-			end
+			n += undrawn(child)
 		end
-		return true
+		return n
 	end
 	local function ready(): boolean
-		local waited = Motion.now() - since
-		if waited < IntroPlan.ROOM.least then
+		local now = Motion.now()
+		if now - since < IntroPlan.ROOM.least then
 			return false
 		end
-		if waited < IntroPlan.ROOM.most then
-			for _, g in o.gui:GetChildren() do
-				if g:IsA("ScreenGui") and g.Enabled and not KEEP[g.Name] and not drawn(g) then
-					return false
-				end
+		if now - since >= IntroPlan.ROOM.most then
+			return true
+		end
+		local n = 0
+		for _, g in o.gui:GetChildren() do
+			if g:IsA("ScreenGui") and g.Enabled and not KEEP[g.Name] then
+				n += undrawn(g)
 			end
 		end
-		return true
+		if n ~= missing then
+			missing, calm = n, now
+		end
+		return n == 0 or now - calm >= IntroPlan.ROOM.calm
 	end
 	local function unhide()
 		for _, thing in hidden do
@@ -180,7 +184,7 @@ function IntroMoment.play(o: Options): Session
 
 	local open: (from: PeteIntro.State?) -> ()
 	function open(from: PeteIntro.State?)
-		since = Motion.now()
+		since, missing = Motion.now(), -1
 		card = PeteIntro.show({
 			gui = o.gui,
 			note = o.note,
