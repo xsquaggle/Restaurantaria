@@ -265,7 +265,7 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		if bench or lobby or not benchAt then
 			return
 		end
-		bench = BenchStand.new(folder, OrderRoom.UPGRADE_MODELS.bench)
+		bench = BenchStand.new(folder, OrderRoom.UPGRADE_MODELS.bench, surface)
 		if bench then
 			bench.place(camera, plane, benchAt)
 		end

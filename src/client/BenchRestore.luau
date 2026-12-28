@@ -542,6 +542,7 @@ function BenchRestore.start(o: Options): any
 	-- much of the scene's own warm light is left (the card brings its own).
 	local carded, back, away = 0, 0, 0
 	local handed = false -- the room's own bench stands under the picture
+	local stoodAt: number? = nil -- when it landed in its place in the room
 	local function focus()
 		o.look((1 - BenchRestore.BACK * back) * (1 - away))
 		o.soften((BenchRestore.SOFT + (Theme.Light.blur - BenchRestore.SOFT) * carded) * (1 - away))
@@ -617,7 +618,8 @@ function BenchRestore.start(o: Options): any
 			end
 			body.halo(0)
 			body.light(nil, 0)
-			body.shadow(0)
+			stoodAt = now
+			body.shadow(BenchPlan.ROOM.shade)
 			if o.arrived then
 				handed = o.arrived() == true
 			end
@@ -803,7 +805,7 @@ function BenchRestore.start(o: Options): any
 		end
 		if self.phase == "stand" or self.phase == "done" then
 			-- In its place: it gives once as it lands, and the room's own bench takes over.
-			local t = now - phaseAt
+			local t = now - (stoodAt or phaseAt)
 			local x, foot, w, front = o.home()
 			body.cover(front)
 			body.stand(x, foot, w, { y = 0, squash = if reduced then 0 else -0.10 * math.exp(-8 * t) * math.cos(2 * math.pi * 3.4 * t), tilt = 0 })

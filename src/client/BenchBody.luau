@@ -222,6 +222,7 @@ function BenchBody.new(parent: Instance, z: number): Body
 	-- 0 as it is, 1 gone: the room's own bench is there instead.
 	function self.fade(n: number)
 		hero.ImageTransparency = n
+		self.shadow(BenchPlan.ROOM.shade * (1 - n))
 	end
 	function self.cover(y: number?)
 		-- Only what is not tilted is cut by the engine, so the caller sets it upright first.

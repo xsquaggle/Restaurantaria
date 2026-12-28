@@ -707,6 +707,7 @@ BenchPlan.ROOM = {
 	most = 0.26, -- of the way from the screen's left to the rail
 	clear = 0.008, -- kept free beside the rail, of the same
 	sunk = 0.10, -- at most this much of its height is behind the counter: its feet
+	shade = 0.8, -- how dark its shadow on the painted floor is
 }
 -- The same for a screen, in its px: `left` and `wide` are the picture's as shown, `floor` its line
 -- at ROOM.foot, `line` the counter's far top edge, `rail` the ticket rail's left edge. Returns the

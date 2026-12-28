@@ -406,7 +406,7 @@ function BenchReveal.show(o: Options): Card
 			local out = Motion.now()
 			run("card", 0.85, function(_p)
 				local q = MotionPlan.sprung(Motion.now() - out, MotionPlan.SPRING.unfold)
-				card(0.3 + 0.7 * q, 3.2 * (1 - q), from:Lerp(cardAt, q))
+				card(0.44 + 0.56 * q, 3.2 * (1 - q), from:Lerp(cardAt, q))
 				lifted = q
 			end, function()
 				card(1, 0, cardAt)
@@ -733,6 +733,7 @@ function BenchReveal.show(o: Options): Card
 			done()
 			return
 		end
+		over.Visible = false -- a glint still under way would stay where the bench was
 		cue("swish")
 		Motion.fader(holder):out(0.2)
 		Motion.fader(front):out(0.16)

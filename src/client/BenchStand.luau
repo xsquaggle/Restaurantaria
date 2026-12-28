@@ -11,17 +11,20 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+local Art = require(ReplicatedStorage.Shared.Art)
 local Model3D = require(ReplicatedStorage.Shared.Model3D)
 local BenchPlan = require(script.Parent.BenchPlan)
+local Theme = require(script.Parent.Theme)
+local Ui = require(script.Parent.Ui)
 
 local BenchStand = {}
 
 local GAP = 0.15 -- studs between its back and the painting
 
-export type Spot = { x: number, foot: number, w: number, line: number, compact: boolean }
+-- In the viewport's px; `u`, `v` and `wide` are its feet and width as shares of the picture.
+export type Spot = { x: number, foot: number, w: number, line: number, u: number, v: number, wide: number }
 export type Stand = {
 	place: (camera: Camera, plane: BasePart, spot: Spot) -> (),
-	show: (on: boolean) -> (),
 }
 
 -- A point of the picture (shares of it) in the world: the camera looks along +Z, so the picture's
@@ -37,12 +40,14 @@ function BenchStand.spot(camera: Camera, plane: BasePart, line: number, rail: nu
 	local a = camera:WorldToViewportPoint(BenchStand.world(plane, 0, BenchPlan.ROOM.foot))
 	local b = camera:WorldToViewportPoint(BenchStand.world(plane, 1, BenchPlan.ROOM.foot))
 	local x, foot, w = BenchPlan.inRoom(a.X, b.X - a.X, a.Y, line, rail, compact)
-	return { x = x, foot = foot, w = w, line = line, compact = compact }
+	local wide = b.X - a.X
+	return { x = x, foot = foot, w = w, line = line, u = (x - a.X) / wide, v = BenchPlan.ROOM.foot + (foot - a.Y) / (wide * plane.Size.Y / plane.Size.X), wide = w / wide }
 end
 
 -- `folder` holds the room's pieces; the bench may stand there already (OrderRoom puts an owned
--- upgrade in). Nil while the model is not in the place.
-function BenchStand.new(folder: Instance, name: string): Stand?
+-- upgrade in); `painted` is the backdrop's gui, where its shadow lies on the painted floor. Nil
+-- while the model is not in the place.
+function BenchStand.new(folder: Instance, name: string, painted: Instance): Stand?
 	local home = Vector3.new(0, 0, 0)
 	local made, box = Model3D.stand(name, home)
 	if not made or not box then
@@ -57,7 +62,9 @@ function BenchStand.new(folder: Instance, name: string): Stand?
 	local size: Vector3 = box
 	local scale = 1
 	local pivot = piece:GetPivot() -- as it stands on the origin, unscaled
-	local shown = true
+	-- The painting takes no shadow from a model, so it is given one.
+	local shade = Ui.new("ImageLabel", { Name = "BenchShadow", BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5), ImageColor3 = Theme.Light.shadow, ImageTransparency = 0.4, ZIndex = 2, Parent = painted })
+	Art.apply(shade, "fx_contact_shadow")
 
 	local self: any = {}
 	function self.place(camera: Camera, plane: BasePart, spot: Spot)
@@ -83,12 +90,8 @@ function BenchStand.new(folder: Instance, name: string): Stand?
 		-- The front of its feet is on that ray, its middle half its depth behind.
 		local foot = at + Vector3.new(0, 0, size.Z * want / 2)
 		piece:PivotTo(CFrame.new(foot + pivot.Position * want) * pivot.Rotation)
-	end
-	function self.show(on: boolean)
-		if on ~= shown then
-			shown = on
-			piece.Parent = if on then folder else nil
-		end
+		shade.Position = UDim2.fromScale(spot.u, spot.v)
+		shade.Size = UDim2.fromScale(spot.wide * 1.08, 0.05)
 	end
 	piece.Parent = folder
 	return self
