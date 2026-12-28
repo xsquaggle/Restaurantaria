@@ -166,8 +166,8 @@ function AwningReveal.show(o: Options): Card
 	end
 
 	-- The reward: the guests, the gold number and what it is, over the awning's gold light, which
-	-- lay on the guests' faces. The shop's own words for it.
-	local benefit = if o.guests == 1 then "Guest per Shift" else "Guests per Shift"
+	-- lay on the guests' faces. Lawson's words (28 Dec 2026): "+1 guest capacity!".
+	local benefit = "guest capacity!"
 	local reward = Ui.new("Frame", { Name = "Reward", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(L.cardW / 2, L.rewardY), Size = UDim2.fromOffset(L.cardW, L.rewardH), ZIndex = 4, Parent = top })
 	-- Its light stays on the card, behind the awning: in front it washed out the hem and Continue.
 	local lit = Ui.new("Frame", { Name = "RewardLight", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = reward.Position, Size = reward.Size, ZIndex = 3, Parent = holder })

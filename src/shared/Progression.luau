@@ -115,7 +115,7 @@ function Progression.benefit(e: Effect): string
 	elseif e.patienceShare then
 		return string.format("+%d%% customer patience", Progression.percent(e.patienceShare))
 	elseif e.guests then
-		return string.format("+%d guest%s per shift", e.guests, if e.guests == 1 then "" else "s")
+		return string.format("+%d guest capacity", e.guests)
 	elseif e.ovens then
 		return "Bake two pizzas at once"
 	elseif e.counts then

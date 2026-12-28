@@ -32,7 +32,7 @@ check("the second page is full too", ShopLines.place(4) .. " " .. ShopLines.plac
 check("names", jar.name .. "|" .. bench.name .. "|" .. awning.name, "Tip jar|Waiting bench|Striped awning")
 check("benefit: jar", Progression.benefit(jar.effect), "Customers can leave tips")
 check("benefit: bench", Progression.benefit(bench.effect), "+10 seconds of patience")
-check("benefit: awning", Progression.benefit(awning.effect), "+1 guest per shift")
+check("benefit: awning", Progression.benefit(awning.effect), "+1 guest capacity")
 check("benefit: second oven", Progression.benefit(secondOven.effect), "Bake two pizzas at once")
 check("benefit: portion cups", Progression.benefit(portionCups.effect), "Trays show what's left")
 check("benefit: counter", Progression.benefit(counter.effect), "+10% customer patience")
