@@ -1,5 +1,6 @@
 -- The bench restoration, played by a script: brush strokes, the build, the card, Continue.
--- SET: mode = brush | hold | idle | skip | tap; stay = seconds on the card; reduced = 1; cues = 1.
+-- SET: mode = brush | hold | idle | skip | tap; stay = seconds on the card; reduced = 1; cues = 1;
+-- curtain = 1: from the wash that takes the shop away.
 local Motion = client("Motion")
 if SET.reduced then
 	Motion.reduced = function()
@@ -46,7 +47,23 @@ local session = Restore.start({
 		print("done", string.format("%.2f", clock), skipped)
 	end,
 	stay = true,
+	hold = SET.curtain ~= nil,
 })
+if SET.curtain then
+	local Moment = client("BenchMoment")
+	local cover = Moment.curtain(PlayerGui, SET.reduced ~= nil)
+	task.spawn(function()
+		task.wait(0.3)
+		cover.close()
+		bg.blur = client("Theme").Light.blur
+		cover.thin()
+		task.wait(Moment.T.least)
+		session.show()
+		cover.open(function(n)
+			bg.blur = math.max(bg.blur, client("Theme").Light.blur * n)
+		end)
+	end)
+end
 session.heard = function(name, step)
 	if SET.cues then
 		print(string.format("cue %.2f %s %.2f", clock, name, step))

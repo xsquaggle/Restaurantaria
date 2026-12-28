@@ -103,6 +103,8 @@ def gold(nt,b,out):
     b.inputs['Emission Color'].default_value=srgb(255,150,20); b.inputs['Emission Strength'].default_value=.12
 DIRT='dirty' in a[4:]; POL='polish' in a[4:]
 mw,me,mg=mat('w',wood(DIRT)),mat('e',enamel(DIRT)),mat('g',gold)
+if DIRT and 'emblem' in a[4:]:      # the loose rivets are dulled in the game; here they are in the picture
+    q=[n for n in mg.node_tree.nodes if n.type=='BSDF_PRINCIPLED'][0]; q.inputs['Base Color'].default_value=srgb(150,122,74); q.inputs['Roughness'].default_value=.8; q.inputs['Coat Weight'].default_value=0; q.inputs['Emission Strength'].default_value=0
 if POL:
     def shiny(nt,b,out):
         g=nt.nodes.new('ShaderNodeBsdfGlossy'); g.inputs['Roughness'].default_value=.16; fr=nt.nodes.new('ShaderNodeFresnel'); fr.inputs['IOR'].default_value=1.9

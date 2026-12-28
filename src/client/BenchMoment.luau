@@ -68,7 +68,7 @@ local function curtain(parent: Instance, reduced: boolean): any
 		view = workspace.CurrentCamera.ViewportSize
 	end
 	local emblem = Ui.new("ImageLabel", { Name = "Emblem", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 0.53), Size = UDim2.fromOffset(view.Y * 0.3, view.Y * 0.3), ZIndex = 2, Parent = middle })
-	Art.apply(emblem, if Art.has("bnc_emblem") then "bnc_emblem" else "shop_waiting_bench")
+	Art.apply(emblem, if Art.has("bnc_emblem_old") then "bnc_emblem_old" else "bnc_emblem")
 	local size = math.clamp(math.round(math.min(view.X * 0.062, view.Y * 0.1)), 26, 96)
 	local line = Widgets.lettering(Widgets.scratch(middle), BenchMoment.LINE, size, Theme.Lettering.word, "Line")
 	line.root.Position = UDim2.fromScale(0.5, 0.62)
@@ -156,6 +156,7 @@ local function curtain(parent: Instance, reduced: boolean): any
 	end
 	return self
 end
+BenchMoment.curtain = curtain -- for the film
 
 -- The camera between the room's own view (0) and the bench's place, close up (1), and where the
 -- bench stands on the screen as it moves. The painting never moves, the camera does: at 1 the part
