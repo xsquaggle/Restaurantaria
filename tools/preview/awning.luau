@@ -1,6 +1,10 @@
 -- The awning restoration, played by a script: swipes, a pull of the cord, the card, Continue.
 -- SET: mode = swipe | hold | tap (the cord) | skip (in the sweep); stay = seconds on the card;
--- hurry = seconds after the cord lets go that a tap asks for the resting card.
+-- hurry = seconds after the cord lets go that a tap asks for the resting card;
+-- reduced = 1 for a player who asked for less motion.
+if SET.reduced then
+	game:GetService("GuiService").ReducedMotionEnabled = true
+end
 local Restore = client("AwningRestore")
 local Plan = client("AwningPlan")
 local W, H, INSET = VIEW.w, VIEW.h, VIEW.inset
