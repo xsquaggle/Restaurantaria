@@ -204,6 +204,7 @@ function AwningReveal.show(o: Options): Card
 	button.frame.Position = UDim2.fromOffset(L.cardW / 2, L.buttonY)
 	button.frame.Size = UDim2.fromOffset(L.buttonW, L.buttonH)
 	button.frame.ZIndex = 4
+	button.frame.Visible = false -- until the card has its size: tiny words peeped out under the hem
 	button.frame.Parent = holder
 	button:setLabel("")
 	local word = Widgets.lettering(o.scratch, "Continue", math.max(20, math.round(L.buttonH * 0.44)), Theme.Lettering.name, "Word")
@@ -432,6 +433,7 @@ function AwningReveal.show(o: Options): Card
 		end },
 		-- The frame the card reaches its size: the thump, the paper and the bubbles, all on it.
 		{ at = T.arrive, run = function(instant)
+			button.frame.Visible = true
 			party.burst()
 			if instant or reduced then
 				return
