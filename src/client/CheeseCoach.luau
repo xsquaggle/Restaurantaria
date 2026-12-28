@@ -16,6 +16,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage.Shared
+local CheeseMap = require(Shared.CheeseMap)
 local Config = require(Shared.Config)
 
 local CheeseCoach = {}
@@ -25,6 +26,58 @@ CheeseCoach.MOVE = "Keep moving to sprinkle"
 CheeseCoach.EMPTY = "Shaker empty"
 -- The footer's longer first line, with the shaker in the hand and no cheese on yet.
 CheeseCoach.FOOTER_START = "Hold and move over the pizza to sprinkle cheese"
+
+-- Letting go (Lawson, 28 Dec 2026: "I'd like feedback such as "Great job" to pop up if I let go
+-- at a lower amount while sprinkling cheese"). Until then only a step score of 95 (Praise's
+-- "EXCELLENT!") said anything, so a tidy sprinkle let go a few pinches early met silence.
+-- CHEERS: the word that pops up on the pizza when the hand lets go, by the step's own Cheese
+-- score, so it never says more than the grade will; `party` is its size (Praise.cheer). 85 is
+-- where the grade card says "GREAT!" and 70 where it says "GOOD!". Too much cheese is never
+-- cheered. Each is said once a pizza, and only on the way up.
+export type Cheer = { from: number, word: string, party: number }
+CheeseCoach.CHEERS = {
+	{ from = 85, word = "GREAT JOB!", party = 2 },
+	{ from = 70, word = "NICE!", party = 1 },
+} :: { Cheer }
+-- What hops off the pizza round the word: the cheese's own shreds, as they lie on it.
+CheeseCoach.BITS = { "cheese_raw_pinch_1", "cheese_raw_pinch_4", "cheese_raw_pinch_2", "cheese_raw_pinch_5" }
+-- The footer's line after letting go with too little on.
+CheeseCoach.MORE = "Nearly there: add a little more cheese"
+CheeseCoach.KEEP = "Keep sprinkling: it needs more cheese"
+
+-- The pinches on the edible area, as MakeCheese.score counts them (without the coverage map,
+-- which takes about 16 ms: the footer asks every frame).
+function CheeseCoach.inside(pinches: { { x: number, y: number } }): number
+	local n = 0
+	for _, p in pinches do
+		if p.x * p.x + p.y * p.y <= CheeseMap.EDIBLE * CheeseMap.EDIBLE then
+			n += 1
+		end
+	end
+	return n
+end
+
+-- score, inside: the Cheese score as it stands and the pinches on the edible area.
+function CheeseCoach.cheer(score: number, inside: number): Cheer?
+	if inside > Config.Cheese.manyAbove then
+		return nil
+	end
+	for _, tier in CheeseCoach.CHEERS do
+		if score >= tier.from then
+			return tier
+		end
+	end
+	return nil
+end
+
+-- What the footer says between pours while the amount itself is short; nil once it is not
+-- (CheeseAdvice then has the floor, about the spread).
+function CheeseCoach.short(score: number, inside: number): string?
+	if inside >= Config.Cheese.fewBelow then
+		return nil
+	end
+	return if score >= CheeseCoach.CHEERS[#CheeseCoach.CHEERS].from then CheeseCoach.MORE else CheeseCoach.KEEP
+end
 
 CheeseCoach.LEFT = "Cheese left"
 CheeseCoach.LOW = "Running low"

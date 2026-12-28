@@ -90,11 +90,10 @@ function Praise.fit(h: number, minW: number, padX: number, gap: number, checkW: 
 	return { size = size, check = check, w = math.max(math.min(minW, room), content + 2 * padX) }
 end
 
--- Shows the chip centred at `at` (px in `host`), at phone size (144 x 38) or a little larger on
--- wide screens, fitted to a slot `maxW` wide.
--- Takes away whatever Praise is showing on `host` (the landing, the chip), at once.
-function Praise.clear(host: GuiObject)
-	for _, name in { "PraiseLanding", "Praise" } do
+-- Takes away whatever Praise is showing on `host` (the landing, the chip, a cheer), at once;
+-- `cheers`: only a cheer.
+function Praise.clear(host: GuiObject, cheers: boolean?)
+	for _, name in if cheers then { "PraiseCheer" } else { "PraiseLanding", "Praise", "PraiseCheer" } do
 		local old = host:FindFirstChild(name)
 		if old then
 			old:Destroy()
@@ -102,6 +101,8 @@ function Praise.clear(host: GuiObject)
 	end
 end
 
+-- Shows the chip centred at `at` (px in `host`), at phone size (144 x 38) or a little larger on
+-- wide screens, fitted to a slot `maxW` wide.
 -- `hold`: seconds it stands (Praise.HOLD unless given). `settled`: it takes the place of the
 -- landed word, so it simply appears, with no fall and no flecks of its own.
 function Praise.show(host: GuiObject, at: Vector2, compact: boolean, maxW: number?, hold: number?, settled: boolean?)
@@ -257,6 +258,212 @@ function Praise.show(host: GuiObject, at: Vector2, compact: boolean, maxW: numbe
 	end
 end
 
+-- Draws every picture a cheer or a landing throws once, as a dot nobody sees, so that each is in
+-- memory when it plays (a hidden or fully clear picture is not loaded until it is first drawn:
+-- the first cheer's ring and glow came a third of a second late). `more`: the work's own.
+function Praise.warm(layer: Instance, more: { string }?)
+	if layer:FindFirstChild("PraiseWarm") then
+		return
+	end
+	local dot = Ui.new("Frame", { Name = "PraiseWarm", BackgroundTransparency = 1, Size = UDim2.fromOffset(2, 2), ZIndex = 0, Parent = layer })
+	dot:SetAttribute("AuditSkip", true)
+	local names = { "fx_select_ring", "fx_oven_glow", "lvl_burst" }
+	table.move(more or {}, 1, #(more or {}), #names + 1, names)
+	for _, name in names do
+		if Art.has(name) then
+			local image = Ui.new("ImageLabel", { Name = name, BackgroundTransparency = 1, ImageTransparency = 0.9, Size = UDim2.fromScale(1, 1), Parent = dot })
+			Art.apply(image, name)
+		end
+	end
+end
+
+-- The kit's burst marks either side of a word `w` x `h` px in `holder`, one each side (the right
+-- one is the same piece, mirrored).
+type Mark = { image: ImageLabel, dir: number, reach: number }
+local function burstMarks(holder: GuiObject, w: number, h: number): { Mark }
+	local marks: { Mark } = {}
+	if not Art.has("lvl_burst") then
+		return marks
+	end
+	local m = Assets.Meta.levelBurst
+	local bh = math.floor(h * 0.95)
+	local bw = math.floor(bh * m.aspect)
+	for _, dir in { -1, 1 } do
+		local mark = Ui.new("ImageLabel", {
+			Name = "Mark",
+			BackgroundTransparency = 1,
+			ImageTransparency = 1,
+			ScaleType = Enum.ScaleType.Stretch,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Size = UDim2.fromOffset(bw, bh),
+			ZIndex = 41,
+			Parent = holder,
+		})
+		Art.apply(mark, "lvl_burst")
+		if dir == 1 then
+			local full = Art.size("lvl_burst") or Vector2.new(m.size, m.size)
+			mark.ImageRectOffset = Vector2.new(full.X, 0)
+			mark.ImageRectSize = Vector2.new(-full.X, full.Y)
+		end
+		table.insert(marks, { image = mark, dir = dir, reach = w / 2 + bw * 0.42 })
+	end
+	return marks
+end
+
+-- A cheer: a smaller word that pops up on the work when the hand lets go of something done well
+-- but short of "EXCELLENT!" (Lawson, 28 Dec 2026: "I'd like feedback such as "Great job" to pop
+-- up if I let go at a lower amount while sprinkling cheese"). The landing's own vocabulary a
+-- size down: the word drops in with a glow, a ring of light, a few sparkles and `bits` of the
+-- food itself hopping off the work, with the kit's burst marks at party 2, holds, then lifts
+-- away. It takes no input, moves nothing on and waits for
+-- nothing; a fresh press clears it (Praise.clear). Reduced motion: the word stands for as long
+-- and goes. at, span: as the landing's.
+Praise.CHEER = {
+	fall = 0.2,
+	hold = 0.75,
+	leave = 0.2,
+	from = 1.6,
+	tilt = -4,
+	min = 30,
+	share = { 0.15, 0.125 }, -- the letters' size by party, of the work's width
+	max = { 96, 88 },
+	sparks = { 6, 10 },
+	bits = { 6, 10 },
+	sway = 5, -- degrees the word rocks as it lands
+}
+function Praise.cheer(host: GuiObject, o: { at: Vector2, span: number, word: string, party: number, bits: { string }? })
+	Praise.clear(host)
+	local K = Praise.CHEER
+	local party = math.clamp(o.party, 1, #K.share)
+	seq += 1
+	local key = "Praise" .. seq
+	local reduced = Motion.reduced()
+	local function cues()
+		Motion.hook("cue", "thump", 1.5, 0.3)
+		Motion.hook("cue", "note", 5 / 4, 0.45)
+		if party >= 2 then
+			Motion.hook("cue", "note", 3 / 2, 0.45)
+		end
+	end
+	local scratch = Widgets.scratch(host)
+	local letters = Widgets.lettering(scratch, o.word, math.clamp(math.floor(o.span * K.share[party]), K.min, K.max[party]), Theme.Lettering.stamp, "Stamp")
+	scratch:Destroy()
+	local w, h = letters.w, letters.h
+	local holder = Ui.new("Frame", {
+		Name = "PraiseCheer",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(o.at.X, o.at.Y),
+		Size = UDim2.fromOffset(w, h),
+		ZIndex = 40,
+		Parent = host,
+	})
+	local spare = math.ceil(w * math.sin(math.rad(math.abs(K.tilt) + K.sway)) / 2) + 6
+	local group = Ui.new("CanvasGroup", {
+		Name = "Word",
+		BackgroundTransparency = 1,
+		GroupTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(w + 2 * spare, h + 2 * spare),
+		ZIndex = 42,
+		Parent = holder,
+	})
+	letters.root.Position = UDim2.fromScale(0.5, 0.5)
+	letters.root.Rotation = K.tilt
+	letters.root.Parent = group
+	-- A glint that runs across the letters while the word stands: the face again, lit, showing
+	-- only in a band.
+	local glint: UIGradient? = nil
+	local face = letters.root:FindFirstChild("Face")
+	if face and not reduced then
+		local lit = face:Clone() :: TextLabel
+		lit:ClearAllChildren()
+		lit.Name = "Glint"
+		lit.TextColor3 = Shine.WARM
+		lit.ZIndex = 4
+		lit:SetAttribute("AuditSkip", true)
+		glint = Ui.new("UIGradient", {
+			Rotation = 18,
+			Offset = Vector2.new(-1, 0),
+			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.38, 1), NumberSequenceKeypoint.new(0.5, 0.05), NumberSequenceKeypoint.new(0.62, 1), NumberSequenceKeypoint.new(1, 1) }),
+			Parent = lit,
+		})
+		lit.Parent = letters.root
+	end
+	local fall = Motion.scale(group)
+	local marks = if party >= 2 and not reduced then burstMarks(holder, w, h) else {}
+	local total = K.fall + K.hold + K.leave
+	local hitAt = if reduced then 0 else K.fall * MotionPlan.POP_SPLIT
+	local hit = false
+	Motion.run(key, total, function(p: number)
+		if not holder.Parent then
+			return
+		end
+		local t = p * total
+		local leaving = math.clamp((t - K.fall - K.hold) / K.leave, 0, 1)
+		local faded = math.clamp((leaving - 0.55) / 0.4, 0, 1)
+		if not hit and t >= hitAt then
+			hit = true
+			cues()
+			if not reduced then
+				local centre = UDim2.fromScale(0.5, 0.5)
+				Shine.flare(nil, holder, { at = centre, size = math.max(w * 1.15, h * 2.4), from = 0.4, to = 1, life = 0.4, colour = Shine.GOLD, art = "fx_oven_glow", peak = 0.3, z = 40 })
+				Shine.ring(nil, holder, { at = centre, from = h * 1.2, to = w * 1.45, life = 0.42, colour = Shine.MINT, z = 40 })
+				if o.bits then
+					-- They hop off the pizza and are gone before they would fall past its crust.
+					Shine.toss(nil, holder, { at = centre, count = K.bits[party], size = o.span * 0.1, speed = o.span * 0.8, gravity = o.span * 2.1, spread = 116, edge = Shine.WARM, z = 41, seed = 3, life = 0.6, art = o.bits })
+				end
+				Shine.burst(nil, holder, {
+					at = UDim2.fromScale(0.5, 0.5),
+					count = K.sparks[party],
+					from = h * 0.6,
+					to = w * 0.62,
+					size = math.max(9, h * 0.36),
+					colours = { Shine.MINT, Shine.WARM, Shine.GOLD },
+					z = 43,
+					seed = 7,
+					life = 0.5,
+					stagger = 0.06,
+				})
+			end
+		end
+		if reduced then
+			group.GroupTransparency = leaving
+			return
+		end
+		if t < K.fall then
+			local q = t / K.fall
+			fall.Scale = MotionPlan.pop(q, K.from, 0.93)
+			group.GroupTransparency = 1 - math.min(1, q * 3)
+		else
+			-- It pops away: a breath in, then up and small, still solid until the last of it (a slow
+			-- fade turned the green muddy over the sauce).
+			local e = MotionPlan.easeIn(leaving)
+			fall.Scale = 1 + 0.18 * leaving * (1 - leaving) - 0.6 * e
+			group.GroupTransparency = faded
+			group.Visible = faded < 1
+			holder.Position = UDim2.fromOffset(o.at.X, o.at.Y - h * 0.45 * e)
+		end
+		local since = t - hitAt
+		if since >= 0 then
+			if glint then
+				glint.Offset = Vector2.new(MotionPlan.sweep(math.clamp((since - 0.26) / 0.42, 0, 1)), 0)
+			end
+			letters.root.Rotation = K.tilt + K.sway * math.exp(-6 * since) * math.sin(2 * math.pi * 3 * since)
+			local out = MotionPlan.easeOut(math.clamp(since / 0.22, 0, 1))
+			for _, mark in marks do
+				mark.image.Position = UDim2.new(0.5, mark.dir * (mark.reach + h * 0.18 * out), 0.5, 0)
+				mark.image.ImageTransparency = math.max(1 - math.min(1, since / 0.08), faded)
+			end
+		end
+	end, function()
+		if holder.Parent then
+			holder:Destroy()
+		end
+	end)
+end
+
 -- The landing. The word comes down on the work itself (`at`, px in `host`; `span`: the work's
 -- width) in the kit's green stamp lettering, with the level-up's vocabulary: it falls from
 -- large and lands with a ring of light, sparkles, the kit's burst marks either side and a
@@ -314,32 +521,7 @@ function Praise.land(host: GuiObject, o: { at: Vector2, span: number, rest: Vect
 	letters.root.Parent = group
 	local fall = Motion.scale(group)
 	fall.Scale = L.from
-	-- The kit's burst marks, one each side (the right one is the same piece, mirrored).
-	local marks: { { image: ImageLabel, dir: number, reach: number } } = {}
-	if Art.has("lvl_burst") then
-		local m = Assets.Meta.levelBurst
-		local bh = math.floor(h * 0.95)
-		local bw = math.floor(bh * m.aspect)
-		for _, dir in { -1, 1 } do
-			local mark = Ui.new("ImageLabel", {
-				Name = "Mark",
-				BackgroundTransparency = 1,
-				ImageTransparency = 1,
-				ScaleType = Enum.ScaleType.Stretch,
-				AnchorPoint = Vector2.new(0.5, 0.5),
-				Size = UDim2.fromOffset(bw, bh),
-				ZIndex = 41,
-				Parent = holder,
-			})
-			Art.apply(mark, "lvl_burst")
-			if dir == 1 then
-				local full = Art.size("lvl_burst") or Vector2.new(m.size, m.size)
-				mark.ImageRectOffset = Vector2.new(full.X, 0)
-				mark.ImageRectSize = Vector2.new(-full.X, full.Y)
-			end
-			table.insert(marks, { image = mark, dir = dir, reach = w / 2 + bw * 0.42 })
-		end
-	end
+	local marks = burstMarks(holder, w, h)
 	local total = L.fall + L.hold + L.settle
 	local hitAt = L.fall * MotionPlan.POP_SPLIT
 	local restScale = math.clamp(o.restW * 0.9 / w, 0.12, 1)

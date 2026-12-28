@@ -57,6 +57,7 @@ local MotionPlan = require(Parent.MotionPlan)
 local FlourGauge = require(Parent.FlourGauge)
 local MakeGuide = require(Parent.MakeGuide)
 local Praise = require(Parent.Praise)
+local ScoopRest = require(Parent.ScoopRest)
 local StationLayout = require(Parent.StationLayout)
 local Theme = require(Parent.Theme)
 local Ui = require(Parent.Ui)
@@ -591,6 +592,9 @@ function Make.new(ctx: any, container: Frame)
 		crock.Position = UDim2.fromOffset(x + cellW / 2, y + cellH / 2)
 	end
 	local crockScale = Motion.scale(crock)
+	-- The scoop itself, lying in the crock until it is picked up (ScoopRest).
+	cz.scoop = ScoopRest.new({ crock = crock, side = math.min(cellW, cellH), at = Vector2.new(crock.Position.X.Offset, crock.Position.Y.Offset), scoop = scoop, canvas = scoopCanvas })
+	Praise.warm(frame, { "fx_flour_puff_sheet", unpack(CheeseCoach.BITS) })
 	local tub = toolButton("DoughTub", "tool_dough_tub", 1, 1)
 	-- The ball waiting in the tub (a separate sprite on the tray, as the kit draws them).
 	local tubBall = Ui.new("ImageLabel", {
@@ -682,10 +686,12 @@ function Make.new(ctx: any, container: Frame)
 		local plated = not compact and Art.has("lvl_card")
 		local plateX, plateY = if plated then 16 else 0, if plated then 10 else 0
 		local plateLip = if plated then math.round(Assets.Meta.levelCard.lip * 0.5) else 0
+		-- On the narrowest phones Undo is wider than its cell and covered the word's last letter.
+		local aside = if compact and cellW < 70 then 4 else 0
 		gauge = Ui.new("Frame", {
 			Name = "CheeseLeft",
 			BackgroundTransparency = 1,
-			Position = UDim2.fromOffset(x + (cellW - gaugeW) / 2 - plateX, y + (cellH - blockH) / 2 - plateY),
+			Position = UDim2.fromOffset(x + (cellW - gaugeW) / 2 - plateX - aside, y + (cellH - blockH) / 2 - plateY),
 			Size = UDim2.fromOffset(gaugeW + 2 * plateX, blockH + 2 * plateY + plateLip),
 			ZIndex = 5,
 			Visible = false,
@@ -1513,7 +1519,7 @@ function Make.new(ctx: any, container: Frame)
 		-- The arrow and the pulse follow the early line itself, whose words are in the footer.
 		local early = flouring and cue:showing(now) and guideLine ~= nil and guideLine.state == "early"
 		cueArrow.Visible = early
-		crockScale.Scale = if early then cue:scale(now, Motion.reduced()) else 1
+		crockScale.Scale = (if early then cue:scale(now, Motion.reduced()) else 1) * cz.scoop.give
 		syncStrip()
 		-- A phone's bare meter shows once there is flour to measure or the scoop is in the hand
 		-- (before that the first shift's glove stands in its cell, pointing at the scoop).
@@ -1614,15 +1620,10 @@ function Make.new(ctx: any, container: Frame)
 		end
 	end
 
-	local function showScoop(position: Vector3?)
-		scoop.Visible = position ~= nil
-		if position then
-			-- Astra's contact anchor (the floury bowl) on the pointer, turned with the scoop.
-			local o = dough.AbsolutePosition
-			local a = StationLayout.SCOOP_CONTACT
-			local x, y = StationLayout.toolCentre(position.X - o.X, position.Y - o.Y, scoopCanvas, scoopCanvas, a.x, a.y, StationLayout.SCOOP_TILT)
-			scoop.Position = UDim2.fromOffset(x, y)
-		end
+	local function showScoop(position: Vector3)
+		-- Astra's contact anchor (the floury bowl) on the pointer, turned with the scoop.
+		local o = dough.AbsolutePosition
+		cz.scoop:hold(position.X - o.X, position.Y - o.Y)
 	end
 
 	local function hold(kind: string, input: InputObject): any
@@ -1914,7 +1915,8 @@ function Make.new(ctx: any, container: Frame)
 			return
 		end
 		live = nil
-		scoop.Visible = false
+		-- Let go, the scoop goes back to its crock.
+		cz.scoop:letGo(commit)
 		if st.kind ~= "roll" then
 			pin.Visible = false
 		end
@@ -1975,6 +1977,9 @@ function Make.new(ctx: any, container: Frame)
 			food:drop(nil)
 			if commit then
 				flushCheese(st, true)
+				if current then
+					cz.cheerDue = { id = current.id, y = shaker.Position.Y.Offset }
+				end
 			end
 		end
 		redraw()
@@ -2297,7 +2302,7 @@ function Make.new(ctx: any, container: Frame)
 	-- Astra Reply 23) in the feedback slot under the step strip: the board stays clear. A phone
 	-- has no slot to spare, so it sits on the step cell for its 1.1 s. The step's own grade from
 	-- the same record the server grades (memoised on the record's signature: the tick asks).
-	local worthyMemo: { sig: string, worthy: boolean }? = nil
+	local worthyMemo: { sig: string, worthy: boolean, score: number }? = nil
 	local function stepWorthy(m: any): boolean
 		local sig = m.step .. "|" .. signature(m)
 		if worthyMemo and worthyMemo.sig == sig then
@@ -2313,8 +2318,13 @@ function Make.new(ctx: any, container: Frame)
 			score = MakeCheese.grade(m.cheese).score
 		end
 		local w = Praise.worthy(score, saved)
-		worthyMemo = { sig = sig, worthy = w }
+		worthyMemo = { sig = sig, worthy = w, score = score }
 		return w
+	end
+	-- The step's own score as it stands, from the same memo.
+	function cz.score(m: any): number
+		stepWorthy(m)
+		return (worthyMemo :: any).score
 	end
 	-- `landing`: the word comes down on the pizza first (Praise.land) and its chip then waits in
 	-- the slot until the step moves on; without it (a step left by Next, or praised again after
@@ -2425,6 +2435,12 @@ function Make.new(ctx: any, container: Frame)
 		local m = if current then shown(current) else nil
 		local step = if m then m.step else "dough"
 		local phase = if m then MakeDough.phase(m) else "none"
+		local cheerAt = if current then current.id .. "|" .. step else ""
+		if cheerAt ~= cz.cheerAt then
+			-- A cheer belongs to the step it was earned on.
+			cz.cheerAt, cz.cheerDue = cheerAt, nil
+			Praise.clear(frame, true)
+		end
 		stripList = if onBoard then stepsFor(recipe) else {}
 		syncStrip()
 		if shakerOn and not (onBoard and m and m.step == "cheese") then
@@ -2510,6 +2526,7 @@ function Make.new(ctx: any, container: Frame)
 				end
 			end
 			crock.ImageTransparency = if flourAllowed() then 0 else 0.45
+			cz.scoop:sync(crock.Visible, crock.ImageTransparency)
 			tub.ImageTransparency = if phase == "dough" then 0 else 0.45
 			pot.ImageTransparency = if step == "sauce" then 0 else 0.45
 			-- The bowl is lit on its own step, and on the sauce step once the sauce is enough:
@@ -2577,6 +2594,30 @@ function Make.new(ctx: any, container: Frame)
 			goNext()
 		end)
 	end
+	-- A sprinkle let go short of "Excellent" is cheered where it is good for its amount
+	-- (CheeseCoach.cheer): once for each word on a pizza, and only a better one after it. The word
+	-- pops up on the half of the pizza the hand is not over. The next press clears it.
+	cz.cheered = {}
+	function cz.cheer()
+		local due = cz.cheerDue
+		if not due or live then
+			return
+		end
+		cz.cheerDue = nil
+		if not current or current.id ~= due.id or finishing then
+			return
+		end
+		local m = shown(current)
+		if m.step ~= "cheese" or stepWorthy(m) then
+			return
+		end
+		local tier = CheeseCoach.cheer(cz.score(m), CheeseCoach.inside(MakeCheese.pinches(m.cheese)))
+		if not tier or tier.from <= (cz.cheered[due.id] or 0) then
+			return
+		end
+		cz.cheered[due.id] = tier.from
+		Praise.cheer(frame, { at = Vector2.new(cx, cy + mat * (if due.y > cy then -0.2 else 0.2)), span = mat, word = tier.word, party = tier.party, bits = CheeseCoach.BITS })
+	end
 	-- A press on the tools while the step waits: the wait is over and the work is clear. Once
 	-- the hand is off and the step is still Excellent, it is praised and waits again.
 	function cz.pressed()
@@ -2621,12 +2662,14 @@ function Make.new(ctx: any, container: Frame)
 	function station.tick(now: number)
 		toppings.tick(now)
 		pinTick()
+		cz.scoop:tick(Motion.now(), live == nil and guideLine ~= nil and guideLine.state == "scoop")
 		-- The drawn dough still easing onto its shape: draw the next step.
 		if doughEasing then
 			redraw()
 		end
 		readyPulse()
 		autoExcellent()
+		cz.cheer()
 		cz.countNext()
 		-- A base key drawn before its picture loaded: draw again once it has (drawDough).
 		if waitKey and waitKey.IsLoaded then
@@ -2741,6 +2784,13 @@ function Make.new(ctx: any, container: Frame)
 		return CheeseAdvice.makeLine(MakeCheese.pinches(m.cheese), MakeDough.shape(m))
 	end
 
+	function cz.shortLine(m: any): string?
+		if live and live.kind == "cheese" then
+			return nil
+		end
+		return CheeseCoach.short(cz.score(m), CheeseCoach.inside(MakeCheese.pinches(m.cheese)))
+	end
+
 	function station.status(snap: any): any
 		if not current or not ON_BOARD[current.make.step] then
 			return toppings.status(snap)
@@ -2768,8 +2818,9 @@ function Make.new(ctx: any, container: Frame)
 				-- With the shaker in the hand the board's coach line has the words (CheeseCoach).
 				return if shakerOn then nil else { text = "Tap the cheese to pick up the shaker" }
 			end
-			-- Every shift: specific coverage guidance while more cheese can still go on.
-			local line = cheeseLine(m)
+			-- Every shift: specific coverage guidance while more cheese can still go on, and
+			-- before there is enough to judge that, that it wants more.
+			local line = cheeseLine(m) or cz.shortLine(m)
 			return if line then { text = line } else nil
 		end
 		local phase = phaseOf()
@@ -2786,6 +2837,10 @@ function Make.new(ctx: any, container: Frame)
 
 	-- The picture before the instruction line (Widgets.hintStrip): the step the pizza is on.
 	function station.picture(_snap: any): string?
+		if guideLine and guideLine.target == "scoop" then
+			-- "Pick up the scoop": the scoop itself.
+			return "tool_flour_scoop"
+		end
 		if current and STEP_ICON[current.make.step] then
 			return STEP_ICON[current.make.step]
 		end

@@ -6,6 +6,10 @@
 -- moment of the card's own clock, as LevelUpCard does (a freeze is a still clock, a skip a
 -- jump). The grade, its parts, the advice and the coins are the server's (ResultLines.model).
 --
+-- Since 28 Dec 2026 a cut that lost points says why on a line of its own under the advice, with
+-- the cutter's picture, and the Cut chip nods as it comes (Lawson: "Could the cut result explain
+-- what went wrong ... rather than only showing the score?"; ResultLines.said, CutAdvice).
+--
 -- Three beats: the gold badge flies from the guest to the middle, its ring fills and the number
 -- lands; a word stamps across it and the parts are dealt as chips, the weakest wobbling with
 -- its advice; the coins fly to the wallet in the top bar. Then it shrinks into "View receipt",
@@ -22,10 +26,12 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Art = require(Shared.Art)
 local Assets = require(Shared.Assets)
+local CutAdvice = require(script.Parent.CutAdvice)
 local GradePlan = require(script.Parent.GradePlan)
 local GradeRing = require(script.Parent.GradeRing)
 local Motion = require(script.Parent.Motion)
 local MotionPlan = require(script.Parent.MotionPlan)
+local ResultLines = require(script.Parent.ResultLines)
 local ScreenArea = require(script.Parent.ScreenArea)
 local ServeSequence = require(script.Parent.ServeSequence)
 local Theme = require(script.Parent.Theme)
@@ -61,7 +67,7 @@ function GradeCard.warm(layer: Instance)
 	end
 	local dot = Ui.new("Frame", { Name = "GradeWarm", BackgroundTransparency = 1, Size = UDim2.fromOffset(2, 2), ZIndex = 0, Parent = layer })
 	dot:SetAttribute("AuditSkip", true)
-	for _, name in { BADGE, RAY, SPARKLE, PUFF, "lvl_pill", "ui_hint_chip", "icon_coin" } do
+	for _, name in { BADGE, RAY, SPARKLE, PUFF, "lvl_pill", "ui_hint_chip", "icon_coin", CutAdvice.ICON } do
 		if Art.has(name) then
 			local image = Ui.new("ImageLabel", { Name = name, BackgroundTransparency = 1, ImageTransparency = 0.9, Size = UDim2.fromScale(1, 1), Parent = dot })
 			Art.apply(image, name)
@@ -119,7 +125,12 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	local party = band.party
 	local rows = ServeSequence.rows(model)
 	local flying = GradePlan.flying(model.coins or 0)
-	local T = GradePlan.timeline(#rows, model.coins or 0, if reduced then 0 else party)
+	local adviceText, cutText = ResultLines.said(model)
+	local T = GradePlan.timeline(#rows, model.coins or 0, if reduced then 0 else party, cutText ~= "")
+	if model.cut and cutText == "" then
+		-- The cut's reason in the advice's place names more than the one-line advice did.
+		T.leave += GradePlan.READ / 2
+	end
 
 	local holder = Ui.new("Frame", { Name = "GradeCard", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 45, Parent = parent })
 	local scratch = Widgets.scratch(holder)
@@ -129,10 +140,22 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 	local floor = if stage and stage.floor then stage.floor else area.Y
 	-- The room beside the tickets: what the chips and the advice may fill.
 	local room = 2 * math.min(centre.X, area.X - centre.X) * 0.96
-	local adviceText: string = if model.notes and model.notes[1] then model.notes[1] else ""
 	-- What the card has to hold with a badge `d` px across: the chips' widths and rows (two rows
-	-- where one does not fit the room) and the one line of advice (two where it does not fit).
-	local function measure(d: number): (GradePlan.Stack, { number }, { { number } }, number, boolean)
+	-- where one does not fit the room) and the lines under them (two rows of text for one that
+	-- does not fit).
+	local pad = if compact then 12 else 16
+	local function sayWidth(text: string, size: number, icon: number): (number, number)
+		if text == "" then
+			return 0, 0
+		end
+		local wide = Widgets.textWidth(scratch, text, Theme.Font.bodyBold, size) + icon + pad * 2 + 6
+		if wide <= room then
+			return wide, 1
+		end
+		return math.min(room, math.ceil(wide * 0.56) + icon + pad), 2
+	end
+	type Fit = { S: GradePlan.Stack, widths: { number }, lines: { { number } }, adviceW: number, note: number, cutW: number, cut: number }
+	local function measure(d: number): Fit
 		local at = GradePlan.stack(d, compact, band.size, 0, 0)
 		local widths: { number } = {}
 		for i, row in rows do
@@ -156,24 +179,21 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			end
 			table.insert(lines[#lines], i)
 		end
-		local adviceW, two = 0, false
-		if adviceText ~= "" then
-			local pad = if compact then 12 else 16
-			local wide = Widgets.textWidth(scratch, adviceText, Theme.Font.bodyBold, at.advice) + pad * 2 + 6
-			two = wide > room
-			adviceW = if two then math.min(room, math.ceil(wide * 0.56) + pad) else wide
-		end
-		return GradePlan.stack(d, compact, band.size, #lines, if adviceText == "" then 0 elseif two then 2 else 1), widths, lines, adviceW, two
+		local icon = GradePlan.iconSize(at.advice)
+		local adviceW, note = sayWidth(adviceText, at.advice, if model.lead == "cut" then icon else 0)
+		local cutW, cut = sayWidth(cutText, at.advice, icon)
+		return { S = GradePlan.stack(d, compact, band.size, #lines, note, cut), widths = widths, lines = lines, adviceW = adviceW, note = note, cutW = cutW, cut = cut }
 	end
 	local D = GradePlan.badgeSize(area.Y)
-	local S, widths, lines, adviceW, two = measure(D)
+	local fit = measure(D)
 	do
-		local fitted = GradePlan.fitBadge(area.Y, floor, compact, band.size, #lines, if adviceText == "" then 0 elseif two then 2 else 1)
+		local fitted = GradePlan.fitBadge(area.Y, floor, compact, band.size, #fit.lines, fit.note, fit.cut)
 		if fitted ~= D then
 			D = fitted
-			S, widths, lines, adviceW, two = measure(D)
+			fit = measure(D)
 		end
 	end
+	local S, widths, lines = fit.S, fit.widths, fit.lines
 	local k = S.k -- against the largest badge
 	local from: Vector2? = nil
 
@@ -253,6 +273,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 		kinds[i] = row.kind
 	end
 	local weakest = GradePlan.advised(kinds, model.lead)
+	local cutChip = if cutText ~= "" then table.find(kinds, "cut") else nil
 	do
 		local y = S.chipsY
 		for _, line in lines do
@@ -282,21 +303,59 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			y += chipH + gap
 		end
 	end
-	-- The one line of advice (the first note), under the chips.
-	local advice: ImageLabel? = nil
-	local adviceFade: Fader? = nil
-	local adviceScale: UIScale? = nil
-	if adviceText ~= "" then
-		local pad = if compact then 12 else 16
+	-- The lines under the chips: the order's one advice, then the cut's own reason. The cutter
+	-- rolls along that one from its start to its end, and the words are there where it has been.
+	type Line = { root: ImageLabel, scale: UIScale, fade: Fader, at: number, roll: ((q: number) -> ())? }
+	local said: { Line } = {}
+	local function say(name: string, text: string, w: number, h: number, y: number, textRows: number, cutter: boolean, at: number)
+		if text == "" then
+			return
+		end
 		local meta = Assets.Meta.hintChip
-		local chip = Ui.new("ImageLabel", { Name = "Advice", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Slice, SliceCenter = meta.slice, SliceScale = math.min(S.adviceH, S.advice + 20) / meta.height, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(0, S.adviceY), Size = UDim2.fromOffset(adviceW, S.adviceH), ZIndex = 5, Parent = world })
+		local chip = Ui.new("ImageLabel", { Name = name, BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Slice, SliceCenter = meta.slice, SliceScale = math.min(h, S.advice + 20) / meta.height, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(0, y), Size = UDim2.fromOffset(w, h), ZIndex = 5, Parent = world })
 		Art.apply(chip, "ui_hint_chip")
-		Ui.text({ Name = "Line", Text = adviceText, FontFace = Theme.Font.bodyBold, TextSize = S.advice, TextColor3 = C.ink, TextWrapped = two, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(pad, 0), Size = UDim2.new(1, -pad * 2, 1, 0), ZIndex = 6, Parent = chip })
-		advice = chip
-		adviceScale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = chip })
-		adviceFade = fader(chip)
-		light(adviceFade, 0)
+		local icon = if cutter and Art.has(CutAdvice.ICON) then GradePlan.iconSize(S.advice) else 0
+		local label = Ui.text({ Name = "Line", Text = text, FontFace = Theme.Font.bodyBold, TextSize = S.advice, TextColor3 = C.ink, TextWrapped = textRows > 1, TextXAlignment = Enum.TextXAlignment.Center, Position = UDim2.fromOffset(pad, 0), Size = UDim2.new(1, -pad * 2 - icon, 1, 0), ZIndex = 6, Parent = chip })
+		local roll: ((q: number) -> ())? = nil
+		if icon > 0 then
+			local picture = Ui.new("ImageLabel", { Name = "Cutter", BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(icon, icon), ZIndex = 7, Parent = chip })
+			Art.apply(picture, CutAdvice.ICON)
+			-- Light off the wheel as it stops.
+			local glint: ImageLabel? = nil
+			if not reduced and Art.has(SPARKLE) then
+				local spark = Ui.new("ImageLabel", { Name = "Glint", BackgroundTransparency = 1, ImageTransparency = 1, ScaleType = Enum.ScaleType.Fit, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.8, 0.16), Size = UDim2.fromScale(0, 0), ZIndex = 8, Parent = picture })
+				Art.apply(spark, SPARKLE)
+				glint = spark
+			end
+			local bare = Ui.new("UIGradient", { Parent = label })
+			local from, to = pad, w - pad - icon / 2 + 4
+			roll = function(q: number)
+				local e = if reduced then 1 else easeInOut(seg(q, 0.06, GradePlan.ROLL))
+				picture.Position = UDim2.new(0, mix(from, to, e), 0.5, 0)
+				-- It leans into the roll, and rocks to a stop.
+				picture.Rotation = if reduced then 0 else 16 * math.sin(math.pi * e) + 12 * wob(q - 0.06 - GradePlan.ROLL * 0.9, 3.4, 6)
+				if glint then
+					local s, faint = MotionPlan.twinkle((q - 0.06 - GradePlan.ROLL * 0.85) / 0.5)
+					glint.Size = UDim2.fromScale(1.5 * s, 1.5 * s)
+					glint.Rotation = 90 * q
+					glint.ImageTransparency = if s <= 0.01 then 1 else faint
+				end
+				-- The words' edge follows the wheel.
+				local edge = clamp01((mix(from, to, e) - pad) / math.max(1, w - pad * 2 - icon))
+				bare.Enabled = edge < 1
+				if edge < 1 then
+					local soft = math.min(1, edge + 0.04)
+					bare.Transparency = if edge <= 0.001 then NumberSequence.new(1) elseif soft >= 1 then NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(edge, 0), NumberSequenceKeypoint.new(1, 1) }) else NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(edge, 0), NumberSequenceKeypoint.new(soft, 1), NumberSequenceKeypoint.new(1, 1) })
+				end
+			end
+			(roll :: any)(0)
+		end
+		local line: Line = { root = chip, scale = Ui.new("UIScale", { Name = "MotionScale", Scale = 1, Parent = chip }), fade = fader(chip), at = at, roll = roll }
+		light(line.fade, 0)
+		table.insert(said, line)
 	end
+	say("Advice", adviceText, fit.adviceW, S.adviceH, S.adviceY, fit.note, model.lead == "cut", T.note)
+	say("CutReason", cutText, fit.cutW, S.cutH, S.cutY, fit.cut, true, T.cut)
 
 	-- A tap in the room skips; the tickets and the tabs beside and under it stay in reach (a
 	-- press there is the player moving on, and Main closes the card).
@@ -536,15 +595,20 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 				local sp = if reduced then 1 else MotionPlan.sprung(q, SPRING.pop)
 				local far = 1 - STAGE.chipTravel * (1 - sp)
 				chip.root.Position = UDim2.fromOffset(chip.x * far, chip.y * far)
-				chip.scale.Scale = math.max(0.3 + 0.7 * sp, 0.05)
-				chip.root.Rotation = if i == weakest and not reduced then 5 * wob(tt - T.note, 3.2, 3) else 0
+				-- The Cut chip swells as its reason comes out under it.
+				local nod = if reduced or i ~= cutChip then 0 else 0.14 * math.max(0, wob(tt - T.cut + 0.05, 1.6, 4))
+				chip.scale.Scale = math.max(0.3 + 0.7 * sp, 0.05) + nod
+				chip.root.Rotation = if reduced then 0 elseif i == cutChip then 5 * wob(tt - T.cut, 3.2, 3) elseif i == weakest then 5 * wob(tt - T.note, 3.2, 3) else 0
 				light(chip.fade, seg(q, 0, 0.06) * ow)
 			end
 		end
-		if advice and adviceFade and adviceScale then
-			local q = tt - T.note
-			adviceScale.Scale = if reduced then 1 else 0.6 + 0.4 * MotionPlan.spring(q, 3.6, 0.45)
-			light(adviceFade, seg(q, 0, 0.08) * ow)
+		for _, line in said do
+			local q = tt - line.at
+			line.scale.Scale = if reduced then 1 else 0.6 + 0.4 * MotionPlan.spring(q, 3.6, 0.45)
+			light(line.fade, seg(q, 0, 0.08) * ow)
+			if line.roll then
+				line.roll(q)
+			end
 		end
 		-- The pay: its number pops, the coins fly to the wallet.
 		local cq = tt - T.coins
@@ -638,7 +702,7 @@ function GradeCard.show(parent: Instance, area: Vector2, compact: boolean, model
 			if now < T.ready then
 				t0 = Motion.now() - T.ready
 				now = T.ready
-				leaveAt = T.ready + 1.2
+				leaveAt = T.ready + 1.2 + (if cutText ~= "" then GradePlan.READ else 0)
 				-- The coins still to come are counted in at once, with one clink.
 				if landed < flying then
 					landed = flying

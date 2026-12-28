@@ -101,6 +101,7 @@ local BEATS: Timeline = {
 	stampHit = 1.20,
 	parts = 1.32, -- the parts are dealt from the badge
 	note = 1.92, -- the weakest part's advice
+	cut = 0.34, -- after `note`: the cut's own reason, when it is a line of its own
 	coins = 2.05, -- the coins leave for the wallet
 	ready = 2.90, -- everything is there
 	leave = 3.60, -- it goes by itself
@@ -110,17 +111,21 @@ GradePlan.FREEZE = 0.04
 GradePlan.COIN_GAP = 0.055
 GradePlan.COIN_FLY = 0.45
 GradePlan.MAX_COINS = 8 -- flying coins, however many the order paid
+GradePlan.ROLL = 0.42 -- the cutter's roll along the cut's reason
+GradePlan.READ = 0.9 -- how much longer the card stands when the cut's reason is on it as well
 
--- The beats for an order: `parts` chips, `coins` flying coins, and whether the landing freezes.
-function GradePlan.timeline(parts: number, coins: number, party: number): Timeline
+-- The beats for an order: `parts` chips, `coins` flying coins, whether the landing freezes, and
+-- whether the cut's reason stands under the advice as a second line (`cut`).
+function GradePlan.timeline(parts: number, coins: number, party: number, cut: boolean?): Timeline
 	local T = table.clone(BEATS)
 	local dealt = T.parts + math.max(parts - 1, 0) * MotionPlan.FEEL.cardGap
 	T.note = math.max(T.note, dealt + 0.3)
-	T.coins = math.max(T.coins, T.note + 0.1)
+	T.cut = T.note + BEATS.cut
+	T.coins = math.max(T.coins, (if cut then T.cut else T.note) + 0.1)
 	local flying = GradePlan.flying(coins)
 	local landed = if flying > 0 then T.coins + (flying - 1) * GradePlan.COIN_GAP + GradePlan.COIN_FLY else T.coins
 	T.ready = math.max(T.ready, landed + 0.25)
-	T.leave = T.ready + 0.7
+	T.leave = T.ready + 0.7 + (if cut then GradePlan.READ else 0)
 	T.freeze = if party > 0 then GradePlan.FREEZE else 0
 	return T
 end
@@ -189,8 +194,9 @@ function GradePlan.badgeSize(height: number): number
 	return math.clamp(math.floor(height * S.badge + 0.5), S.badgeMin, S.badgeMax)
 end
 
--- What stands under the badge: the word across its lower edge, `lines` rows of chips and an
--- advice of `note` text lines (0: none). Sizes in px for a badge `D` px across whose word is
+-- What stands under the badge: the word across its lower edge, `lines` rows of chips, an
+-- advice of `note` text lines (0: none) and the cut's reason in `cut` more (nil or 0: none).
+-- Sizes in px for a badge `D` px across whose word is
 -- `size` times the plain one; the places are measured down from the badge's middle.
 export type Stack = {
 	k: number, -- the badge against the largest one
@@ -203,16 +209,26 @@ export type Stack = {
 	chipsY: number, -- the middle of the first row of chips
 	adviceY: number, -- the middle of the advice
 	adviceH: number,
+	cutY: number, -- the middle of the cut's reason
+	cutH: number,
 	bottom: number, -- the foot of the last thing shown
 }
-function GradePlan.stack(D: number, compact: boolean, size: number, lines: number, note: number): Stack
+function GradePlan.stack(D: number, compact: boolean, size: number, lines: number, note: number, cut: number?): Stack
 	local k = D / GradePlan.STAGE.badgeMax
 	local word = math.max(math.round(D * 0.2 * size), 24)
 	local small = if compact then Theme.Type.secondary else Theme.Type.primary
 	local chipH = math.max(math.round(84 * k), if compact then 32 else 40)
 	local gap = math.max(math.round(14 * k), 6)
-	local advice = math.max(math.round(28 * k), small)
-	local adviceH = if note > 0 then advice * note + 6 * (note - 1) + (if compact then 12 else 20) else 0
+	-- What went wrong is what the card is read for: never the smallest text on it.
+	local advice = math.max(math.round(28 * k), if compact then small else 18)
+	-- On a phone two lines are slimmer than one: on a 338 px high room their foot lay on the tabs.
+	local pad = if not compact then 20 elseif note > 0 and (cut or 0) > 0 then 8 else 12
+	local function chipFor(text: number): number
+		return if text > 0 then advice * text + 6 * (text - 1) + pad else 0
+	end
+	local adviceH, cutH = chipFor(note), chipFor(cut or 0)
+	-- The two lines belong together: closer to each other than to the chips.
+	local between = if note > 0 and cutH > 0 then math.max(math.round(gap * 0.5), 4) else 0
 	local top = D * 0.5 + word * 0.75
 	local chipsFoot = top + lines * chipH + math.max(lines - 1, 0) * gap
 	return {
@@ -226,8 +242,16 @@ function GradePlan.stack(D: number, compact: boolean, size: number, lines: numbe
 		chipsY = top + chipH * 0.5,
 		adviceY = chipsFoot + gap + adviceH / 2,
 		adviceH = adviceH,
-		bottom = if note > 0 then chipsFoot + gap + adviceH else chipsFoot,
+		cutY = chipsFoot + gap + adviceH + between + cutH / 2,
+		cutH = cutH,
+		bottom = if note > 0 or cutH > 0 then chipsFoot + gap + adviceH + between + cutH else chipsFoot,
 	}
+end
+
+-- The room the cutter's picture takes beside the cut's words, for text of `size` px: a little
+-- taller than their chip, so it lies on it like a sticker.
+function GradePlan.iconSize(size: number): number
+	return math.round(size * 2.2) + 4
 end
 
 -- The badge's diameter for a card that has to end above the tabs. `floor`: where the tab bar's
@@ -237,10 +261,10 @@ end
 -- drawn bar keeps its full badge.
 GradePlan.MARGIN = 6 -- px over the badge
 GradePlan.BAR = 3
-function GradePlan.fitBadge(height: number, floor: number, compact: boolean, size: number, lines: number, note: number): number
+function GradePlan.fitBadge(height: number, floor: number, compact: boolean, size: number, lines: number, note: number, cut: number?): number
 	local D = GradePlan.badgeSize(height)
 	local function foot(d: number): number
-		return GradePlan.MARGIN + d * 0.5 + GradePlan.stack(d, compact, size, lines, note).bottom
+		return GradePlan.MARGIN + d * 0.5 + GradePlan.stack(d, compact, size, lines, note, cut).bottom
 	end
 	if foot(D) <= floor + GradePlan.BAR then
 		return D
