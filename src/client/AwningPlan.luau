@@ -73,7 +73,7 @@ AwningPlan.T = {
 	drop = 0.5, -- the cord swings in
 	auto = 0.2, -- a tap on the cord: it is pulled for the player in this long
 	home = 0.36, -- after Continue: the awning goes back over the window
-	hang = 0.7, -- and is seen there in the room before the shop comes back
+	hang = 0.8, -- and is seen there, in its breeze, before the shop comes back
 }
 
 -- The celebration, from the moment the cord lets go (Lawson's beats; seconds).
@@ -393,6 +393,10 @@ AwningPlan.CUE = {
 	reward = { voice = "note", pitch = 2, gain = 0.5 },
 	home = { voice = "tick", pitch = 1.25, gain = 0.4 },
 } :: { [string]: { voice: string, pitch: number, gain: number } }
+
+-- How much of the way out to the room's own view the camera goes behind the card: as far as the
+-- painting still fills the screen. All the way out, the parts the rail and the tabs cover showed bare.
+AwningPlan.AWAY = 0.55
 
 -- The stripes' notes: a major scale up to the octave's fifth step, so five make a little tune.
 AwningPlan.SCALE = { 1, 9 / 8, 5 / 4, 3 / 2, 2 }

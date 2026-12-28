@@ -31,8 +31,8 @@ local AwningMoment = {}
 
 -- Seconds, as CounterMoment.T: the shop's own thanks; the wash over the shop; from the wash to the
 -- soft room; the least the line stays, to be read, and the most, for pictures still on their way;
--- into focus.
-AwningMoment.T = { stamp = 1.0, close = 0.22, thin = 0.3, least = 1.15, most = 6, open = 0.45 }
+-- into focus; and at the end the wash over the window and off the shop again.
+AwningMoment.T = { stamp = 1.0, close = 0.22, thin = 0.3, least = 1.15, most = 6, open = 0.45, over = 0.16, off = 0.28 }
 AwningMoment.VEIL = 0.5 -- how clear the wash is over the soft room
 AwningMoment.LINE = "LET'S FIX IT UP!"
 -- Screens that stay as they are: this one, the scene's own, and the turn-your-device note.
@@ -179,6 +179,25 @@ local function curtain(parent: Instance, reduced: boolean): any
 	return self
 end
 
+-- The way back to the shop: the same warm wash over the window, and off what is shown under it.
+local function wash(parent: Instance): () -> ()
+	local T = AwningMoment.T
+	local gui = Ui.new("ScreenGui", { Name = "AwningWash", ResetOnSpawn = false, DisplayOrder = 71, ScreenInsets = Enum.ScreenInsets.None, Parent = parent })
+	local veil = Ui.new("Frame", { Name = "Veil", BackgroundColor3 = Theme.Light.warmRoom, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.fromScale(1, 1), Parent = gui })
+	Motion.run(veil, T.over, function(p)
+		veil.BackgroundTransparency = 1 - p
+	end)
+	task.wait(T.over)
+	veil.BackgroundTransparency = 0
+	return function()
+		Motion.run(veil, T.off, function(p)
+			veil.BackgroundTransparency = MotionPlan.easeOut(p)
+		end, function()
+			gui:Destroy()
+		end)
+	end
+end
+
 -- The camera for a view of the room's window (OrderRoom's `window`): the painting's plane, the
 -- room's own camera, where the awning hangs on the picture and where its window is painted.
 local function director(window: any, origin: () -> Vector2)
@@ -308,6 +327,7 @@ function AwningMoment.play(o: Options)
 		if not ok then
 			warn("[AwningMoment] " .. tostring(err))
 		end
+		local off = if ok and not reduced then wash(o.gui) else nil
 		-- The room's own awning is up before the scene's goes.
 		pcall(room.hang)
 		if session then
@@ -321,6 +341,9 @@ function AwningMoment.play(o: Options)
 		blur:Destroy()
 		cover.destroy()
 		o.done()
+		if off then
+			off()
+		end
 	end)
 end
 

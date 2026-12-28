@@ -428,7 +428,7 @@ function AwningRestore.start(o: Options): any
 	local cordIn = 0 -- when the cord came down
 	local turnV, turn = 0, 0 -- its swing, degrees
 	local auto: number? = nil
-	local back = 0 -- how far the camera is on its way back out to the room
+	local back = 0 -- 1 with the card up: the camera stands back from the window (AwningPlan.AWAY)
 	local glow = Shine.glowShape(cloth.behind, 100, Theme.Colour.white, 0, "fx_oven_glow")
 	glow.set(1, 1)
 
@@ -624,8 +624,8 @@ function AwningRestore.start(o: Options): any
 					return self.home()
 				end,
 				soften = function(n: number)
-					-- The camera goes back out to the room behind the card, once.
-					back = math.max(back, n)
+					-- The camera stands back behind the card, and is at the window again to hang it up.
+					back = n
 					o.soften(AwningRestore.SOFT + (Theme.Light.blur - AwningRestore.SOFT) * n)
 				end,
 				puff = puff,
@@ -852,7 +852,7 @@ function AwningRestore.start(o: Options): any
 		if self.phase == "enter" then
 			e = if reduced then 1 else MotionPlan.easeInOut(math.clamp((now - began) / T.enter, 0, 1))
 		else
-			e = 1 - back
+			e = 1 - AwningPlan.AWAY * back
 		end
 		local top: number
 		box, top = o.look(e, L.window)
@@ -874,7 +874,7 @@ function AwningRestore.start(o: Options): any
 
 		local x, y, w = self.home()
 		if self.phase == "hang" or self.phase == "done" then
-			-- Back over its window, in the room: it swings once and hangs in the breeze.
+			-- Back over its window: it swings once and hangs in the breeze.
 			local t = now - phaseAt
 			cloth.place(x, y, w)
 			cloth.draw(function(u)
