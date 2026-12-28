@@ -121,7 +121,11 @@ MotionPlan.T = {
 	flightMax = 12,
 	-- The XP star: a little star thrown from the award's star onto the bar, where it rolls
 	-- along the fill's leading edge. starOut is the share of the fill it spends getting there.
+	-- starLeave: the seconds it takes to hop up and dive into the bar's end, gone as the bar
+	-- comes to rest and the payoff lights. starGive: how long the end gives under it.
 	starOut = 0.14,
+	starLeave = 0.34,
+	starGive = 0.3,
 	-- Resting state: the continuation button's call to action once it can be pressed, then a
 	-- glint on the button and the coin now and then while the card stays up.
 	buttonPeak = 1.06,

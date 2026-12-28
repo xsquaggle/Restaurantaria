@@ -4,7 +4,7 @@
 -- cream pill. Informational: it takes no input. HudPlan decides the words and the sizes.
 --
 -- Supplied art: ui_hud_pill (the cream pill of the day and wallet), ui_xp_track and ui_xp_fill
--- (the shift summary's own bar, revealed by clipping, never squeezed). The portrait is the
+-- (the shift summary's own bar and round-ended fill, XpBar). The portrait is the
 -- player's real headshot from Roblox's thumbnails. DECLARED STAND-INS, code-drawn UI marks: the
 -- portrait slot's plain mint disc and thin teal rim while the headshot loads (Astra's proof
 -- shows a silhouette there; requested as AR-56 in ART-REQUESTS-PENDING.md). Nothing else is
@@ -19,6 +19,7 @@ local Motion = require(script.Parent.Motion)
 local MotionPlan = require(script.Parent.MotionPlan)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
+local XpBar = require(script.Parent.XpBar)
 
 local ChefPill = {}
 
@@ -140,7 +141,7 @@ function ChefPill.new(parent: Instance, pillH: number, compact: boolean, order: 
 		ZIndex = 2,
 		Parent = frame,
 	})
-	local meta, fillMeta = Assets.Meta.xpTrack, Assets.Meta.xpFill
+	local meta = Assets.Meta.xpTrack
 	-- The track art is 128 px tall with its well 68 px inside; drawn so the well is about 9 px
 	-- on a phone and 10 px on a wide screen (more in the tall row of a large screen).
 	local trackH = HudPlan.trackHeight(pillH, compact)
@@ -157,25 +158,12 @@ function ChefPill.new(parent: Instance, pillH: number, compact: boolean, order: 
 		Parent = frame,
 	})
 	Art.apply(track, "ui_xp_track")
-	local clip = Ui.new("Frame", {
-		Name = "FillClip",
-		BackgroundTransparency = 1,
-		ClipsDescendants = true,
-		Position = UDim2.fromOffset(insetX, insetY),
-		Size = UDim2.fromOffset(0, fillH),
-		ZIndex = 3,
-		Parent = track,
-	})
-	local fill = Ui.new("ImageLabel", {
-		Name = "Fill",
-		BackgroundTransparency = 1,
-		ScaleType = Enum.ScaleType.Slice,
-		SliceCenter = fillMeta.slice,
-		SliceScale = fillH / fillMeta.height,
-		ZIndex = 3,
-		Parent = clip,
-	})
-	Art.apply(fill, "ui_xp_fill")
+	local fill = XpBar.new(track, "Fill", { x = insetX, y = insetY, w = 0, h = fillH, z = 3 })
+	-- Ready for the first XP a player ever wins, here and on the Shift complete card.
+	XpBar.warm(track, "ui_xp_fill", insetX + 3, math.floor(trackH / 2))
+	if Art.has("icon_xp_star") then
+		XpBar.warm(track, "icon_xp_star", insetX + 6, math.floor(trackH / 2))
+	end
 
 	local pill = {} :: Pill
 	pill.frame = frame
@@ -184,10 +172,9 @@ function ChefPill.new(parent: Instance, pillH: number, compact: boolean, order: 
 	local shown: HudPlan.Chef? = nil
 	local mode = ""
 	local fillW = 0
-	local fillKey = Motion.keyOf(clip, "fill")
+	local fillKey = Motion.keyOf(fill.root, "fill")
 	local function bar(share: number, span: number)
-		clip.Size = UDim2.fromOffset(math.floor(fillW * share + 0.5), fillH)
-		fill.Visible = share > 0
+		fill:set(share)
 		fraction.Text = string.format("%d / %d XP", math.floor(share * span + 0.5), span)
 	end
 	local function draw()
@@ -233,7 +220,7 @@ function ChefPill.new(parent: Instance, pillH: number, compact: boolean, order: 
 		track.Position = UDim2.fromOffset(x, top + lineH - insetY + 1)
 		track.Size = UDim2.fromOffset(plan.bar, trackH)
 		fillW = plan.bar - insetX * 2
-		fill.Size = UDim2.fromOffset(fillW, fillH)
+		fill:resize(fillW)
 		draw()
 	end
 	return pill

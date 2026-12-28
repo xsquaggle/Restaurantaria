@@ -40,6 +40,7 @@ DEFAULT_CHECKS = [
     "tests/make_strip_check.luau",
     "tests/make_guide_check.luau",
     "tests/hud_plan_check.luau",
+    "tests/xp_bar_check.luau",
     "tests/next_step_check.luau",
     "tests/result_advice_check.luau",
     "tests/paper_card_check.luau",

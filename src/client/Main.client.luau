@@ -939,10 +939,12 @@ local function buildLayout()
 		ctx.connect(label:GetPropertyChangedSignal("TextBounds"), fitHud)
 	end
 	ctx.connect(banner:GetPropertyChangedSignal("Visible"), fitHud)
-	-- `land`: XP just won lands on the pill (never on the first value after a rebuild).
+	-- `land`: XP just won lands on the pill (never on the first value after a rebuild). A first
+	-- value of no XP is a value too: a new player's first shift fills the bar from empty.
 	local chefSet = false
 	local function setChef(c: HudPlan.Chef, land: boolean?)
 		if c.level == chefShown.level and c.into == chefShown.into and c.span == chefShown.span then
+			chefSet = true
 			return
 		end
 		local grew = c.level > chefShown.level or (c.level == chefShown.level and c.into > chefShown.into)
