@@ -97,6 +97,39 @@ function IntroMoment.play(o: Options): Session
 			end
 		end
 	end
+	-- They lie laid out and drawn under its black before they go: a screen that is switched off
+	-- keeps its old size, and a picture that was never drawn is not there when it comes back.
+	local since = 0
+	local function drawn(parent: Instance): boolean
+		for _, child in parent:GetChildren() do
+			if child:IsA("GuiObject") then
+				if not child.Visible then
+					continue
+				end
+				if (child:IsA("ImageLabel") or child:IsA("ImageButton")) and child.Image ~= "" and not child.IsLoaded then
+					return false
+				end
+			end
+			if not drawn(child) then
+				return false
+			end
+		end
+		return true
+	end
+	local function ready(): boolean
+		local waited = Motion.now() - since
+		if waited < IntroPlan.ROOM.least then
+			return false
+		end
+		if waited < IntroPlan.ROOM.most then
+			for _, g in o.gui:GetChildren() do
+				if g:IsA("ScreenGui") and g.Enabled and not KEEP[g.Name] and not drawn(g) then
+					return false
+				end
+			end
+		end
+		return true
+	end
 	local function unhide()
 		for _, thing in hidden do
 			if thing.Parent then
@@ -147,6 +180,7 @@ function IntroMoment.play(o: Options): Session
 
 	local open: (from: PeteIntro.State?) -> ()
 	function open(from: PeteIntro.State?)
+		since = Motion.now()
 		card = PeteIntro.show({
 			gui = o.gui,
 			note = o.note,
@@ -154,6 +188,8 @@ function IntroMoment.play(o: Options): Session
 			buzz = buzz,
 			from = from,
 			lens = lens,
+			ready = ready,
+			lift = hide,
 			soften = function(n: number)
 				blur.Size = Theme.Light.blur * n
 			end,
@@ -182,11 +218,11 @@ function IntroMoment.play(o: Options): Session
 			end
 			local state = card.state()
 			card.destroy()
+			unhide()
 			open(state)
 		end)
 	end
 	o.stage()
-	hide()
 	open(nil)
 	return {
 		card = function()

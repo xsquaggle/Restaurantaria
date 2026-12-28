@@ -41,6 +41,10 @@ local card = Intro.show({
 	soften = function(n)
 		bg.blur = Theme.Light.blur * n
 	end,
+	ready = function()
+		return true
+	end,
+	lift = function() end,
 	leaving = function()
 		print(string.format("leaving %.2f", clock))
 		hud.Enabled = true

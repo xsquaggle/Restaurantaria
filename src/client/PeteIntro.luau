@@ -76,6 +76,8 @@ export type Options = {
 	from: State?,
 	lens: (k: number) -> (), -- how much of its own view the room's camera shows
 	soften: (n: number) -> (), -- the room: 0 sharp, 1 as soft as behind a card
+	ready: () -> boolean, -- what lies under the black is ready to be seen
+	lift: () -> (), -- the black is about to lift
 	leaving: () -> (), -- Continue: the game's own screens may come back, under this one
 	hand: (at: Vector2) -> (), -- the first instruction may start; where the player's finger was (screen px)
 	done: () -> (), -- all of it is gone
@@ -169,8 +171,9 @@ function PeteIntro.show(o: Options): Card
 
 	local start = o.from
 	local asked = Motion.now()
-	local waiting = start == nil and not reduced -- black, until its pictures are there
-	local began = Motion.now() - (if start then start.since else 0)
+	local waiting = true -- black, until its pictures and the room are there
+	local before = if start then start.since else 0
+	local began, lit = asked - before, asked
 	local taps = if start then start.taps else 0
 	local openedAt: number? = nil -- the last tap
 	local fired = 0
@@ -732,19 +735,20 @@ function PeteIntro.show(o: Options): Card
 				end)
 			end
 			local wide = L.env * E.right / E.size
+			-- The light comes out of its mouth: behind the pocket and the note, over the lining.
 			Shine.flare(nil, root, { at = at, size = L.env * 1.1, from = 0.5, to = 2.2, life = 0.6, colour = Shine.WARM, art = "fx_oven_glow", peak = 0.02, z = Z.air })
-			Shine.flare(nil, fx, { at = at, size = L.env * 0.8, from = 0.4, to = 1.5, life = 0.32, colour = WHITE, art = "fx_oven_glow", peak = 0.12, z = Z.fx })
-			Shine.flash(nil, root, { life = 0.24, z = Z.air, peak = 0.2, colour = Theme.Light.flash })
+			Shine.flare(nil, back, { at = UDim2.fromScale(0.5, E.mouth / E.size), size = L.env * 0.9, from = 0.5, to = 1.5, life = 0.45, colour = Shine.WARM, art = "fx_oven_glow", peak = 0.05, z = 3 })
+			Shine.flash(nil, root, { life = 0.24, z = Z.air, peak = 0.4, colour = Theme.Light.flash })
 			Shine.ring(nil, root, { at = at, from = wide * 0.3, to = wide * 1.7, life = 0.5, colour = Shine.GOLD, peak = 0.05, z = Z.behind })
 			-- Two pops of paper: a hard one up, a wide one that hangs and drifts down.
-			for i, c in { { n = if L.compact then 40 else 66, speed = 3.9, life = 2.7, front = 0.34 }, { n = if L.compact then 28 else 48, speed = 2.5, life = 3.4, front = 0.24 } } do
-				Shine.confetti(nil, root, { at = at, width = wide * 0.72, count = c.n, speed = H * c.speed, drag = 3.4, fall = H * 0.2, size = math.max(15, H * 0.04), life = c.life, back = Z.behind, front = Z.fx, frontShare = c.front, seed = 80 + i, room = mouth.Y * 1.5, art = "fx_confetti_atlas" })
+			for i, c in { { n = if L.compact then 40 else 66, speed = 3.9, life = 2.7, front = 0.5, width = 0.3 }, { n = if L.compact then 28 else 48, speed = 2.5, life = 3.4, front = 0.35, width = 0.5 } } do
+				Shine.confetti(nil, root, { at = at, width = wide * c.width, count = c.n, speed = H * c.speed, drag = 3.4, fall = H * 0.2, size = math.max(18, H * 0.05), life = c.life, back = Z.behind, front = Z.fx, frontShare = c.front, seed = 80 + i, room = mouth.Y * 1.5, art = "fx_confetti_atlas" })
 			end
 			Shine.burst(nil, fx, { at = at, count = 10, from = L.env * 0.12, to = L.env * 0.62, size = math.max(20, H * 0.055), colours = { Shine.GOLD, Shine.WARM }, halo = Shine.GOLD, z = Z.fx, seed = 5, life = 0.6, stagger = 0.06 })
 			for i, side in { -1, 1 } do
 				puff(behind, at + UDim2.fromOffset(side * wide * 0.52, L.env * 0.1), L.env * 0.72, side < 0)
 			end
-			run("light", 0.4, function(p)
+			run("light", 0.16, function(p)
 				light = 1 - p
 			end)
 			run("rays", 0.5, function(p)
@@ -1127,12 +1131,15 @@ function PeteIntro.show(o: Options): Card
 			return
 		end
 		if waiting then
-			began = now
-			waiting = not loaded() and now - asked < IntroPlan.PATIENCE
+			began, lit = now - before, now
+			if (loaded() and o.ready()) or now - asked >= IntroPlan.PATIENCE then
+				waiting = false
+				o.lift()
+			end
 		end
 		local t = now - began
 		if not leaving then
-			local dark = if reduced then 0 else IntroPlan.black(t)
+			local dark = if waiting then 1 elseif reduced then 0 else IntroPlan.black(now - lit)
 			black.BackgroundTransparency = 1 - dark
 			black.Visible = dark > 0.002
 			setBars(if reduced then 1 else IntroPlan.bars(t))
@@ -1162,7 +1169,7 @@ function PeteIntro.show(o: Options): Card
 					glint(fx, UDim2.fromOffset(at.X, at.Y), math.max(20, H * 0.045))
 					pulse(0.25)
 				end
-			elseif not sealed and not openedAt and (t >= IntroPlan.WITHOUT or reduced) then
+			elseif not sealed and not openedAt and not waiting and (t >= IntroPlan.WITHOUT or reduced) then
 				-- Nothing to open: straight to the card, its beats from where the burst would be.
 				openedAt = now - R.roll
 			end
@@ -1375,7 +1382,6 @@ function PeteIntro.show(o: Options): Card
 	end))
 	-- Taken up again after the screen was built anew.
 	if start then
-		black.Visible = false
 		if start.opened then
 			openedAt = Motion.now()
 			skip()
