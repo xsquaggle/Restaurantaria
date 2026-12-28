@@ -82,6 +82,28 @@ Sounds.CLIMB = { 1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2 }
 Sounds.CLIMB_EVERY = 3
 Sounds.CLIMB_RESET = 0.6
 
+-- One uploaded file with a moment's own sounds one after another: each has its start and its length
+-- in seconds, and is a voice of its own by its name, played as it was made. `id` stays empty, and
+-- its sounds silent, until the file is uploaded.
+--   bench  Astra's 36 for the bench's restoration (tools/bench/sounds.py lays them out)
+Sounds.SHEETS = {
+	bench = {
+		id = "",
+		parts = {
+			bnc_board_1 = { 0.10, 0.35 }, bnc_board_2 = { 0.60, 0.35 }, bnc_board_3 = { 1.10, 0.35 }, bnc_brush_1 = { 1.60, 0.22 },
+			bnc_brush_2 = { 1.95, 0.22 }, bnc_brush_3 = { 2.30, 0.22 }, bnc_card = { 2.65, 0.35 }, bnc_clack_1 = { 3.15, 0.16 },
+			bnc_clack_2 = { 3.45, 0.16 }, bnc_clack_3 = { 3.75, 0.16 }, bnc_clack_4 = { 4.05, 0.16 }, bnc_clack_5 = { 4.35, 0.16 },
+			bnc_count = { 4.65, 0.03 }, bnc_creak = { 4.85, 0.20 }, bnc_drop = { 5.20, 0.30 }, bnc_home = { 5.65, 0.20 },
+			bnc_hop = { 6.00, 0.20 }, bnc_land = { 6.35, 0.25 }, bnc_lift = { 6.75, 0.30 }, bnc_party = { 7.20, 0.90 },
+			bnc_pop = { 8.25, 0.10 }, bnc_reward = { 8.50, 0.70 }, bnc_rivet_1 = { 9.35, 0.10 }, bnc_rivet_2 = { 9.60, 0.10 },
+			bnc_rivet_3 = { 9.85, 0.10 }, bnc_rivet_4 = { 10.10, 0.10 }, bnc_rivet_5 = { 10.35, 0.10 }, bnc_rivet_6 = { 10.60, 0.10 },
+			bnc_shine = { 10.85, 0.40 }, bnc_star = { 11.40, 0.08 }, bnc_swish = { 11.60, 0.35 }, bnc_touch = { 12.10, 0.08 },
+			bnc_travel = { 12.30, 0.35 }, bnc_tumble_1 = { 12.80, 0.10 }, bnc_tumble_2 = { 13.05, 0.10 }, bnc_tumble_3 = { 13.30, 0.10 },
+		} :: { [string]: { number } },
+	},
+}
+Sounds.TAIL = 0.02 -- the quiet after a part that is played with it, so its end is never clipped
+
 local installed = false
 
 -- Fills Motion's hooks for the slots that have a sound. Safe to call more than once.
@@ -105,6 +127,34 @@ function Sounds.install()
 			end
 		end
 	end
+	local partOf: { [string]: { sheet: Sound, from: number, long: number } } = {}
+	for name, sheet in Sounds.SHEETS do
+		if sheet.id ~= "" then
+			local s = Instance.new("Sound")
+			s.Name = "Sfx_sheet_" .. name
+			s.SoundId = sheet.id
+			s.PlaybackRegionsEnabled = true
+			s.Parent = SoundService
+			for part, at in sheet.parts do
+				partOf[part] = { sheet = s, from = at[1], long = at[2] }
+			end
+		end
+	end
+	-- A part of a sheet, at a volume (1 is as loud as it was made).
+	local function playPart(part: { sheet: Sound, from: number, long: number }, speed: number, volume: number)
+		if not (part.sheet.IsLoaded and part.sheet.TimeLength > 0) then
+			return
+		end
+		local c = part.sheet:Clone()
+		c.PlaybackRegion = NumberRange.new(part.from, part.from + part.long + Sounds.TAIL)
+		c.Volume = volume
+		c.PlaybackSpeed = speed
+		c.Parent = SoundService
+		c:Play()
+		task.delay((part.long + Sounds.TAIL) / speed + 0.1, function()
+			c:Destroy()
+		end)
+	end
 	-- The first candidate of a slot that has loaded (nil while none has: silence).
 	local function ready(name: string): Sound?
 		for _, s in made[name] or {} do
@@ -116,6 +166,10 @@ function Sounds.install()
 	end
 	-- A copy per play, so close beats never cut each other off.
 	local function play(name: string, speed: number, gain: number?)
+		if partOf[name] then
+			playPart(partOf[name], speed, gain or 1)
+			return
+		end
 		local s = ready(name)
 		if not s then
 			return

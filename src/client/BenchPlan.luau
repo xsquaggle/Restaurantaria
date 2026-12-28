@@ -73,12 +73,6 @@ BenchPlan.BUILD = {
 	crouch = 1.87, -- the whole bench gathers itself...
 	drop = 2.03, -- ...and drops: the celebration's clock starts here
 }
--- The strikes' notes, rising: five pieces, then six rivets up the scale to the octave.
-BenchPlan.NOTES = {
-	parts = { 1, 9 / 8, 5 / 4, 4 / 3, 3 / 2 },
-	rivets = { 1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2 },
-}
-
 -- The celebration, from the moment the finished bench meets the floor (Lawson's beats).
 BenchPlan.REVEAL = {
 	creak = 0.10, -- 0.00-0.35: it settles, first one end and then the other; the last leaves scatter
@@ -730,31 +724,44 @@ BenchPlan.VIEW = { x = 0.582, y = 0.470, w = 0.26 }
 
 -- ------------------------------------------------------------------------------------- the sound
 
--- Placeholders for the game's present voices; Astra's own sounds replace them later. What each
--- should be is in restaurantaria/bench-restoration/SOUND-PLAN-bench.md, by these names.
+-- Astra's sounds (Sounds.SHEETS.bench), at the levels of her own preview over the film of it: the card
+-- with its confetti is the loudest. A name with `files` has that many, numbered: by turns, or, where
+-- they are `mixed`, any but the last one played. `gain` may give each turn its own.
+export type Cue = { gain: { number }, files: number?, mixed: boolean? }
 BenchPlan.CUE = {
-	touch = { voice = "tick", pitch = 0.7, gain = 0.3 },
-	brush = { voice = "whoosh", pitch = 1.3, gain = 0.14 },
-	tumble = { voice = "tick", pitch = 1.3, gain = 0.22 },
-	board = { voice = "note", pitch = 1, gain = 0.42 },
-	lift = { voice = "whoosh", pitch = 1.1, gain = 0.26 },
-	clack = { voice = "thump", pitch = 1.45, gain = 0.42 },
-	rivet = { voice = "tick", pitch = 1.2, gain = 0.5 },
-	drop = { voice = "thump", pitch = 0.95, gain = 0.5 },
-	creak = { voice = "tick", pitch = 0.6, gain = 0.2 },
-	shine = { voice = "whoosh", pitch = 1.8, gain = 0.2 },
-	star = { voice = "note", pitch = 3 / 2, gain = 0.26 },
-	card = { voice = "thump", pitch = 0.9, gain = 0.5 },
-	party = { voice = "bell", pitch = 1.5, gain = 0.26 },
-	pop = { voice = "note", pitch = 2, gain = 0.26 },
-	hop = { voice = "whoosh", pitch = 1.6, gain = 0.16 },
-	land = { voice = "thump", pitch = 1.1, gain = 0.5 },
-	count = { voice = "tick", pitch = 1.5, gain = 0.2 },
-	reward = { voice = "note", pitch = 2, gain = 0.5 },
-	travel = { voice = "whoosh", pitch = 2, gain = 0.12 },
-	swish = { voice = "tick", pitch = 0.5, gain = 0.22 },
-	home = { voice = "thump", pitch = 1.3, gain = 0.34 },
-} :: { [string]: { voice: string, pitch: number, gain: number } }
-BenchPlan.SCALE = { 1, 5 / 4, 3 / 2 } -- the three boards' notes
+	touch = { gain = { 0.145 } },
+	brush = { gain = { 0.068, 0.066, 0.075 }, files = 3, mixed = true },
+	tumble = { gain = { 0.064, 0.063, 0.086 }, files = 3 }, -- the third is the acorn's
+	board = { gain = { 0.164, 0.174, 0.185 }, files = 3 },
+	lift = { gain = { 0.102 } },
+	clack = { gain = { 0.223, 0.215, 0.224, 0.232, 0.316 }, files = 5 },
+	rivet = { gain = { 0.124, 0.120, 0.117, 0.115, 0.127, 0.145 }, files = 6 },
+	drop = { gain = { 0.306 } },
+	creak = { gain = { 0.062, 0.048 } },
+	shine = { gain = { 0.056 } },
+	star = { gain = { 0.080, 0.072, 0.072, 0.061 } },
+	card = { gain = { 0.324 } },
+	party = { gain = { 0.215 } },
+	pop = { gain = { 0.154, 0.125 } }, -- the emblem's, then the smiley's and a tapped bubble's
+	hop = { gain = { 0.135 } },
+	land = { gain = { 0.184 } },
+	count = { gain = { 0.051, 0.034, 0.040, 0.046, 0.036, 0.046, 0.056, 0.038, 0.058 } },
+	reward = { gain = { 0.214 } },
+	travel = { gain = { 0.034 } },
+	swish = { gain = { 0.126 } },
+	home = { gain = { 0.163 } },
+} :: { [string]: Cue }
+
+-- The voice and the level of a cue's nth turn (the first when absent).
+function BenchPlan.voice(name: string, turn: number?): (string, number)
+	local c = BenchPlan.CUE[name]
+	local n = turn or 1
+	local voice = "bnc_" .. name
+	if c.files then
+		n = (n - 1) % c.files + 1
+		voice ..= "_" .. n
+	end
+	return voice, c.gain[math.min(n, #c.gain)]
+end
 
 return BenchPlan

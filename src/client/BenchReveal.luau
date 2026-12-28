@@ -55,7 +55,7 @@ export type Options = {
 	leave: (n: number) -> (), -- 0 the card is up, 1 the room is back as it is
 	scatter: () -> (), -- the leaves on the floor fly
 	puff: (at: Vector2, dx: number, dy: number, px: number, life: number) -> (),
-	cue: (name: string, step: number?) -> (),
+	cue: (name: string, turn: number?) -> (),
 	buzz: (kind: string) -> (),
 	onClose: () -> (),
 }
@@ -82,9 +82,9 @@ function BenchReveal.show(o: Options): Card
 	local S = L.unit
 
 	local hushed = false -- while a tap jumps to the rest, its beats make no sound of their own
-	local function cue(name: string, step: number?)
+	local function cue(name: string, turn: number?)
 		if not hushed then
-			o.cue(name, step)
+			o.cue(name, turn)
 		end
 	end
 	local cleanup: { () -> () } = {}
@@ -356,7 +356,7 @@ function BenchReveal.show(o: Options): Card
 			end
 			cue("creak")
 			after(0.13, function()
-				cue("creak", 1.16)
+				cue("creak", 2)
 			end)
 		end },
 		-- Light over the wood; every rivet it passes answers.
@@ -371,7 +371,7 @@ function BenchReveal.show(o: Options): Card
 				local r = BenchPlan.RIVETS[k]
 				after(T.shineFor * (0.16 + 0.68 * r.x), function()
 					glint(spot(r.x, r.y), math.max(26, 84 * S), 0)
-					cue("star", ({ 1, 9 / 8, 5 / 4, 3 / 2 })[i])
+					cue("star", i)
 				end)
 			end
 			-- And the bench lights the room: rays open behind it, before there is any card.
@@ -515,7 +515,7 @@ function BenchReveal.show(o: Options): Card
 				return
 			end
 			showing(0)
-			cue("pop", 1.25)
+			cue("pop", 2)
 			pop(iconGrow, 0.3, 1.16, 0.42)
 			run(icon, T.payoff - T.reward + 0.1, function(p)
 				icon.Rotation = 9 * math.sin(p * math.pi * 7) * (1 - 0.5 * p)
@@ -550,7 +550,7 @@ function BenchReveal.show(o: Options): Card
 				if n > shown then
 					shown = n
 					showing(n)
-					cue("count", 1 + 0.06 * n)
+					cue("count", n)
 					numberGrow.Scale = 1.09
 				else
 					numberGrow.Scale += (1 - numberGrow.Scale) * 0.3
@@ -765,7 +765,7 @@ function BenchReveal.show(o: Options): Card
 		local c = veil.InputBegan:Connect(function(input: InputObject)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 				if party.pop(Vector2.new(input.Position.X, input.Position.Y) - root.AbsolutePosition) then
-					cue("pop", 1.1)
+					cue("pop", 2)
 					o.buzz("tick")
 				else
 					skip()

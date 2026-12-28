@@ -70,6 +70,7 @@ function BenchRestore.start(o: Options): any
 	local reduced = Motion.reduced()
 	local now = Motion.now()
 	local rng = Random.new(12)
+	local earRng = Random.new(5) -- the sounds' own, so what is heard never moves what is seen
 
 	-- ------------------------------------------------------------------ the gui
 	local gui = Ui.new("ScreenGui", { Name = "BenchRestore", ResetOnSpawn = false, DisplayOrder = 60, ClipToDeviceSafeArea = false, SafeAreaCompatibility = Enum.SafeAreaCompatibility.None, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Parent = o.gui })
@@ -120,13 +121,19 @@ function BenchRestore.start(o: Options): any
 	end
 
 	-- ------------------------------------------------------------------ sound and touch
-	local function cue(name: string, step: number?)
+	local lastTurn: { [string]: number } = {}
+	local function cue(name: string, turn: number?)
 		local c = BenchPlan.CUE[name]
-		if c then
-			Motion.hook("cue", c.voice, c.pitch * (step or 1), c.gain)
+		local n = turn or 1
+		if c.mixed and c.files then
+			-- Any of them but the last one, so a long stroke never beats the same sound twice.
+			n = ((lastTurn[name] or 1) - 1 + earRng:NextInteger(1, c.files - 1)) % c.files + 1
+			lastTurn[name] = n
 		end
+		local voice, gain = BenchPlan.voice(name, n)
+		Motion.hook("cue", voice, 1, gain)
 		if self.heard then
-			self.heard(name, step or 1)
+			self.heard(name, n)
 		end
 	end
 	local buzzes: { [string]: HapticEffect } = {}
@@ -470,6 +477,7 @@ function BenchRestore.start(o: Options): any
 	local began, phaseAt = now, now
 	local lastTouch, hintAt = now, -10
 	local swishAt, tumbleAt, puffAt = -10, -10, -10
+	local fallen = 0 -- leaves heard landing so far
 	local dirtOff = 0
 	local held = false
 	local along = 0 -- the button's own stroke, in boards
@@ -509,7 +517,7 @@ function BenchRestore.start(o: Options): any
 	end
 
 	local function strike(name: string, i: number)
-		cue("clack", BenchPlan.NOTES.parts[i])
+		cue("clack", i)
 		buzz("tick")
 		local part = BenchPlan.partOf(name)
 		local way = BenchPlan.STRIKE[name]
@@ -527,7 +535,7 @@ function BenchRestore.start(o: Options): any
 	end
 	local function drive(i: number)
 		local r = BenchPlan.RIVETS[i]
-		cue("rivet", BenchPlan.NOTES.rivets[i])
+		cue("rivet", i)
 		buzz("tick")
 		local at = body.at(r.x, r.y)
 		if reduced then
@@ -650,7 +658,7 @@ function BenchRestore.start(o: Options): any
 		local far = (to - from).Magnitude
 		if far > 0.002 and now - swishAt > 0.26 and (dirt > 0 or pushed > 0) then
 			swishAt = now
-			cue("brush", 0.92 + 0.05 * math.min(6, pushed))
+			cue("brush")
 		end
 		if dirtOff > 0.55 and now - puffAt > 0.035 then
 			dirtOff, puffAt = 0, now
@@ -752,7 +760,7 @@ function BenchRestore.start(o: Options): any
 
 	local function boardDone(b: BenchPlan.Board)
 		BenchPlan.finish(field, b)
-		cue("board", BenchPlan.SCALE[field.count])
+		cue("board", field.count)
 		buzz("done")
 		lightPip(field.count)
 		dips[b.index].v = -0.55
@@ -899,7 +907,8 @@ function BenchRestore.start(o: Options): any
 		BenchPlan.leavesOn(field, dt, function(l)
 			if now - tumbleAt > 0.07 then
 				tumbleAt = now
-				cue("tumble", 1 + 0.2 * math.sin(l.phase))
+				fallen += 1
+				cue("tumble", if l.kind == BenchPlan.LEAVES.count then 3 else 1 + fallen % 2) -- the acorn has its own
 			end
 			local at = toScreen(l.x, l.y + l.r * 0.3)
 			puff(at, (if l.x < 0 then -1 else 1) * L.w * 0.02, -6, L.w * 0.07, 0.3)
