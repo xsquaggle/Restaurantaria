@@ -130,7 +130,7 @@ function BenchReveal.show(o: Options): Card
 
 	local rays = Shine.rays(root, { at = UDim2.fromOffset(L.x, L.heroY), radius = L.cardH * 0.9, count = 16, colour = Theme.Light.ray, opacity = 0.42, width = 0.11, z = 2 })
 	rays.setLevel(0)
-	local party = RestoreParty.new(root, { x = L.x, cardY = L.cardY, cardW = L.cardW, cardH = L.cardH, compact = L.compact }, view, inset, L.heroW * 0.54, reduced)
+	local party = RestoreParty.new(root, { x = L.x, cardY = L.cardY, cardW = L.cardW, cardH = L.cardH, compact = L.compact, wide = L.heroW * 0.93 }, view, inset, L.heroW * 0.54, reduced)
 
 	-- The panel, behind the bench; the emblem, the words and the button on a sheet over it. The two
 	-- are always moved together.
@@ -258,6 +258,8 @@ function BenchReveal.show(o: Options): Card
 	local calm = reduced -- it simply stands (a tap, or reduced motion)
 	local breatheFrom = math.huge
 	local still = { y = 0, squash = 0, tilt = 0 }
+	-- How far the emblem can be lifted and still be all on the screen.
+	local headroom = math.max(0, L.cardY - L.cardH / 2 + L.emblemY - L.emblemPx / 2 + inset - 4)
 	local gone: number? = nil -- how far it is on its way to the room
 	local function place(now: number)
 		local t = now - began
@@ -284,7 +286,7 @@ function BenchReveal.show(o: Options): Card
 		if t > T.crouch and t < T.land + 0.3 and not calm then
 			local rise = math.max(0, -pose.y * L.heroW - 6 * S)
 			titleRow.Position = UDim2.fromOffset(L.cardW / 2, L.titleY - rise * 0.94)
-			emblem.Position = UDim2.fromOffset(L.cardW / 2, L.emblemY - rise * 0.72)
+			emblem.Position = UDim2.fromOffset(L.cardW / 2, L.emblemY - math.min(rise * 0.72, headroom))
 		end
 		local w = fromW + (L.heroW - fromW) * lifted
 		body.stand(fromX + (L.heroX - fromX) * lifted, fromFoot + (restFoot - fromFoot) * lifted + sunk, w * swell, pose)

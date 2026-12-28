@@ -45,6 +45,8 @@ local NONE = { y = 0, squash = 0, tilt = 0 }
 BenchRestore.WORDS = { title = "BRUSH IT CLEAN!", hint = "Push the leaves off the ends, or hold the button" }
 -- px of blur on the room while the bench is worked on: the pieces stand clear of the painting.
 BenchRestore.SOFT = 7
+-- How far the camera goes back out while the card is up: the room is behind it, not a wall.
+BenchRestore.BACK = 0.8
 
 export type Options = {
 	gui: Instance, -- where the restoration's own ScreenGui goes
@@ -533,6 +535,15 @@ function BenchRestore.start(o: Options): any
 		Shine.twinkle(nil, fxLayer, { at = UDim2.fromOffset(at.X, at.Y), size = px * 3.2, colour = Shine.WARM, halo = Shine.GOLD, z = 7, life = 0.4 })
 	end
 
+	-- The room behind the card and on the way home: how far the camera is in, how soft it is, how
+	-- much of the scene's own warm light is left (the card brings its own).
+	local carded, back, away = 0, 0, 0
+	local function focus()
+		o.look((1 - BenchRestore.BACK * back) * (1 - away))
+		o.soften((BenchRestore.SOFT + (Theme.Light.blur - BenchRestore.SOFT) * carded) * (1 - away))
+		catcher.BackgroundTransparency = 1 - BenchRestore.WARM * (1 - carded) * (1 - away)
+	end
+
 	local enter: (phase: string) -> ()
 	function enter(phase: string)
 		self.phase = phase
@@ -579,13 +590,13 @@ function BenchRestore.start(o: Options): any
 				reduced = reduced,
 				home = o.home,
 				soften = function(n)
-					o.soften(BenchRestore.SOFT + (Theme.Light.blur - BenchRestore.SOFT) * n)
-					-- The card brings its own warm light.
-					catcher.BackgroundTransparency = 1 - BenchRestore.WARM * (1 - n)
+					carded = n
+					back = math.max(back, n)
+					focus()
 				end,
 				leave = function(n)
-					o.look(1 - n)
-					o.soften(BenchRestore.SOFT * (1 - n))
+					away = n
+					focus()
 				end,
 				scatter = scatter,
 				puff = puff,

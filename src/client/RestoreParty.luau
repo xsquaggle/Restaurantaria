@@ -34,8 +34,8 @@ RestoreParty.PLAN = {
 	pulse = 0.55, -- seconds a beat's swell takes to pass through one
 	back = 1.4, -- seconds until a popped bubble comes back
 	cell = 128, -- px of a piece on fx_confetti_atlas (4 by 4)
-	pieces = 96,
-	piecesCompact = 54,
+	pieces = 112,
+	piecesCompact = 62,
 	drag = 4.4, -- how fast the air slows the paper (1/s)
 	fall = 0.17, -- of the screen's height a second it drifts down at
 	life = 4.6,
@@ -43,7 +43,8 @@ RestoreParty.PLAN = {
 	seed = 41,
 }
 
-export type Card = { x: number, cardY: number, cardW: number, cardH: number, compact: boolean }
+-- `wide`: how wide the card and what stands on it are together, if that is more than the card.
+export type Card = { x: number, cardY: number, cardW: number, cardH: number, compact: boolean, wide: number? }
 export type Party = {
 	burst: () -> (), -- the card has just reached its size: paper and bubbles come out from behind it
 	pulse: (strength: number) -> (), -- a beat of the card, felt in the bubbles
@@ -128,7 +129,7 @@ end
 
 export type Paper = { x: number, y: number, vx: number, vy: number, drag: number, fall: number, size: number, piece: number, front: boolean, delay: number, life: number, sway: number, rate: number, phase: number, spin: number, turn: number, tumble: number }
 -- An even fan over the card's upper half (a little below level at the sides), each piece leaving
--- from the card's own edge so it comes out from behind it. `clear` is how far to each side of the
+-- from the outline of what it hides behind, so there is paper to see on the very first frame. `clear` is how far to each side of the
 -- card's middle nothing may fall in front (the words, and the thing itself).
 function RestoreParty.confetti(L: Card, viewX: number, viewY: number, inset: number, clear: number): { Paper }
 	local P = RestoreParty.PLAN
@@ -138,14 +139,14 @@ function RestoreParty.confetti(L: Card, viewX: number, viewY: number, inset: num
 	local tall = viewY + inset
 	-- As fast as takes the furthest to the screen's sides, and just past its top.
 	local reachX, reachY = viewX * 0.53, (L.cardY + inset) * 1.12
-	local halfW, halfH = L.cardW / 2, L.cardH / 2
+	local halfW, halfH = math.max(L.cardW, L.wide or 0) / 2, L.cardH / 2
 	for i = 1, n do
 		local drag = P.drag * rng:NextNumber(0.9, 1.12)
 		local a = math.rad(-196 + 212 * (i - 0.5) / n + rng:NextNumber(-3, 3))
 		local far = 0.4 + 0.6 * ((i * 0.6180339) % 1) ^ 0.8
 		local c, s = math.cos(a), math.sin(a)
 		-- Where that way leaves the card.
-		local edge = 0.86 * math.min(halfW / math.max(1e-3, math.abs(c)), halfH / math.max(1e-3, math.abs(s)))
+		local edge = 0.97 * math.min(halfW / math.max(1e-3, math.abs(c)), halfH / math.max(1e-3, math.abs(s)))
 		local x, y = L.x + c * edge, L.cardY + s * edge
 		local toX, toY = L.x + c * reachX * far, L.cardY + s * reachY * far
 		if (toX - x) * c < 0 then
@@ -169,7 +170,7 @@ function RestoreParty.confetti(L: Card, viewX: number, viewY: number, inset: num
 			size = math.max(14, L.cardH * 0.074 * rng:NextNumber(0.78, 1.18) * (if front then 1.2 else 1)),
 			piece = PIECES[rng:NextInteger(1, #PIECES)],
 			front = front,
-			delay = rng:NextNumber(0, 0.045),
+			delay = rng:NextNumber(0, 0.03),
 			life = P.life * rng:NextNumber(0.78, 1.08),
 			sway = tall * rng:NextNumber(0.012, 0.034),
 			rate = rng:NextNumber(1.9, 3.3),
@@ -194,7 +195,7 @@ function RestoreParty.paperAt(p: Paper, t: number): { x: number, y: number, turn
 		y = p.y + p.vy / p.drag * slow + p.fall * (s - slow / p.drag),
 		turn = p.turn + p.spin * (0.55 * s + 1.5 * slow),
 		face = math.max(0.16, math.abs(math.cos(p.tumble * s + p.phase))),
-		scale = 0.45 + 0.55 * MotionPlan.easeOut(math.min(1, s / 0.12)),
+		scale = 0.6 + 0.4 * MotionPlan.easeOut(math.min(1, s / 0.12)),
 		fade = math.clamp((s / p.life - 0.8) / 0.2, 0, 1),
 	}
 end

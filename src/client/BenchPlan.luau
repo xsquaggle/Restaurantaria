@@ -19,31 +19,31 @@ end
 
 -- bnc_hero and what is seen on it: the shares of its canvas the bench covers, where its seat ends
 -- and where its legs stand (tools/bench/post.py prints them).
-BenchPlan.PICTURE = { aspect = 0.6693, left = 0.022, right = 0.978, top = 0.097, foot = 0.908, seat = 0.634, legIn = 0.166, middle = 0.5 }
-BenchPlan.GLOW = { w = 1.2062, h = 1.3038 } -- bnc_glow against the canvas
+BenchPlan.PICTURE = { aspect = 0.6697, left = 0.0286, right = 0.9714, top = 0.0991, foot = 0.9062, seat = 0.6309, legIn = 0.166, middle = 0.5 }
+BenchPlan.GLOW = { w = 1.2056, h = 1.3035 } -- bnc_glow against the canvas
 
 export type Part = { name: string, art: string, x: number, y: number, w: number, h: number }
 -- In the order they are painted.
 BenchPlan.PARTS = {
-	{ name = "frameL", art = "bnc_frame_l", x = 0.1007, y = 0.5523, w = 0.1216, h = 0.7122 },
-	{ name = "frameR", art = "bnc_frame_r", x = 0.8993, y = 0.5523, w = 0.1216, h = 0.7122 },
-	{ name = "seatB", art = "bnc_seat_b", x = 0.5, y = 0.5392, w = 0.7763, h = 0.1017 },
-	{ name = "seatF", art = "bnc_seat_f", x = 0.5, y = 0.5799, w = 0.8152, h = 0.1076 },
-	{ name = "back", art = "bnc_back", x = 0.5, y = 0.2173, w = 0.8599, h = 0.2398 },
+	{ name = "frameL", art = "bnc_frame_l", x = 0.1009, y = 0.5525, w = 0.1192, h = 0.7078 },
+	{ name = "frameR", art = "bnc_frame_r", x = 0.8991, y = 0.5525, w = 0.1192, h = 0.7078 },
+	{ name = "seatB", art = "bnc_seat_b", x = 0.5, y = 0.5397, w = 0.7740, h = 0.0979 },
+	{ name = "seatF", art = "bnc_seat_f", x = 0.5, y = 0.5798, w = 0.8120, h = 0.1028 },
+	{ name = "back", art = "bnc_back", x = 0.5, y = 0.2170, w = 0.8575, h = 0.2355 },
 } :: { Part }
 -- The six rivets: two through the backrest, two through each frame into the seat.
 export type Rivet = { x: number, y: number, side: number }
 BenchPlan.RIVETS = {
-	{ x = 0.0421, y = 0.6550, side = -1 },
-	{ x = 0.9579, y = 0.6550, side = 1 },
-	{ x = 0.0440, y = 0.7134, side = -1 },
-	{ x = 0.9560, y = 0.7134, side = 1 },
-	{ x = 0.1076, y = 0.2804, side = -1 },
-	{ x = 0.8924, y = 0.2804, side = 1 },
+	{ x = 0.0423, y = 0.6549, side = -1 },
+	{ x = 0.9577, y = 0.6549, side = 1 },
+	{ x = 0.0441, y = 0.7133, side = -1 },
+	{ x = 0.9559, y = 0.7133, side = 1 },
+	{ x = 0.1077, y = 0.2805, side = -1 },
+	{ x = 0.8923, y = 0.2805, side = 1 },
 } :: { Rivet }
 -- Where each waits for its turn, off its hole, in shares of the bench's width.
 BenchPlan.RIVET_WAIT = { { -0.085, -0.150 }, { 0.085, -0.150 }, { -0.105, -0.088 }, { 0.105, -0.088 }, { -0.140, -0.050 }, { 0.140, -0.050 } }
-BenchPlan.RIVET = 0.0438 -- a rivet's width on the canvas
+BenchPlan.RIVET = 0.0408 -- a rivet's width on the canvas
 BenchPlan.LEAVES = { cols = 4, cell = 256, leaf = 6, count = 8 } -- awn_leaves: six leaves, a twig, an acorn
 
 -- ------------------------------------------------------------------------------------ timings
@@ -345,7 +345,7 @@ end
 
 -- A leaf thrown off the floor when the bench lands beside it, `t` seconds on: where it is from
 -- where it lay, how far it has turned, and nil once it is away. Each has its own way up.
-BenchPlan.SCATTER = { life = 0.95, fade = 0.62, drag = 2.5, fall = 1.35 }
+BenchPlan.SCATTER = { life = 0.80, fade = 0.56, drag = 2.5, fall = 1.35 }
 function BenchPlan.scattered(leaf: Leaf, t: number): (number?, number, number, number)
 	local C = BenchPlan.SCATTER
 	if t >= C.life then
@@ -678,6 +678,35 @@ end
 function BenchPlan.middleOf(foot: number, w: number): number
 	return foot - (BenchPlan.PICTURE.foot - 0.5) * BenchPlan.PICTURE.aspect * w
 end
+
+-- ----------------------------------------------------------------------------------- in the room
+
+-- Where the restored bench stands on the room's painting (bg_order), as shares of it: under the
+-- chalkboard, before the plant. Every size is of its picture's canvas (bnc_hero).
+BenchPlan.ROOM = {
+	x = 0.628,
+	foot = 0.588, -- a little in front of the wall (its foot is painted at 0.556)
+	w = 0.150,
+	wCompact = 0.165, -- a phone shows it a little larger
+	most = 0.26, -- of the way from the screen's left to the rail
+	clear = 0.008, -- kept free beside the rail, of the same
+	sunk = 0.10, -- at most this much of its height is behind the counter: its feet
+}
+-- The same for a screen, in its px: `left` and `wide` are the picture's as shown, `floor` its line
+-- at ROOM.foot, `line` the counter's far top edge, `rail` the ticket rail's left edge. Returns the
+-- middle, the feet and the width.
+function BenchPlan.inRoom(left: number, wide: number, floor: number, line: number, rail: number, compact: boolean): (number, number, number)
+	local R, P = BenchPlan.ROOM, BenchPlan.PICTURE
+	local w = math.min(wide * (if compact then R.wCompact else R.w), rail * R.most)
+	local half = w * (P.right - P.left) / 2
+	local x = math.min(left + wide * R.x, rail * (1 - R.clear) - half)
+	local high = w * P.aspect * (P.foot - P.top)
+	return x, math.min(floor, line + high * R.sunk), w
+end
+
+-- The view of the bench's place while it is worked on: the camera goes in to this part of the
+-- painting (its middle and how wide the screen's view of it is), as shares of it.
+BenchPlan.VIEW = { x = 0.655, y = 0.475, w = 0.26 }
 
 -- ------------------------------------------------------------------------------------- the sound
 
