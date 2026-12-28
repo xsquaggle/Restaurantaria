@@ -32,6 +32,7 @@ Theme.Colour = {
 	praise = Color3.fromHex("#4CC35A"),
 	-- Scene stand-ins until station art exists.
 	wall = Color3.fromHex("#F3E2C4"),
+	wallShade = Color3.fromHex("#DBC498"), -- the painted Order room's wall beside its window
 	counter = Color3.fromHex("#B98A5E"),
 	tile = Color3.fromHex("#EAD7B5"),
 }
@@ -103,6 +104,16 @@ Theme.Light = {
 	-- Gold light (sparkles, a card's halo) and the white of a sparkle's core.
 	gold = Color3.fromRGB(255, 196, 64),
 	spark = Color3.fromRGB(255, 249, 232),
+	-- What a picture of cloth is multiplied with in the shade of a deep fold (a fifth darker).
+	fold = Color3.fromRGB(218, 204, 193),
+}
+
+-- The colours of a celebration's bubbles: tomato, butter, mint, peach.
+Theme.Party = {
+	Color3.fromHex("#FF8F7A"),
+	Color3.fromHex("#FFD978"),
+	Color3.fromHex("#9BE3CB"),
+	Color3.fromHex("#FFC59A"),
 }
 
 -- Text floors in px (binding since 2026-10-19): primary, secondary, a heading on a phone.

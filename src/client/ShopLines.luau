@@ -170,4 +170,17 @@ function ShopLines.fromSnapshot(snap: any): (number, Progression.Business, numbe
 	return coins, b, (snap.progress or {}).level or 1
 end
 
+-- The first purchase: after a save's first shift, saved with the coins for it (Lawson, 28 Dec
+-- 2026: "the tutorial points them to the menu to go buy it"), the glove points at Shop and then
+-- at this upgrade's Buy, until it is owned or the next day starts. nil: nothing to point at.
+ShopLines.FIRST = "tipJar"
+function ShopLines.firstBuy(snap: any): string?
+	local coins, b = ShopLines.fromSnapshot(snap)
+	local first = Progression.UpgradeById[ShopLines.FIRST]
+	if snap.finished ~= true or snap.recorded ~= true or (snap.profile or {}).shiftsCompleted ~= 1 then
+		return nil
+	end
+	return if coins >= first.price and not table.find(b.upgrades, first.id) then first.id else nil
+end
+
 return ShopLines

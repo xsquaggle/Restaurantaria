@@ -32,6 +32,7 @@ local ScreenVeil = require(script.Parent.ScreenVeil)
 local ServeReaction = require(script.Parent.ServeReaction)
 local ServeSequence = require(script.Parent.ServeSequence)
 local Shop = require(script.Parent.Shop)
+local ShopLines = require(script.Parent.ShopLines)
 local Sounds = require(script.Parent.Sounds)
 local StationLayout = require(script.Parent.StationLayout)
 local SummaryCard = require(script.Parent.SummaryCard)
@@ -464,11 +465,15 @@ ctx.openShop = function(page: number?)
 	if not ui or not snap or not snap.finished or (ctx.shop and ctx.shop.root.Parent) then
 		return
 	end
+	if not table.find((snap.progress or {}).upgrades or {}, "awning") then
+		require(script.Parent.AwningMoment).preload()
+	end
 	local k = ui.cardScale
 	ctx.shop = Shop.open(ui.summary, ui.root.AbsoluteSize - Vector2.new(0, ui.cardTop), ctx.compact, snap, function(id: string, done: (boolean) -> ())
 		-- The counter is restored by hand (CounterMoment): until that is over the room keeps the
 		-- worn one. Only a purchase starts it; a save that already owns it just has it.
-		if id == "counter" then
+		local byHand = id == "counter" or (id == "awning" and ui ~= nil and require(script.Parent.AwningMoment).ready(ui.stations.Order.room))
+		if byHand then
 			ctx.restoreDue = true
 		end
 		ctx.send("buyUpgrade", { id = id }, function(ok: boolean)
@@ -479,8 +484,10 @@ ctx.openShop = function(page: number?)
 				ctx.fresh[id] = true
 			end
 			done(ok)
-			if id == "counter" then
-				ctx.restoreCounter(ok)
+			if byHand then
+				ctx.restoreByHand(id, ok)
+			elseif id == "tipJar" and ok then
+				ctx.acquireTipJar()
 			end
 		end)
 	end, function()
@@ -1301,9 +1308,12 @@ local function buildLayout()
 	Art.apply(hudScrim, "ui_scrim")
 
 	local tutorial = Tutorial.new(root, compact, bar)
+	-- The same glove over the summary and the shop, where there is no tab bar to keep clear of.
+	local shopGuide = Tutorial.new(root, compact)
 
 	ui = {
 		tutorial = tutorial,
+		shopGuide = shopGuide,
 		hintStrip = hintStrip,
 		hudScrim = hudScrim,
 		root = root,
@@ -1486,33 +1496,61 @@ function ctx.switchTo(name: string, how: (boolean | string)?)
 	})
 end
 
--- The counter was bought (ok) or refused. Bought: it is restored by hand in the Order room,
--- over the shop, which is there again afterwards at the same page.
-function ctx.restoreCounter(ok: boolean)
+-- A hands-on purchase moment is over: the game's own screens are back, and a new layout that was
+-- held back meanwhile is made now.
+local function momentDone()
+	local rebuild = ctx.rebuildDue
+	ctx.restoring, ctx.restoreDue, ctx.rebuildDue = nil, nil, nil
+	if rebuild then
+		buildLayout()
+	else
+		ctx.refresh()
+	end
+end
+
+-- The tip jar was bought: its own moment in the Order room, over the shop, which is there again
+-- afterwards at the same page. Without its pictures or its model the shop's own thanks is all.
+function ctx.acquireTipJar()
+	local room = ui and ui.stations.Order.room
+	local moment = require(script.Parent.TipJarMoment)
+	if ctx.restoring or not moment.available(room) then
+		return
+	end
+	ctx.restoring = true
+	moment.play({
+		gui = player.PlayerGui,
+		room = room,
+		stage = function()
+			if ctx.station ~= "Order" then
+				ctx.switchTo("Order", true)
+			end
+		end,
+		done = momentDone,
+	})
+end
+
+-- The counter or the awning was bought (ok) or refused. Bought: it is restored by hand in the
+-- Order room, over the shop, which is there again afterwards at the same page.
+function ctx.restoreByHand(id: string, ok: boolean)
 	if not ok or not ui or not ui.stations.Order.room or ctx.restoring then
 		ctx.restoreDue = nil
 		ctx.refresh()
 		return
 	end
 	ctx.restoring = true
-	require(script.Parent.CounterMoment).play({
+	local effect = (Progression.UpgradeById :: any)[id].effect
+	local moment: any = require(if id == "awning" then script.Parent.AwningMoment else script.Parent.CounterMoment)
+	moment.play({
 		gui = player.PlayerGui,
-		percent = Progression.percent(Progression.UpgradeById.counter.effect.patienceShare or 0),
+		percent = Progression.percent(effect.patienceShare or 0),
+		guests = effect.guests or 0,
 		room = ui.stations.Order.room,
 		stage = function()
 			if ctx.station ~= "Order" then
 				ctx.switchTo("Order", true)
 			end
 		end,
-		done = function()
-			local rebuild = ctx.rebuildDue
-			ctx.restoring, ctx.restoreDue, ctx.rebuildDue = nil, nil, nil
-			if rebuild then
-				buildLayout()
-			else
-				ctx.refresh()
-			end
-		end,
+		done = momentDone,
 	})
 end
 
@@ -2382,6 +2420,10 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 			end
 			local reaction = ServeReaction.pick(customer.result, model, customer.cast, customer.id)
 			lead = order.react(customer, reaction, rect, reduced)
+			-- What they left in the jar goes in first; the grade comes down after it.
+			if model.tip then
+				lead = math.max(lead, order.tip(customer.id, model.tip, reduced))
+			end
 		end
 	end
 	-- Until its entry the card is not there to tap, cover the tickets or be filed.
@@ -2796,6 +2838,20 @@ RunService.RenderStepped:Connect(function()
 		hint = current.hint(snap, now)
 	end
 	ui.tutorial.show(hint, now)
+	-- The first shift is paid: the glove points at Shop, then at the first upgrade's Buy
+	-- (ShopLines.firstBuy). It never blocks anything: Next Day and Back work as always.
+	local guide: Tutorial.Hint? = nil
+	local first = if ui.summary.Visible and not ctx.paper and not ctx.levelCard and not ctx.restoring and not gui:GetAttribute("HideTutorial") then ShopLines.firstBuy(snap) else nil
+	if first then
+		local show = ctx.summaryShow
+		if ctx.shop and ctx.shop.root.Parent then
+			local target = if ctx.shop.root:GetAttribute("Closing") == true then nil else ctx.shop.buyButton(first)
+			guide = if target then { target = target, text = "" } else nil
+		elseif show and show.view.shop and not SummaryCard.playing(show) and SummaryLines.settled(snap) then
+			guide = { target = show.view.shop.frame, text = "", from = "left", clear = { show.view.button.frame } }
+		end
+	end
+	ui.shopGuide.show(guide, now)
 	-- The strip carries the tutorial line while there is one, otherwise the station's status
 	-- reason (why its action is unavailable and what to do next).
 	local status = if current and current.status and not snap.finished then current.status(snap, now) else nil

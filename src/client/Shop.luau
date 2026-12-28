@@ -60,6 +60,7 @@ export type View = {
 	refresh: (View, any) -> (),
 	close: (View) -> (),
 	page: () -> number,
+	buyButton: (string) -> GuiObject?,
 }
 
 -- parent: the summary layer; area: its size; snap: the current snapshot; send(id, done) asks the
@@ -459,6 +460,12 @@ function Shop.open(parent: Instance, area: Vector2, compact: boolean, snap: any,
 		end,
 		page = function(): number
 			return page
+		end,
+		-- The Buy button of an upgrade on the page in view, while it can be pressed: what the
+		-- first purchase's pointer points at.
+		buyButton = function(id: string): GuiObject?
+			local entry = cards[id]
+			return if entry and entry.frame.Visible and entry.buy.frame.Visible and entry.buy.enabled then entry.buy.frame else nil
 		end,
 	}
 	view:refresh(snap)

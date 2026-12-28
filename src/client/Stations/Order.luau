@@ -26,6 +26,7 @@ local NextStep = require(Parent.NextStep)
 local OrderRoom = require(Parent.OrderRoom)
 local OrderCrowd = require(Parent.OrderCrowd)
 local ServeReaction = require(Parent.ServeReaction)
+local TipDrop = require(Parent.TipDrop)
 
 local C = Theme.Colour
 local Order = {}
@@ -176,8 +177,8 @@ function Order.new(ctx: any, container: Frame)
 	-- that bought the jar, it stands on the counter from the next day on, and until it is tapped
 	-- once a glint twinkles on it and the strip invites the tap. The tap is a flourish and nothing
 	-- more: a coin arcs in (0 to 0.28 s), one glint answers at the jar's mouth (0.24 to 0.42 s),
-	-- and both are cleared; the jar keeps the coins it is drawn with. The jar's coin per pizza
-	-- was settled by the server when the shift began and never waits for this. It can be left
+	-- and both are cleared; the jar keeps the coins it is drawn with. The tips customers leave are
+	-- the server's (and TipDrop's) and never wait for this. It can be left
 	-- alone for good (it takes no other control's place), it is not offered again once tapped
 	-- (the tap is saved: ctx.meet), and with reduced motion the tap simply ends it. Left alone,
 	-- it is still offered after the game is reopened, until that day is finished.
@@ -471,9 +472,13 @@ function Order.new(ctx: any, container: Frame)
 
 	function station.refresh(snap: any)
 		-- Owned: the restored counter stands in the room, unless it is about to be restored by
-		-- hand (Main's restoreCounter puts it there afterwards).
+		-- hand (Main's restoreByHand puts it there afterwards).
 		if room and room.worn and not ctx.restoreDue and ((snap.progress or {}).upgrades or {}).counter == true then
 			room.restore()
+		end
+		-- The awning the same way, over the window.
+		if room and not ctx.restoreDue and ((snap.progress or {}).upgrades or {}).awning == true then
+			room.hang()
 		end
 		local seen = {}
 		local waiting: { any } = {}
@@ -709,6 +714,21 @@ function Order.new(ctx: any, container: Frame)
 			end
 		end)
 		return tl.receiptLead
+	end
+
+	-- The served customer left a tip: it goes from them into the jar on the counter. Returns the
+	-- seconds the grade waits for it; 0 without the jar or the customer in the room.
+	function station.tip(customerId: number, coins: number, reduced: boolean): number
+		local piece = if room then room.pieces.tipJar else nil
+		local head = headAt(customerId)
+		if not room or not piece or not head then
+			return 0
+		end
+		local function at(side: number, up: number): Vector2
+			local p = room.project(piece.centre + Vector3.new(side * piece.size.X, up * piece.size.Y, 0))
+			return Vector2.new(p.X, p.Y)
+		end
+		return TipDrop.play(frame, { from = head - frame.AbsolutePosition, mouth = at(0, 0.45), foot = at(0, -0.5), width = math.abs(at(0.5, 0).X - at(-0.5, 0).X), coins = coins, reduced = reduced })
 	end
 
 	-- The avatar this customer was shown as, for their face on the order's receipt.

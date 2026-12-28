@@ -63,8 +63,10 @@ type Shift = {
 	-- Customers this shift serves, fixed when it starts.
 	customerCount: number,
 	-- What the pizzeria's upgrades and perks do this shift (Progression.effects), fixed when
-	-- it starts: extra coins per pizza served and seconds of patience per guest.
+	-- it starts: the tip jar's chance and size, coins per pizza served, seconds of patience.
 	effects: Progression.Effects,
+	-- The next customer who can is certain to leave a tip: the jar is new (Config.Rewards.firstJarTip).
+	firstJarTip: boolean?,
 	patience: number,
 	startedAt: number,
 	nextArrival: number,
@@ -123,6 +125,9 @@ type Session = {
 	-- Studio test hook (TestStore.forceTip): each served order's coins are forced to this, so
 	-- the tutorial bonus can be seen firing. Ignored on a shift bound to the production store.
 	devForcedTip: number?,
+	-- The same for the tip jar (TestStore.tipRolls): the two rolls of every customer's tip, so
+	-- a small, a large or no tip can be seen. Ignored on the production store too.
+	devTipRolls: { number }?,
 }
 
 -- How long leaving waits for a finished shift's save, inside Roblox's 30 s shutdown window.
@@ -132,6 +137,12 @@ local ShiftService = {}
 ShiftService.sessions = {} :: { [Player]: Session }
 -- Called when state changes outside a client request (a save finishing), so Main can push.
 ShiftService.changed = nil :: ((Player) -> ())?
+
+-- One roll from 0 up to 1. The only luck in a shift's pay is the customer's tip, and it is rolled
+-- here, on the server, as the pizza is served; the checks put their own rolls in its place.
+function ShiftService.roll(): number
+	return math.random()
+end
 
 local function now(): number
 	return workspace:GetServerTimeNow()
@@ -189,6 +200,9 @@ function ShiftService.newShift(player: Player): Shift
 		ingredients = Recipes.ingredientsFor(menu),
 		customerCount = DayCards.guests(card, customerCountFor(player, effects), #Config.Shift.arrivals),
 		effects = effects,
+		-- Bought since the last finished shift, as the save already records: so once per save, and
+		-- again only when a shift was left unfinished and its coins with it.
+		firstJarTip = Config.Rewards.firstJarTip and profile ~= nil and Progression.justBought(business(player), "tipJar", profile.data.shiftsCompleted),
 		-- The bench, the perks and the day's card first; the restored counter's share of it all last.
 		patience = DayCards.patience(card, Config.Patience.seconds + effects.patience) * effects.patienceTimes,
 		startedAt = now() + (if card then Config.Shift.cardHold else 0),
@@ -826,7 +840,8 @@ function Actions.serve(shift: Shift, args: any, session: Session): (boolean, str
 		end
 	end
 	local tip = order_.coins
-	if session.devForcedTip and RunService:IsStudio() and SaveService.kindOf(shift.store) ~= "production" then
+	local testing = RunService:IsStudio() and SaveService.kindOf(shift.store) ~= "production"
+	if testing and session.devForcedTip then
 		tip = session.devForcedTip :: number
 	end
 	-- The tutorial's first completed order is topped up to the guarantee by a separate bonus;
@@ -860,14 +875,29 @@ function Actions.serve(shift: Shift, args: any, session: Session): (boolean, str
 		tip = tip,
 		tutorialBonus = tutorialBonus,
 	}
-	-- The tip jar and Bigger tips: certain coins on every pizza served, on top of the order's
-	-- own coins and kept apart from them (the grade and its pay are unchanged).
+	-- On top of the order's own coins and kept apart from them (the grade and its pay are
+	-- unchanged): what the customer left in the tip jar, if anything, decided here and now; and
+	-- Bigger tips, a certain coin on every pizza.
 	local effects = shift.effects or Progression.effects(nil)
-	customer.result.jarCoins = effects.jarCoins
+	local jarCoins = 0
+	if effects.tipChance > 0 then
+		local luck, size = ShiftService.roll(), ShiftService.roll()
+		if shift.firstJarTip then
+			luck = 0
+		end
+		if testing and session.devTipRolls then
+			luck, size = session.devTipRolls[1], session.devTipRolls[2]
+		end
+		jarCoins = Progression.tip(effects.tipChance, effects.tipMost, overall, tip, luck, size)
+		if jarCoins > 0 then
+			shift.firstJarTip = false
+		end
+	end
+	customer.result.jarCoins = jarCoins
 	customer.result.perkCoins = effects.perkCoins
 	customer.result.dayCoins = dayCoins
 	customer.result.dayName = if card then card.name else nil
-	shift.tips += tip + effects.extraCoins + dayCoins
+	shift.tips += tip + jarCoins + effects.perkCoins + dayCoins
 	shift.xp += dayXp
 	finishIfDone(session)
 	return true, nil
