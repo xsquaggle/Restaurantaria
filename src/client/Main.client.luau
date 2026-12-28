@@ -32,6 +32,7 @@ local ScreenVeil = require(script.Parent.ScreenVeil)
 local ServeReaction = require(script.Parent.ServeReaction)
 local ServeSequence = require(script.Parent.ServeSequence)
 local Shop = require(script.Parent.Shop)
+local ShopLines = require(script.Parent.ShopLines)
 local Sounds = require(script.Parent.Sounds)
 local StationLayout = require(script.Parent.StationLayout)
 local SummaryCard = require(script.Parent.SummaryCard)
@@ -482,6 +483,8 @@ ctx.openShop = function(page: number?)
 			done(ok)
 			if byHand then
 				ctx.restoreByHand(id, ok)
+			elseif id == "tipJar" and ok then
+				ctx.acquireTipJar()
 			end
 		end)
 	end, function()
@@ -1302,9 +1305,12 @@ local function buildLayout()
 	Art.apply(hudScrim, "ui_scrim")
 
 	local tutorial = Tutorial.new(root, compact, bar)
+	-- The same glove over the summary and the shop, where there is no tab bar to keep clear of.
+	local shopGuide = Tutorial.new(root, compact)
 
 	ui = {
 		tutorial = tutorial,
+		shopGuide = shopGuide,
 		hintStrip = hintStrip,
 		hudScrim = hudScrim,
 		root = root,
@@ -1487,6 +1493,39 @@ function ctx.switchTo(name: string, how: (boolean | string)?)
 	})
 end
 
+-- A hands-on purchase moment is over: the game's own screens are back, and a new layout that was
+-- held back meanwhile is made now.
+local function momentDone()
+	local rebuild = ctx.rebuildDue
+	ctx.restoring, ctx.restoreDue, ctx.rebuildDue = nil, nil, nil
+	if rebuild then
+		buildLayout()
+	else
+		ctx.refresh()
+	end
+end
+
+-- The tip jar was bought: its own moment in the Order room, over the shop, which is there again
+-- afterwards at the same page. Without its pictures or its model the shop's own thanks is all.
+function ctx.acquireTipJar()
+	local room = ui and ui.stations.Order.room
+	local moment = require(script.Parent.TipJarMoment)
+	if ctx.restoring or not moment.available(room) then
+		return
+	end
+	ctx.restoring = true
+	moment.play({
+		gui = player.PlayerGui,
+		room = room,
+		stage = function()
+			if ctx.station ~= "Order" then
+				ctx.switchTo("Order", true)
+			end
+		end,
+		done = momentDone,
+	})
+end
+
 -- The counter or the awning was bought (ok) or refused. Bought: it is restored by hand in the
 -- Order room, over the shop, which is there again afterwards at the same page.
 function ctx.restoreByHand(id: string, ok: boolean)
@@ -1508,15 +1547,7 @@ function ctx.restoreByHand(id: string, ok: boolean)
 				ctx.switchTo("Order", true)
 			end
 		end,
-		done = function()
-			local rebuild = ctx.rebuildDue
-			ctx.restoring, ctx.restoreDue, ctx.rebuildDue = nil, nil, nil
-			if rebuild then
-				buildLayout()
-			else
-				ctx.refresh()
-			end
-		end,
+		done = momentDone,
 	})
 end
 
@@ -2386,6 +2417,10 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 			end
 			local reaction = ServeReaction.pick(customer.result, model, customer.cast, customer.id)
 			lead = order.react(customer, reaction, rect, reduced)
+			-- What they left in the jar goes in first; the grade comes down after it.
+			if model.tip then
+				lead = math.max(lead, order.tip(customer.id, model.tip, reduced))
+			end
 		end
 	end
 	-- Until its entry the card is not there to tap, cover the tickets or be filed.
@@ -2800,6 +2835,20 @@ RunService.RenderStepped:Connect(function()
 		hint = current.hint(snap, now)
 	end
 	ui.tutorial.show(hint, now)
+	-- The first shift is paid: the glove points at Shop, then at the first upgrade's Buy
+	-- (ShopLines.firstBuy). It never blocks anything: Next Day and Back work as always.
+	local guide: Tutorial.Hint? = nil
+	local first = if ui.summary.Visible and not ctx.paper and not ctx.levelCard and not ctx.restoring and not gui:GetAttribute("HideTutorial") then ShopLines.firstBuy(snap) else nil
+	if first then
+		local show = ctx.summaryShow
+		if ctx.shop and ctx.shop.root.Parent then
+			local target = if ctx.shop.root:GetAttribute("Closing") == true then nil else ctx.shop.buyButton(first)
+			guide = if target then { target = target, text = "" } else nil
+		elseif show and show.view.shop and not SummaryCard.playing(show) and SummaryLines.settled(snap) then
+			guide = { target = show.view.shop.frame, text = "", from = "left", clear = { show.view.button.frame } }
+		end
+	end
+	ui.shopGuide.show(guide, now)
 	-- The strip carries the tutorial line while there is one, otherwise the station's status
 	-- reason (why its action is unavailable and what to do next).
 	local status = if current and current.status and not snap.finished then current.status(snap, now) else nil

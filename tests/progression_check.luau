@@ -146,15 +146,15 @@ local function run()
 	check("buy: coins untouched", store.data[KEY].tips, 97)
 	ok = act(s, "buyUpgrade", { id = "tipJar" })
 	check("buy: tip jar", ok, true)
-	check("buy: charged 20", store.data[KEY].tips, 77)
+	check("buy: charged 5", store.data[KEY].tips, 92)
 	ok = act(s, "buyUpgrade", { id = "tipJar" })
 	check("buy: second press changes nothing", ok, true)
-	check("buy: charged once", store.data[KEY].tips, 77)
+	check("buy: charged once", store.data[KEY].tips, 92)
 	store.loseAckNext = 1
 	ok = act(s, "buyUpgrade", { id = "bench" })
 	check("buy: bench through a lost reply", ok, true)
-	check("buy: bench charged once", store.data[KEY].tips, 17)
-	check("buy: profile follows the save", SaveService.profiles[p].data.tips, 17)
+	check("buy: bench charged once", store.data[KEY].tips, 32)
+	check("buy: profile follows the save", SaveService.profiles[p].data.tips, 32)
 	ok, why = act(s, "buyUpgrade", { id = "rocket" })
 	check("buy: unknown refused", why, "unknown upgrade")
 	-- A failing store: nothing paid, nothing owned, the next try works.
@@ -162,11 +162,12 @@ local function run()
 	ok = act(s, "buyUpgrade", { id = "awning" })
 	check("buy: failed write refused", ok, false)
 
-	-- 5. The next shift: patience +10 bench +10 perk, +1 coin jar, +1 coin perk, guests 3.
+	-- 5. The next shift: patience +10 bench +10 perk, tips from the jar, +1 coin perk, guests 3.
 	ok = act(s, "newShift")
 	check("next shift starts", ok, true)
 	check("effects: patience", s.shift.patience, Config.Patience.seconds + 20)
-	check("effects: coins per pizza", s.shift.effects.extraCoins, 2)
+	check("effects: coins per pizza", s.shift.effects.perkCoins, 1)
+	check("effects: the jar's tips", s.shift.effects.tipChance .. "/" .. s.shift.effects.tipMost, "0.5/0.75")
 	check("effects: guests (no awning)", s.shift.customerCount, Config.Shift.customerCount)
 	-- Nothing to buy or choose while a shift runs.
 	ok, why = act(s, "buyUpgrade", { id = "awning" })
@@ -363,7 +364,7 @@ local function run()
 		check(name, math.floor(got * 1000 + 0.5) / 1000, want)
 	end
 	near("counter: with the bench, a tenth over both", s.shift.patience, (Config.Patience.seconds + 10) * 11 / 10)
-	check("counter: no coins", s.shift.effects.jarCoins, 0)
+	check("counter: brings no tips", s.shift.effects.tipChance, 0)
 	local base = Config.Patience.seconds
 	for _, case in {
 		{ "plain", {}, {}, nil, 165 },

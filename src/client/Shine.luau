@@ -709,6 +709,7 @@ export type ConfettiOptions = {
 	seed: number, -- the same burst every time
 	delay: number?,
 	room: number?, -- px of screen above the line: a burst that would rise higher is squashed to it
+	art: string?, -- a sheet of pieces (ATLAS) to throw instead of the drawn ones
 }
 
 -- Paper in the pizzeria's colours (tomato, cheese, the XP teal, cream, oven orange, basil),
@@ -734,38 +735,69 @@ local PIECES = {
 	{ kind = "leaf", w = 0.44, h = 0.95, corner = 0.5, weight = 14 },
 }
 
-local function pickPiece(rng: Random): any
+-- Astra's own pieces (fx_confetti_atlas: 4 x 4 cells of 128 px, each piece three quarters of its
+-- cell): four paper strips, three squares, two dots, two pepperoni slices, two basil leaves, a
+-- shred of cheese, a star and a curl. n: its cell; len: its length against an average piece's.
+local ATLAS = { cell = 128, across = 4, filled = 0.75 }
+local ATLAS_PIECES = {
+	{ n = 1, len = 1, weight = 11 },
+	{ n = 2, len = 1, weight = 11 },
+	{ n = 3, len = 1, weight = 12 },
+	{ n = 4, len = 1, weight = 10 },
+	{ n = 5, len = 0.7, weight = 4 },
+	{ n = 6, len = 0.7, weight = 5 },
+	{ n = 7, len = 0.7, weight = 6 },
+	{ n = 8, len = 0.58, weight = 6 },
+	{ n = 9, len = 0.58, weight = 6 },
+	{ n = 10, len = 0.76, weight = 4 },
+	{ n = 11, len = 0.76, weight = 4 },
+	{ n = 12, len = 0.95, weight = 4 },
+	{ n = 13, len = 0.95, weight = 4 },
+	{ n = 14, len = 0.9, weight = 4 },
+	{ n = 15, len = 0.86, weight = 6 },
+	{ n = 16, len = 1, weight = 7 },
+}
+
+local function pickPiece(rng: Random, pieces: { any }): any
 	local total = 0
-	for _, p in PIECES do
+	for _, p in pieces do
 		total += p.weight
 	end
 	local r = rng:NextNumber(0, total)
-	for _, p in PIECES do
+	for _, p in pieces do
 		r -= p.weight
 		if r <= 0 then
 			return p
 		end
 	end
-	return PIECES[1]
+	return pieces[1]
 end
 
 -- A burst of confetti: pieces thrown up and outward from along a line, slowed by the air,
 -- fluttering down (each sways, turns and tumbles end over end, darkening edge-on) and
 -- fading out. Some fly behind the card and some in front; the front ones leave from the
--- outer parts of the line and lean outward, so few cross the card's middle. Stand-in: the
--- pieces are drawn shapes (no confetti art has been supplied).
+-- outer parts of the line and lean outward, so few cross the card's middle. With `art` the
+-- pieces are Astra's; without it (or its picture) they are drawn shapes, a stand-in.
 function Shine.confetti(pr: Owner, host: Instance, o: ConfettiOptions)
 	local rng = Random.new(o.seed)
 	local T = MotionPlan.T
 	-- Only the upward speed is squashed, so a short screen keeps the burst's sideways spread.
 	local lift = if o.room then MotionPlan.confettiLift(o.room, o.speed, o.drag * T.confettiDragLow, o.fall) else 1
+	local art = if o.art and Art.has(o.art) then o.art else nil
 	for _ = 1, o.count do
-		local piece = pickPiece(rng)
+		local piece = pickPiece(rng, if art then ATLAS_PIECES else PIECES)
 		local front = rng:NextNumber() < o.frontShare
 		local depth = if front then 1.12 else 0.86
 		local len = o.size * depth * rng:NextNumber(0.8, 1.15)
-		local w, h = math.max(3, math.round(len * piece.w)), math.max(3, math.round(len * piece.h))
-		local colour = if piece.kind == "pepperoni" then PEPPERONI
+		local w, h
+		if art then
+			w = math.max(4, math.round(len * piece.len / ATLAS.filled))
+			h = w
+		else
+			w, h = math.max(3, math.round(len * piece.w)), math.max(3, math.round(len * piece.h))
+		end
+		local colour = if art then WHITE
+			elseif piece.kind == "pepperoni" then PEPPERONI
 			elseif piece.kind == "leaf" then LEAF
 			else PAPER[rng:NextInteger(1, #PAPER)]
 		if not front then
@@ -781,8 +813,26 @@ function Shine.confetti(pr: Owner, host: Instance, o: ConfettiOptions)
 			ZIndex = if front then o.front else o.back,
 			Parent = host,
 		})
+		local picture: ImageLabel? = nil
+		if art then
+			local made = Ui.new("ImageLabel", {
+				Name = "Piece",
+				BackgroundTransparency = 1,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(1, 1),
+				ImageRectSize = Vector2.new(ATLAS.cell, ATLAS.cell),
+				ImageRectOffset = Vector2.new((piece.n - 1) % ATLAS.across, (piece.n - 1) // ATLAS.across) * ATLAS.cell,
+				ImageTransparency = 1,
+				ZIndex = holder.ZIndex,
+				Parent = holder,
+			})
+			Art.apply(made, art)
+			picture = made
+		end
 		local paper = Ui.new("Frame", {
 			Name = "Paper",
+			Visible = picture == nil,
 			BackgroundColor3 = colour,
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
@@ -792,7 +842,7 @@ function Shine.confetti(pr: Owner, host: Instance, o: ConfettiOptions)
 			ZIndex = holder.ZIndex,
 			Parent = holder,
 		}, {
-			Ui.new("UICorner", { CornerRadius = UDim.new(piece.corner, 0) }),
+			Ui.new("UICorner", { CornerRadius = UDim.new(piece.corner or 0, 0) }),
 		})
 		local spots: { Frame } = {}
 		if piece.kind == "pepperoni" then
@@ -844,10 +894,16 @@ function Shine.confetti(pr: Owner, host: Instance, o: ConfettiOptions)
 			paper.BackgroundColor3 = colour:Lerp(SHADE, (1 - c) * 0.35)
 			local fade = if q < 0.72 then 0 else ((q - 0.72) / 0.28) ^ 1.2
 			paper.BackgroundTransparency = fade
+			if picture then
+				picture.Size, picture.ImageColor3, picture.ImageTransparency = paper.Size, paper.BackgroundColor3, fade
+			end
 			for _, spot in spots do
 				spot.BackgroundTransparency = fade
 			end
 		end, function()
+			if picture then
+				picture.ImageTransparency = 1
+			end
 			paper.BackgroundTransparency = 1
 			for _, spot in spots do
 				spot.BackgroundTransparency = 1
