@@ -74,6 +74,7 @@ DEFAULT_CHECKS = [
     "tests/looks_folder_check.luau",
     # After it: needs customers to arrive, so it starts CustomerLooks too (start is idempotent).
     "tests/snapshot_sync_check.luau",
+    "tests/awning_plan_check.luau",
 ]
 
 

@@ -408,7 +408,7 @@ AwningPlan.WINDOW = { share = 0.80, bar = 0.035, aspect = 0.70 }
 function AwningPlan.sceneLayout(viewX: number, viewY: number, inset: number): SceneLayout
 	local P = AwningPlan.PICTURE
 	local compact = viewY + inset < 520
-	local w = math.round(math.min(viewX * (if compact then 0.80 else 0.82), viewY * (if compact then 1.60 else 1.52)))
+	local w = math.round(math.min(viewX * (if compact then 0.80 else 0.82), viewY * (if compact then 1.95 else 1.52)))
 	local k = w / P.w
 	local titlePx = math.round(math.clamp(math.min(viewX * 0.062, viewY * 0.085), 22, 88))
 	-- The title, its hint and the pips go over it, the cord and the buttons under it.
@@ -427,6 +427,28 @@ function AwningPlan.sceneLayout(viewX: number, viewY: number, inset: number): Sc
 		titleY = titleY,
 		window = { x = viewX / 2 - windowW / 2, y = top + 14 * k, w = windowW, h = windowW * AwningPlan.WINDOW.aspect },
 	}
+end
+
+-- The window painted on the Order room's backdrop, as shares of the picture (bg_order, measured on
+-- a capture at 1920 x 1080).
+AwningPlan.PAINTED = { x = 0.0971, y = 0.046, w = 0.301, h = 0.326 }
+function AwningPlan.painted(w: number, h: number): Box
+	local s = AwningPlan.PAINTED
+	return { x = s.x * w, y = s.y * h, w = s.w * w, h = s.h * h }
+end
+-- Where the restored awning hangs in the room, as a window's box: on the painted window, but its bar
+-- no higher than `under` (the top bar's lower edge, so a phone shows all of it) and its ends inside
+-- `left`..`right` (what the screen shows of the picture beside the rail). Any units.
+function AwningPlan.inRoom(window: Box, under: number, left: number, right: number): Box
+	local P = AwningPlan.PICTURE
+	local _, y, w = AwningPlan.onWindow(window)
+	local k = w / P.w
+	local clear = 0.03 * window.h
+	local wide = (P.seenR - P.seenL) * k
+	local x = window.x + window.w / 2
+	x = math.max(left + clear + wide / 2, math.min(x, right - clear - wide / 2))
+	local down = math.max(0, under + clear - (y - (P.h / 2 - P.seenT) * k))
+	return { x = x - window.w / 2, y = window.y + down, w = window.w, h = window.h }
 end
 
 -- The awning's picture over a window at `box`: the middle and the width.
@@ -511,7 +533,7 @@ AwningPlan.PARTY = {
 	fall = 0.17, -- of the screen's height a second it drifts down at
 	life = 4.6,
 	front = 0.4, -- share of the pieces that fall in front of the awning's ends, beside the card
-	seed = 28,
+	seed = 2028,
 }
 -- The atlas's pieces, by how often each is thrown: mostly paper, a few stars and curls, and here
 -- and there a slice of pepperoni or a leaf of basil.
@@ -581,12 +603,21 @@ function AwningPlan.bubbleAt(b: Bubble, t: number, now: number, since: number, b
 	return size, x, y
 end
 
+-- The same throws every time: a small number generator, so the plan needs nothing of the engine's.
+local function dice(seed: number): (number, number) -> number
+	local n = seed
+	return function(a: number, b: number): number
+		n = (n * 16807) % 2147483647
+		return a + (b - a) * n / 2147483647
+	end
+end
+
 export type Paper = { x: number, y: number, vx: number, vy: number, drag: number, fall: number, size: number, piece: number, front: boolean, delay: number, life: number, sway: number, rate: number, phase: number, spin: number, turn: number, tumble: number }
 -- The burst: an even fan over the card's upper half (a little below level at the sides), each piece
 -- leaving from the card's own edge so it comes out from behind it.
 function AwningPlan.confetti(L: CardLayout, viewX: number, viewY: number, inset: number): { Paper }
 	local P = AwningPlan.PARTY
-	local rng = Random.new(P.seed)
+	local roll = dice(P.seed)
 	local n = if L.compact then P.piecesCompact else P.pieces
 	local out: { Paper } = {}
 	local tall = viewY + inset
@@ -595,7 +626,7 @@ function AwningPlan.confetti(L: CardLayout, viewX: number, viewY: number, inset:
 	local halfW, halfH = L.cardW / 2, L.cardH / 2
 	local fronts, sofar = math.round(n * P.front), 0
 	for i = 1, n do
-		local drag = P.drag * rng:NextNumber(0.9, 1.12)
+		local drag = P.drag * roll(0.9, 1.12)
 		local x, y, toX, toY
 		-- Spread evenly over the pieces, in the order they are drawn.
 		local front = math.floor(i * fronts / n) > sofar
@@ -607,14 +638,14 @@ function AwningPlan.confetti(L: CardLayout, viewX: number, viewY: number, inset:
 			local out_, up = (sofar * 0.6180339) % 1, (sofar * 0.7548776) % 1
 			toX = L.x + side * (halfW + tall * 0.08 + (reachX - halfW - tall * 0.08) * out_)
 			if sofar % 5 < 3 then
-				x, y = L.x + side * halfW * rng:NextNumber(0.3, 1), L.cardY - halfH * 1.05
+				x, y = L.x + side * halfW * roll(0.3, 1), L.cardY - halfH * 1.05
 				toY = L.cardY - halfH * (1.12 + 0.28 * up)
 			else
-				x, y = L.x + side * halfW * 1.05, L.cardY - halfH * rng:NextNumber(0.35, 0.95)
+				x, y = L.x + side * halfW * 1.05, L.cardY - halfH * roll(0.35, 0.95)
 				toY = L.cardY - halfH * (0.1 + 0.9 * up)
 			end
 		else
-			local a = math.rad(-196 + 212 * (i - 0.5) / n + rng:NextNumber(-3, 3))
+			local a = math.rad(-196 + 212 * (i - 0.5) / n + roll(-3, 3))
 			local far = 0.4 + 0.6 * ((i * 0.6180339) % 1) ^ 0.8
 			local c, s = math.cos(a), math.sin(a)
 			-- Where that way leaves the card.
@@ -628,13 +659,7 @@ function AwningPlan.confetti(L: CardLayout, viewX: number, viewY: number, inset:
 				toY = y + s * tall * 0.08
 			end
 		end
-		local fall = P.fall * tall * rng:NextNumber(0.72, 1.2)
-		-- None that could cross the words falls in front, and those that do leave from the card's top.
-		local front = math.abs(toX - L.x) > halfW + tall * 0.09 and rng:NextNumber() < P.front
-		if front then
-			y = L.cardY - halfH * rng:NextNumber(0.55, 0.95)
-			toY = math.min(toY, y - tall * 0.05)
-		end
+		local fall = P.fall * tall * roll(0.72, 1.2)
 		out[i] = {
 			x = x,
 			y = y,
@@ -642,17 +667,17 @@ function AwningPlan.confetti(L: CardLayout, viewX: number, viewY: number, inset:
 			vy = (toY - y) * drag,
 			drag = drag,
 			fall = fall,
-			size = math.max(14, L.cardH * 0.074 * rng:NextNumber(0.78, 1.18) * (if front then 1.2 else 1)),
-			piece = PIECES[rng:NextInteger(1, #PIECES)],
+			size = math.max(14, L.cardH * 0.074 * roll(0.78, 1.18) * (if front then 1.2 else 1)),
+			piece = PIECES[math.floor(roll(1, #PIECES + 0.999))],
 			front = front,
-			delay = rng:NextNumber(0, 0.045),
-			life = P.life * rng:NextNumber(0.78, 1.08),
-			sway = tall * rng:NextNumber(0.012, 0.034),
-			rate = rng:NextNumber(1.9, 3.3),
-			phase = rng:NextNumber(0, 6.28),
-			spin = rng:NextNumber(40, 150) * (if rng:NextNumber() < 0.5 then -1 else 1),
-			turn = rng:NextNumber(0, 360),
-			tumble = rng:NextNumber(2.4, 6),
+			delay = roll(0, 0.045),
+			life = P.life * roll(0.78, 1.08),
+			sway = tall * roll(0.012, 0.034),
+			rate = roll(1.9, 3.3),
+			phase = roll(0, 6.28),
+			spin = roll(40, 150) * (if roll(0, 1) < 0.5 then -1 else 1),
+			turn = roll(0, 360),
+			tumble = roll(2.4, 6),
 		}
 	end
 	return out

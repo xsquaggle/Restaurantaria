@@ -185,7 +185,7 @@ function AwningCloth.new(parent: Instance, columns: number, z: number, dusty: bo
 			if lit ~= c.shade then
 				c.shade = lit
 				-- A fold is warmer as well as darker: grey would turn the cream green.
-				local tint = Color3.new(lit ^ 0.7, lit, lit ^ 1.25)
+				local tint = WHITE:Lerp(Theme.Light.fold, (1 - lit) / 0.2)
 				c.canvas.ImageColor3 = tint
 				c.valance.ImageColor3 = tint
 				for _, d in c.dusts do
