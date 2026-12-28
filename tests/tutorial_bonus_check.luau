@@ -5,6 +5,9 @@
 local ServerScriptService = game:GetService("ServerScriptService")
 local SaveService = require(ServerScriptService.Server.SaveService)
 local ShiftService = require(ServerScriptService.Server.ShiftService)
+local Shared = game:GetService("ReplicatedStorage").Shared
+local Config = require(Shared.Config)
+local Progression = require(Shared.Progression)
 
 local failures = {}
 local passed = 0
@@ -16,10 +19,19 @@ local function check(name: string, got: any, want: any)
 	end
 end
 
--- Top-up amounts, max(0, 4 - coins).
-for _, case in { { 0, 4 }, { 1, 3 }, { 2, 2 }, { 3, 1 }, { 4, 0 }, { 5, 0 }, { 12, 0 } } do
+-- Top-up amounts, max(0, 5 - coins).
+for _, case in { { 0, 5 }, { 1, 4 }, { 2, 3 }, { 4, 1 }, { 5, 0 }, { 6, 0 }, { 12, 0 } } do
 	check("bonus for " .. case[1] .. " coins", ShiftService.tutorialBonusFor(case[1]), case[2])
 end
+-- What the first shift's order pays by itself: its own coins, never past the five; with the bonus
+-- the shift always ends with exactly the tip jar's price (Lawson, 28 Dec 2026).
+for _, case in { { 0, 0 }, { 3, 3 }, { 5, 5 }, { 6, 5 }, { 12, 5 } } do
+	local pay = ShiftService.tutorialPay(case[1], 0)
+	check("first order worth " .. case[1] .. " pays", pay, case[2])
+	check("first shift ends with 5 from " .. case[1], pay + ShiftService.tutorialBonusFor(pay), 5)
+end
+check("nothing more once the five are earned", ShiftService.tutorialPay(12, 5), 0)
+check("the five buy the tip jar", Config.Rewards.tutorialGuarantee, Progression.UpgradeById.tipJar.price)
 
 -- A stand-in player key and a failed-load profile, so commitShift stays in memory.
 local fake = {} :: any

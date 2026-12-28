@@ -167,6 +167,12 @@ local function customerCountFor(player: Player, effects: Progression.Effects): n
 	return math.min(Config.Shift.customerCount + effects.guests, #Config.Shift.arrivals)
 end
 
+-- What an order on the first shift pays by itself: its own coins, up to what the shift is meant
+-- to end with (Config.Rewards.tutorialGuarantee) and no more. Later shifts pay in full.
+function ShiftService.tutorialPay(tip: number, soFar: number): number
+	return math.min(tip, math.max(0, Config.Rewards.tutorialGuarantee - soFar))
+end
+
 -- Coins that top the tutorial's first completed order up to the guarantee.
 function ShiftService.tutorialBonusFor(tip: number): number
 	return math.max(0, Config.Rewards.tutorialGuarantee - tip)
@@ -825,12 +831,13 @@ function Actions.serve(shift: Shift, args: any, session: Session): (boolean, str
 			table.insert(make.notes, 1, text)
 		end
 	end
-	local tip = order_.coins
+	-- The first shift ends with exactly the guarantee: its order pays up to that, and a separate
+	-- bonus makes up what is missing (paid by commitShift, once per save). The grade and the XP
+	-- stay as earned.
+	local tip = if shift.tutorial then ShiftService.tutorialPay(order_.coins, shift.tips) else order_.coins
 	if session.devForcedTip and RunService:IsStudio() and SaveService.kindOf(shift.store) ~= "production" then
 		tip = session.devForcedTip :: number
 	end
-	-- The tutorial's first completed order is topped up to the guarantee by a separate bonus;
-	-- the grade and the order's own coins stay as earned. Paid by commitShift, once per save.
 	local tutorialBonus = nil
 	if shift.tutorial and shift.tutorialBonus == nil then
 		tutorialBonus = ShiftService.tutorialBonusFor(tip)

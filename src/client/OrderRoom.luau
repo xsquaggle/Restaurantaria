@@ -110,12 +110,13 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 	-- The upgrades this save owns, each exactly once, at its place: the imported model, or its
 	-- declared stand-in card while the model is missing. pieces: what stands where (centre and
 	-- size in world studs), for the station's own use (the tip jar's first coin).
-	local pieces: { [string]: { centre: Vector3, size: Vector3, standIn: boolean } } = {}
+	local pieces: { [string]: { centre: Vector3, size: Vector3, standIn: boolean, model: PVInstance } } = {}
 	local cards: { ImageLabel } = {}
-	for id, modelName in OrderRoom.UPGRADE_MODELS do
+	local function standPiece(id: string)
 		local spot = OrderRoom.UPGRADE_SPOTS[id]
-		if not owned[id] or not spot then
-			continue
+		local modelName = OrderRoom.UPGRADE_MODELS[id]
+		if not spot or not modelName or pieces[id] then
+			return
 		end
 		local source = ReplicatedStorage:FindFirstChild("Models3D")
 		local template = source and source:FindFirstChild(modelName)
@@ -125,7 +126,7 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		if piece and box then
 			piece.Name = modelName
 			piece.Parent = folder
-			pieces[id] = { centre = foot + Vector3.new(0, box.Y / 2, 0), size = box, standIn = false }
+			pieces[id] = { centre = foot + Vector3.new(0, box.Y / 2, 0), size = box, standIn = false, model = piece }
 		elseif spot.card and Art.has(spot.card.art) then
 			local meta = Assets.Meta.roomJarCard
 			local w = spot.card.width
@@ -156,7 +157,12 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 			picture.Parent = face
 			table.insert(cards, picture)
 			panel.Parent = folder
-			pieces[id] = { centre = panel.Position, size = Vector3.new(w, h, w), standIn = true }
+			pieces[id] = { centre = panel.Position, size = Vector3.new(w, h, w), standIn = true, model = panel }
+		end
+	end
+	for id in OrderRoom.UPGRADE_MODELS do
+		if owned[id] then
+			standPiece(id)
 		end
 	end
 
@@ -238,6 +244,14 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		clean.Parent = folder
 		room.counter, room.worn = clean, false
 		old:Destroy()
+	end
+
+	-- A piece bought while this room stands (TipJarMoment): the imported model at its place, now
+	-- instead of at the next layout. Returns it, or nil while the model is not imported.
+	function room.place(id: string): any
+		standPiece(id)
+		local piece = pieces[id]
+		return if piece and not piece.standIn then piece else nil
 	end
 
 	-- Solve the camera so the counter spans the work surface (plus bleed) and its far top

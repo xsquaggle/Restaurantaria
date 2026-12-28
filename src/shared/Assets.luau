@@ -436,6 +436,15 @@ local Assets = {
 	rst_emblem_sponge = "rbxassetid://93124133664297",
 	rst_icon_patience = "rbxassetid://118471505335221",
 	rst_bubble = "rbxassetid://91612491776709",
+	-- Tip Jar Acquired (28 Dec 2026): Blender renders of the game's own jar model, art/tip-jar
+	-- (tools/tipjar). Uploaded with Lawson's yes the same day.
+	tja_jar_front = "rbxassetid://131841518144783",
+	tja_jar_back = "rbxassetid://120012395493919",
+	tja_jar_dirty = "rbxassetid://79838691154096",
+	tja_jar_polish = "rbxassetid://106424350031935",
+	tja_jar_glow = "rbxassetid://91930317906993",
+	tja_coin_sheet = "rbxassetid://90180778654569",
+	tja_emblem_coin = "rbxassetid://128858678816165",
 }
 
 -- Layout metadata measured from the runtime exports (fractions of the exported image).

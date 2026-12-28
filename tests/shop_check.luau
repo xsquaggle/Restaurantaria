@@ -138,6 +138,19 @@ check("empty snapshot: level 1", level, 1)
 check("empty snapshot: 0 coins", coins, 0)
 check("empty snapshot: nothing owned", #b.upgrades, 0)
 
+-- The first purchase (ShopLines.firstBuy): the glove points at the shop and at the tip jar after
+-- the first shift only, once it is saved, and only while the jar can be bought.
+local function after(shifts: number, coins2: number, owned: boolean, finished: boolean, recorded: boolean): string?
+	return ShopLines.firstBuy({ finished = finished, recorded = recorded, profile = { tips = coins2, shiftsCompleted = shifts }, progress = { level = 1, upgrades = { tipJar = owned } } })
+end
+check("first buy: the tip jar after the first shift", after(1, jar.price, false, true, true), "tipJar")
+check("first buy: not before the shift is saved", after(1, jar.price, false, true, false), nil)
+check("first buy: not while a shift runs", after(1, jar.price, false, false, true), nil)
+check("first buy: not once it is owned", after(1, 0, true, true, true), nil)
+check("first buy: not without the coins", after(1, jar.price - 1, false, true, true), nil)
+check("first buy: not after later shifts", after(2, 40, false, true, true), nil)
+check("first buy: nothing in an empty snapshot", ShopLines.firstBuy({}), nil)
+
 -- The panel and its cards (ShopLines.layout). The well's height is what the picture gets: the
 -- sweep of 24 Dec 2026 found it at 25 px on a 360 px high phone.
 local function shape(L: any): string
