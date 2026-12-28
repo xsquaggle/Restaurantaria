@@ -40,7 +40,7 @@ for _, s in SCREENS do
 	local top, foot = L.cardY - L.cardH / 2, L.cardY + L.cardH / 2
 	near("the card fills about 80% of the height" .. at, L.cardH / h, 0.8, 0.02)
 	check("the card stands clear of both bars" .. at, top > L.bar and foot < h - L.bar + 0.5, true)
-	check("the hat stays on the screen" .. at, top + L.emblemY - L.emblemPx * 0.99 >= -1, true)
+	check("the emblem stays on the screen" .. at, top + L.emblemY - L.emblemPx * 0.5 >= -1, true)
 	check("the note breaks out of the card on both sides" .. at, L.noteW > L.cardW * 1.2 and L.noteW < w * 0.9, true)
 	check("the note is most of the card" .. at, L.noteH > L.cardH * 0.6, true)
 	check("the title stands over the note" .. at, top + L.titleY < L.noteY - L.noteH / 2 + 1, true)
@@ -148,7 +148,7 @@ end
 
 -- ---------------------------------------------------------------- the beats
 do
-	local R, order = IntroPlan.REVEAL, { "burst", "roll", "card", "fall", "arrive", "unroll", "emblem", "title", "hat", "land", "key", "clink", "sign", "button", "settle", "total" }
+	local R, order = IntroPlan.REVEAL, { "burst", "roll", "card", "fall", "arrive", "unroll", "emblem", "title", "star", "land", "key", "clink", "sign", "button", "settle", "total" }
 	for i = 2, #order do
 		check(order[i] .. " after " .. order[i - 1], (R :: any)[order[i]] > (R :: any)[order[i - 1]], true)
 	end

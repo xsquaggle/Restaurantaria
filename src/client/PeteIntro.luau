@@ -42,7 +42,7 @@ local Z = { veil = 1, rays = 2, air = 3, bars = 4, behind = 5, card = 6, back = 
 
 PeteIntro.ENVELOPE = { "int_env_back", "int_env_front", "int_env_flap", "int_seal", "int_roll" }
 PeteIntro.PIECES = { "int_letter_sheet", "int_key", "int_signature" }
-PeteIntro.PICTURES = { "ar62_pete_letter", "lvl_hat", "ar68_day_party", "fx_party_bubbles", "fx_confetti_atlas", "fx_flour_puff_sheet", "fx_contact_shadow", "fx_oven_glow", "fx_sparkle", "fx_select_ring", "ui_panel_summary", "ui_button_primary_idle", "ui_button_primary_pressed", "ui_tutorial_hand", "ui_tutorial_hand_pressed" }
+PeteIntro.PICTURES = { "int_emblem", "fx_party_bubbles", "fx_confetti_atlas", "fx_flour_puff_sheet", "fx_contact_shadow", "fx_oven_glow", "fx_sparkle", "fx_select_ring", "ui_panel_summary", "ui_button_primary_idle", "ui_button_primary_pressed", "ui_tutorial_hand", "ui_tutorial_hand_pressed" }
 
 local function all(names: { string }): boolean
 	for _, name in names do
@@ -55,7 +55,7 @@ end
 -- Every picture this can use that the game has.
 function PeteIntro.pictures(): { string }
 	local out = {}
-	for _, list in { PeteIntro.PIECES, PeteIntro.ENVELOPE, PeteIntro.PICTURES, { "int_emblem" } } do
+	for _, list in { PeteIntro.PIECES, PeteIntro.ENVELOPE, PeteIntro.PICTURES } do
 		for _, name in list do
 			if Art.has(name) then
 				table.insert(out, name)
@@ -305,12 +305,15 @@ function PeteIntro.show(o: Options): Card
 	local back = Ui.new("Frame", { Name = "EnvelopeBack", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Visible = false, ZIndex = Z.back, Parent = root })
 	local front = Ui.new("Frame", { Name = "EnvelopeFront", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Visible = false, ZIndex = Z.front, Parent = root })
 	local lining: ImageLabel, outside: ImageLabel, gap: ImageLabel, leak: Shine.Glow, beams: Shine.Rays
-	local seal: Frame
+	local seal: Frame, inside: ImageLabel
 	local halves: { ImageLabel } = {}
 	local whole: ImageLabel
+	local aura: Shine.EdgeGlow
 	if sealed then
 		local below = E.size - E.fold
-		image("int_env_back", back, 2, { Name = "Inside", AnchorPoint = Vector2.zero, Position = UDim2.fromScale(0, foldAt), Size = UDim2.fromScale(1, below / E.size), ImageRectOffset = Vector2.new(0, E.fold), ImageRectSize = Vector2.new(E.size, below) })
+		aura = Shine.edgeGlow(root, { colour = Theme.Light.edge, opacity = 0.62, layers = if L.compact then 8 else 14, step = if L.compact then 2.5 else 4, z = Z.air })
+		aura.setCorner(60 * k)
+		inside = image("int_env_back", back, 2, { Name = "Inside", AnchorPoint = Vector2.zero, Position = UDim2.fromScale(0, foldAt), Size = UDim2.fromScale(1, below / E.size), ImageRectOffset = Vector2.new(0, E.fold), ImageRectSize = Vector2.new(E.size, below) })
 		lining = image("int_env_back", back, 1, { Name = "Lining", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, foldAt), Size = UDim2.fromScale(1, 0), Visible = false, ImageRectSize = Vector2.new(E.size, E.fold) })
 		image("int_env_front", front, 1, { Name = "Pocket" })
 		-- The light in it, once the flap stands off: a glow and beams out from under the flap, and the
@@ -343,6 +346,9 @@ function PeteIntro.show(o: Options): Card
 	end
 	local function drawEnvelope(now: number)
 		back.Visible, front.Visible, shadow.Visible = shut, shut, shut
+		if aura then
+			aura.root.Visible = shut and not openedAt
+		end
 		if not shut then
 			return
 		end
@@ -361,8 +367,17 @@ function PeteIntro.show(o: Options): Card
 			f.Rotation = turn0
 		end
 		-- The flap on its fold, the lining once it is past upright, and the seal on the flap's point.
+		-- It glows: a little before the first tap, more with every one.
+		if not openedAt then
+			local mid = onEnvelope(E.size / 2, (E.top + E.bottom) / 2)
+			aura.root.Position, aura.root.Rotation = UDim2.fromOffset(mid.X, mid.Y), turn0
+			aura.root.Size = UDim2.fromOffset((E.right - E.left) / E.size * wide0, (E.bottom - E.top) / E.size * tall0)
+			aura.setLevel((0.5 + 0.7 * light + 0.1 * math.sin(now * 2.6)) * (1 - math.clamp(body.y / 0.3, 0, 1)))
+		end
 		local down, over, lit = IntroPlan.flap(open)
 		outside.Visible, lining.Visible = down > 0.01, over > 0.01
+		-- The open envelope is square at the shoulder, the closed one round: not before it shows.
+		inside.Visible = down < 0.78
 		outside.Size = UDim2.fromScale(1, (1 - foldAt) * down)
 		lining.Size = UDim2.fromScale(1, foldAt * over)
 		local shade = WHITE:Lerp(Theme.Light.fold, (1 - lit) / 0.26)
@@ -533,21 +548,14 @@ function PeteIntro.show(o: Options): Card
 		end
 	end
 
-	-- The emblem on the card's top edge: Pete's own, or his pizza under his hat with his name.
+	-- Pete's own emblem on the card's top edge, and the star on it.
 	local px = L.emblemPx
 	local emblem = Ui.new("Frame", { Name = "Emblem", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(L.cardW / 2, L.emblemY), Size = UDim2.fromOffset(px, px), Visible = false, ZIndex = 6, Parent = top })
 	local emblemGrow = Motion.scale(emblem)
-	local own = Art.has("int_emblem")
-	local crest = image(if own then "int_emblem" else "ar68_day_party", emblem, 1, { ScaleType = Enum.ScaleType.Fit, Size = UDim2.fromScale(if own then 1.35 else 1.14, if own then 1.35 else 1.14), Position = UDim2.fromScale(0.5, if own then 0.38 else 0.5) })
-	local hatRest = UDim2.fromScale(0.63, -0.12)
-	local hat = image("lvl_hat", emblem, 3, { Name = "Hat", ScaleType = Enum.ScaleType.Fit, Size = UDim2.fromScale(0.74, 0.74), Position = hatRest, Rotation = 9, Visible = false })
-	local name = Widgets.lettering(scratch, "PETE'S", math.max(14, math.round(px * 0.34)), Theme.Lettering.name, "Name")
-	name.root.Position = UDim2.fromScale(0.5, 0.64)
-	name.root.Rotation = -4
-	name.root.ZIndex = 4
-	name.root.Visible = false
-	name.root.Parent = emblem
-	local nameGrow = Motion.scale(name.root)
+	local crest = image("int_emblem", emblem, 1, { Name = "Crest" })
+	local function star(delay: number?)
+		glint(emblem, UDim2.fromScale(IntroPlan.STAR.X, IntroPlan.STAR.Y), px * 0.3, delay, 3)
+	end
 
 	local leave: () -> ()
 	local button = Widgets.button("Continue", function()
@@ -851,12 +859,8 @@ function PeteIntro.show(o: Options): Card
 			run("crest", M.emblemStamp, function(p)
 				crest.Rotation = MotionPlan.tilt(p, M.emblemTilt * 3)
 			end)
-			Shine.ring(nil, holder, { at = emblem.Position, from = px * 0.8, to = px * 1.9, life = 0.5, colour = Shine.GOLD, peak = 0.1, z = 3, delay = 0.12 })
-			Shine.flare(nil, holder, { at = emblem.Position, size = px * 1.9, from = 0.5, to = 1.7, life = M.flare, art = "fx_oven_glow", peak = 0.12, z = 3, delay = 0.08 })
-			after(0.14, function()
-				name.root.Visible = not own
-				pop(nameGrow, 0.4, 1.25, 0.3)
-			end)
+			Shine.ring(nil, holder, { at = emblem.Position, from = px * 0.6, to = px * 1.45, life = 0.5, colour = Shine.GOLD, peak = 0.1, z = 3, delay = 0.12 })
+			Shine.flare(nil, holder, { at = emblem.Position, size = px * 1.45, from = 0.5, to = 1.7, life = M.flare, art = "fx_oven_glow", peak = 0.12, z = 3, delay = 0.08 })
 		end },
 		{ at = R.title, run = function(instant)
 			for i, grow in letters do
@@ -872,25 +876,19 @@ function PeteIntro.show(o: Options): Card
 				end
 			end
 		end },
-		-- His hat lands on the emblem.
-		{ at = R.hat, run = function(instant)
-			name.root.Visible = not own
-			hat.Visible = not own
-			if instant or reduced or own then
+		-- The emblem's star catches the light, and it jumps for joy.
+		{ at = R.star, run = function(instant)
+			if instant or reduced then
 				return
 			end
-			local fall = 0.2
-			run("hat", fall, function(p)
-				hat.Position = hatRest - UDim2.fromOffset(0, px * 1.5 * (1 - p * p))
-				hat.Rotation = 9 - 30 * (1 - p)
-				hat.ImageTransparency = 1 - math.min(1, p * 4)
+			cue("star")
+			star()
+			run("hop", 0.42, function(p)
+				local high, tall = MotionPlan.hop(p)
+				crest.Position = HALF - UDim2.fromScale(0, 0.14 * high)
+				crest.Size = UDim2.fromScale(2 - tall, tall)
 			end, function()
-				cue("hat")
-				pop(emblemGrow, 1, 0.92, 0.3)
-				run("hat", 0.4, function(p)
-					local s = 0.16 * MotionPlan.ring(p * 0.4 + 0.001, 6, 9)
-					hat.Size = UDim2.fromScale(0.74 * (1 + s * 0.7), 0.74 * (1 - s))
-				end)
+				crest.Position, crest.Size = HALF, FULL
 			end)
 		end },
 		-- The note hangs open.
@@ -1029,13 +1027,10 @@ function PeteIntro.show(o: Options): Card
 			pulse(0.45)
 		end },
 		{ first = 4.6, every = 8.3, run = function()
-			run("hat", 0.55, function(p)
-				local high, squash = MotionPlan.hop(p)
-				hat.Position = hatRest - UDim2.fromOffset(0, px * 0.3 * high)
-				hat.Size = UDim2.fromScale(0.74 * (1 - squash * 0.5), 0.74 * (1 + squash))
-			end, function()
-				hat.Position, hat.Size = hatRest, UDim2.fromScale(0.74, 0.74)
+			run("crest", 0.7, function(p)
+				crest.Rotation = 7 * math.sin(p * 4 * math.pi) * (1 - p)
 			end)
+			star(0.1)
 		end },
 	}
 	local due: { number } = {}
@@ -1239,8 +1234,7 @@ function PeteIntro.show(o: Options): Card
 		end
 		carry(1, 1, 0)
 		put(cardRest, 1, 0)
-		emblemGrow.Scale, nameGrow.Scale, crest.Rotation = 1, 1, 0
-		hat.Position, hat.Size, hat.Rotation, hat.ImageTransparency = hatRest, UDim2.fromScale(0.74, 0.74), 9, 0
+		emblemGrow.Scale, crest.Rotation = 1, 0
 		note.Size = UDim2.fromOffset(L.noteW, L.noteH)
 		for _, one in words do
 			one.scale.Scale = 1

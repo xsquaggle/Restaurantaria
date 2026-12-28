@@ -38,9 +38,10 @@ IntroPlan.WORDS = { title = { 0.285, 0.09, 0.875, 0.27 }, body = { 0.08, 0.29, 0
 
 -- Every envelope picture is one 1024 px square, all in register: the body lies in this box, the
 -- open flap stands above it.
-IntroPlan.ENVELOPE = { size = 1024, left = 72, right = 952, top = 420, bottom = 990, fold = 418, seal = Vector2.new(512, 742), sealPx = 236, mouth = 560 }
+IntroPlan.ENVELOPE = { size = 1024, left = 72, right = 952, top = 420, bottom = 990, fold = 418, seal = Vector2.new(512, 785), sealPx = 228, mouth = 560 }
 IntroPlan.SEAL = { cell = 512 } -- int_seal: whole, left half, right half
-IntroPlan.ROLL = { w = 1024, h = 160 }
+IntroPlan.ROLL = { w = 1024, h = 140 }
+IntroPlan.STAR = Vector2.new(0.245, 0.18) -- the star on int_emblem, as shares of it
 
 -- ---------------------------------------------------------------------------------- timings
 
@@ -71,7 +72,7 @@ IntroPlan.REVEAL = {
 	unroll = 0.62,
 	unrollFor = 0.5,
 	emblem = 0.7,
-	hat = 0.96,
+	star = 0.98,
 	title = 0.8,
 	letterGap = 0.026,
 	land = 1.12, -- the note hangs open: the thump
@@ -139,12 +140,12 @@ function IntroPlan.layout(w: number, h: number): Layout
 	-- only the emblem breaks over the upper one.
 	local cardH = math.round(h * (if compact then 0.812 else 0.8))
 	local unit = cardH / 875
-	local emblemPx = math.round(cardH * (if compact then 0.155 else 0.14))
+	local emblemPx = math.round(cardH * (if compact then 0.21 else 0.19))
 	local cardTop = h * (if compact then 0.115 else 0.118)
 	local buttonH = math.max(48, math.round(if compact then 0 else 86 * unit))
 	local buttonY = cardH - buttonH / 2 - (if compact then 6 else 22 * unit)
 	local titlePx = math.round(if compact then cardH * 0.088 else 68 * unit)
-	local titleY = emblemPx * 0.56 + titlePx * 0.62
+	local titleY = emblemPx * 0.435 + titlePx * 0.62
 	-- The note is the hero: from close under the title to behind Continue, and wide out of the card
 	-- on both sides. Its foot is bare paper there, and the signature stands clear at the right.
 	local noteTop = titleY + titlePx * 0.56
@@ -167,14 +168,14 @@ function IntroPlan.layout(w: number, h: number): Layout
 		titlePx = titlePx,
 		titleY = titleY,
 		emblemPx = emblemPx,
-		emblemY = emblemPx * 0.06,
+		emblemY = emblemPx * -0.045,
 		buttonW = math.round(if compact then noteW * 0.45 else 390 * unit),
 		buttonH = buttonH,
 		buttonY = buttonY,
-		env = math.min(h * (if compact then 0.92 else 0.88), w * 0.62),
-		envFoot = h * 0.77,
+		env = math.min(h * 0.97, w * 0.64),
+		envFoot = h * 0.785,
 		callPx = math.round(math.clamp(h * 0.074, 24, 88)),
-		callY = h * 0.857,
+		callY = h * 0.866,
 	}
 end
 
@@ -370,7 +371,7 @@ function IntroPlan.unroll(p: number): (number, number)
 	local q = if p < 0.8 then 0.82 * (p / 0.8) ^ 1.7 else 0.82 + 0.18 * MotionPlan.easeOut((p - 0.8) / 0.2)
 	return q, math.sqrt(1 - q * 0.92)
 end
-IntroPlan.ROLLED = 0.2 -- the roll's thickness when all of the note is on it, as a share of its height
+IntroPlan.ROLLED = 0.18 -- the roll's thickness when all of the note is on it, as a share of its height
 
 -- The key: thrown up out of the picture by the burst, then down into its corner. p over its fall.
 -- Returns how far it still has to come (1..0, a little past), its turn in degrees and its size.
@@ -454,7 +455,7 @@ IntroPlan.CUE = {
 	party = { voice = "whoosh", pitch = 1.2, gain = 0.4 },
 	card = { voice = "thump", pitch = 0.9, gain = 0.5 },
 	emblem = { voice = "note", pitch = 1, gain = 0.3 },
-	hat = { voice = "tick", pitch = 1, gain = 0.4 },
+	star = { voice = "tick", pitch = 1.6, gain = 0.3 },
 	unroll = { voice = "whoosh", pitch = 1.4, gain = 0.34 },
 	hang = { voice = "thump", pitch = 1.2, gain = 0.45 },
 	key = { voice = "clink", pitch = 1, gain = 0.7 },
