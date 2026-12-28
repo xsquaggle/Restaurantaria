@@ -856,9 +856,11 @@ function AwningRestore.start(o: Options): any
 		end
 		local top: number
 		box, top = o.look(e, L.window)
-		wall.Size = UDim2.new(1, 400, 0, math.max(0, top + 200))
-		fall.Position = UDim2.fromOffset(-200, top)
-		fall.Size = UDim2.new(1, 400, 0, math.max(0, 70 * cloth.k / 0.42) * e)
+		-- (The band starts on the wall: end to end, a hairline of the painting's edge showed.)
+		local rim = math.floor(top) + 2
+		wall.Size = UDim2.new(1, 400, 0, math.max(0, rim + 200))
+		fall.Position = UDim2.fromOffset(-200, rim - 2)
+		fall.Size = UDim2.new(1, 400, 0, math.max(0, 70 * cloth.k / 0.42) * e + 2)
 		floor.Size = UDim2.new(1, 400, 0, (200 + viewSize().Y * 0.3) * e)
 		if not reveal then
 			o.soften(AwningRestore.SOFT * e)
