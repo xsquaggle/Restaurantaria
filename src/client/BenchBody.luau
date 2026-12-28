@@ -14,7 +14,7 @@ local Ui = require(script.Parent.Ui)
 
 local BenchBody = {}
 
-BenchBody.PICTURES = { "bnc_hero", "bnc_polish", "bnc_glow", "bnc_rivet", "fx_contact_shadow" }
+BenchBody.PICTURES = { "bnc_hero", "bnc_polish", "bnc_light", "bnc_glow", "bnc_rivet", "fx_contact_shadow" }
 for _, part in BenchPlan.PARTS do
 	table.insert(BenchBody.PICTURES, part.art)
 	table.insert(BenchBody.PICTURES, part.art .. "_dirty")
@@ -158,6 +158,8 @@ function BenchBody.new(parent: Instance, z: number): Body
 		g.Position = UDim2.fromScale(x, y)
 		g.Size = UDim2.fromScale(BenchPlan.RIVET * size, BenchPlan.RIVET * size / P.aspect)
 		g.Rotation = turn
+		-- Those through the frames go in from the side: only their outer half stays in sight.
+		g.ZIndex = if i <= 4 and size < 1.6 and math.abs(x - BenchPlan.RIVETS[i].x) < 0.09 then 1 else 9
 		g.ImageTransparency = clear
 	end
 
@@ -166,6 +168,11 @@ function BenchBody.new(parent: Instance, z: number): Body
 	local polish = image("bnc_polish", frame, 4)
 	polish.Visible = false
 	local lit = Ui.new("UIGradient", { Rotation = 14, Parent = polish })
+	-- The light that travels over it: the bench's own shape, in warm white.
+	local ray = image("bnc_light", frame, 5)
+	ray.ImageColor3 = Theme.Light.spark
+	ray.Visible = false
+	local beam = Ui.new("UIGradient", { Rotation = 14, Parent = ray })
 
 	local squash, tilt, up = 0, 0, 0
 	function self.stand(x: number, foot: number, w: number, pose: BenchPlan.Pose)
@@ -197,7 +204,9 @@ function BenchBody.new(parent: Instance, z: number): Body
 	end
 	function self.light(at: number?, rest: number)
 		polish.Visible = at ~= nil or rest > 0
+		ray.Visible = at ~= nil
 		if at then
+			beam.Transparency = band(at, 0)
 			lit.Transparency = band(at, rest)
 		else
 			lit.Transparency = NumberSequence.new(1 - rest)

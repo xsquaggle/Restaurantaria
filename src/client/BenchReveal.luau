@@ -372,8 +372,10 @@ function BenchReveal.show(o: Options): Card
 					cue("star", ({ 1, 9 / 8, 5 / 4, 3 / 2 })[i])
 				end)
 			end
+			-- And the bench lights the room: rays open behind it, before there is any card.
 			run("halo", 0.45, function(p)
 				body.halo(0.8 * MotionPlan.easeOut(p))
+				rays.setLevel(0.75 * MotionPlan.easeOut(p))
 			end)
 		end },
 		{ at = T.room, run = function(instant)
@@ -412,7 +414,8 @@ function BenchReveal.show(o: Options): Card
 				swell = MotionPlan.pop(p, 0.978, 1.03)
 			end)
 			run("glory", M.gloryIn, function(p)
-				glory(MotionPlan.easeOut(p))
+				rays.setLevel(0.75 + 0.25 * p)
+				edge.setLevel(MotionPlan.easeOut(p))
 			end)
 		end },
 		-- The frame it reaches its size: the thump, the paper and the bubbles, all on it.

@@ -68,8 +68,8 @@ BenchPlan.BUILD = {
 	parts = { frameL = 0.54, frameR = 0.68, seatB = 0.84, seatF = 0.97, back = 1.13 } :: { [string]: number },
 	-- The rivets go in quicker and quicker: a drum roll that lands on the celebration.
 	rivets = { 1.35, 1.46, 1.555, 1.635, 1.70, 1.755 },
-	crouch = 1.80, -- the whole bench gathers itself...
-	drop = 1.96, -- ...and drops: the celebration's clock starts here
+	crouch = 1.87, -- the whole bench gathers itself...
+	drop = 2.03, -- ...and drops: the celebration's clock starts here
 }
 -- The strikes' notes, rising: five pieces, then six rivets up the scale to the octave.
 BenchPlan.NOTES = {
@@ -168,7 +168,8 @@ BenchPlan.SWEEP = {
 	boards = { "back", "seatB", "seatF" },
 	cells = 18, -- a board's dirt, along its length
 	reach = 0.062, -- the bristles' half-length along the wood
-	deep = 0.055, -- and how far above and below the hand they touch
+	deep = 0.040, -- and how far above and below the hand they clean
+	wide = 0.064, -- what lies a little further is still carried along
 	clean = 1.7, -- a pass cleans this many times over in its middle, so one good stroke is enough
 	enough = 0.70, -- share of a board swept before it finishes itself
 	leavesLeft = 0.34, -- and at most this share of its leaves still on it
@@ -230,13 +231,13 @@ function BenchPlan.field(compact: boolean): Field
 		local half = part.w * loose.size / 2
 		local deep = part.h * BenchPlan.PICTURE.aspect * loose.size / 2
 		local dust = table.create(S.cells, 1)
-		local n = if i == 1 then (if compact then 13 else 18) else (if compact then 9 else 12)
+		local n = if i == 1 then (if compact then 17 else 23) else (if compact then 11 else 15)
 		boards[i] = { index = i, x = loose.x, y = loose.y, half = half, deep = deep, tilt = math.rad(loose.tilt), dust = dust, leaves = n, done = false }
 		for k = 1, n do
-			local along = ((k - 0.5) / n * 2 - 1) * 0.93 + rng:NextNumber(-0.03, 0.03)
-			local over = (if k % 2 == 0 then 0.42 else -0.42) + rng:NextNumber(-0.3, 0.3)
+			local along = ((k - 0.5) / n * 2 - 1) * 0.95 + rng:NextNumber(-0.055, 0.055)
+			local over = (if k % 2 == 0 then 0.40 else -0.40) + rng:NextNumber(-0.42, 0.42)
 			local kind = if k % 9 == 5 then 7 elseif k % 7 == 3 then 8 else (k * 5 + i * 2) % BenchPlan.LEAVES.leaf + 1
-			local r = (if compact then 0.043 else 0.037) * rng:NextNumber(0.86, 1.14) * (if kind == 8 then 0.68 elseif kind == 7 then 0.86 else 1)
+			local r = (if compact then 0.044 else 0.039) * rng:NextNumber(0.78, 1.2) * (if kind == 8 then 0.68 elseif kind == 7 then 0.86 else 1)
 			local lx, ly = along * half, over * deep
 			local c, s = math.cos(boards[i].tilt), math.sin(boards[i].tilt)
 			table.insert(leaves, {
@@ -316,12 +317,14 @@ function BenchPlan.brush(field: Field, x0: number, y0: number, x1: number, y1: n
 			end
 		end
 		for _, l in field.leaves do
-			if l.state == "on" then
+			local b = field.boards[l.board]
+			local _, over = BenchPlan.onBoard(b, bx, by)
+			if l.state == "on" and math.abs(over) < b.deep + 0.022 then
 				local rx, ry = l.x - bx, l.y - by
 				local ahead = rx * ux + ry * uy
 				local aside = -rx * uy + ry * ux
 				-- What the bristles meet is carried to just in front of them.
-				if math.abs(aside) < S.deep + l.r * 0.45 and ahead > -S.reach * 0.5 and ahead < S.reach * 0.62 + l.r * 0.4 then
+				if math.abs(aside) < S.wide + l.r * 0.45 and ahead > -S.reach * 0.5 and ahead < S.reach * 0.62 + l.r * 0.4 then
 					local to = S.reach * 0.62 + l.r * 0.4
 					l.x += ux * (to - ahead)
 					l.y += uy * (to - ahead)
@@ -338,6 +341,23 @@ function BenchPlan.brush(field: Field, x0: number, y0: number, x1: number, y1: n
 		n += 1
 	end
 	return dirt, n
+end
+
+-- A leaf thrown off the floor when the bench lands beside it, `t` seconds on: where it is from
+-- where it lay, how far it has turned, and nil once it is away. Each has its own way up.
+BenchPlan.SCATTER = { life = 0.95, fade = 0.62, drag = 2.5, fall = 1.35 }
+function BenchPlan.scattered(leaf: Leaf, t: number): (number?, number, number, number)
+	local C = BenchPlan.SCATTER
+	if t >= C.life then
+		return nil, 0, 0, 0
+	end
+	local a, b = (leaf.phase * 7.13) % 1, (leaf.phase * 3.77) % 1
+	local side = if leaf.x < 0 then -1 else 1
+	-- Mostly up and away from the bench; a few blow across behind it.
+	local way = math.rad(-90 + side * (-38 + 112 * a))
+	local speed = 0.85 + 1.35 * b
+	local slow = (1 - math.exp(-C.drag * t)) / C.drag
+	return math.cos(way) * speed * slow + 0.022 * math.sin(6 * t + leaf.phase), math.sin(way) * speed * slow + C.fall * t * t * 0.5, side * (220 + 380 * b) * slow, math.clamp((t - C.fade) / (C.life - C.fade), 0, 1)
 end
 
 -- Every leaf, `dt` seconds on. `landed` hears each one that reaches the floor (which side, how hard).
@@ -527,9 +547,9 @@ function BenchPlan.jolt(t: number): (number, number, number)
 		if s >= 0 and s < 0.6 then
 			local way = BenchPlan.STRIKE[name]
 			local ring = math.exp(-11 * s) * math.sin(2 * math.pi * 4.6 * s)
-			x += way.x * 0.011 * ring
-			y += way.y * 0.011 * ring
-			squash += math.max(0, way.y) * 0.026 * ring
+			x += way.x * 0.017 * ring
+			y += way.y * 0.015 * ring
+			squash += math.max(0, way.y) * 0.042 * ring
 		end
 	end
 	for i, at in BenchPlan.BUILD.rivets do
@@ -537,8 +557,8 @@ function BenchPlan.jolt(t: number): (number, number, number)
 		if s >= 0 and s < 0.4 then
 			local ring = math.exp(-15 * s) * math.sin(2 * math.pi * 7 * s)
 			local side = BenchPlan.RIVETS[i].side
-			x -= side * (if i <= 4 then 0.0055 else 0.001) * ring
-			squash += (if i > 4 then 0.010 else 0.004) * ring
+			x -= side * (if i <= 4 then 0.0085 else 0.002) * ring
+			squash += (if i > 4 then 0.018 else 0.006) * ring
 		end
 	end
 	return x, y, squash

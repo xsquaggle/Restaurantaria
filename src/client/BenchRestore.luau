@@ -317,7 +317,7 @@ function BenchRestore.start(o: Options): any
 
 	-- ------------------------------------------------------------------ the leaves
 	local field = BenchPlan.field(L.compact)
-	type Shown = { leaf: BenchPlan.Leaf, gui: ImageLabel, under: ImageLabel, born: number, blownAt: number?, bx: number, by: number, bvx: number, bvy: number }
+	type Shown = { leaf: BenchPlan.Leaf, gui: ImageLabel, under: ImageLabel, born: number, blownAt: number?, bx: number, by: number }
 	local shown: { Shown } = {}
 	local leafArt = Art.has("awn_leaves")
 	for i, l in field.leaves do
@@ -332,7 +332,7 @@ function BenchRestore.start(o: Options): any
 		local under = one("Shade", 1)
 		under.ImageColor3 = Theme.Light.shadow
 		under.ImageTransparency = 0.72
-		shown[i] = { leaf = l, gui = one("Leaf", 2), under = under, born = 0.16 + 0.34 * ((i * 0.6180339) % 1), blownAt = nil, bx = 0, by = 0, bvx = 0, bvy = 0 }
+		shown[i] = { leaf = l, gui = one("Leaf", 2), under = under, born = 0.16 + 0.34 * ((i * 0.6180339) % 1), blownAt = nil, bx = 0, by = 0 }
 	end
 	-- Boards give under the brush and hop when they are done: a small spring each.
 	local dips: { { y: number, v: number, want: number, tilt: number } } = {}
@@ -351,20 +351,16 @@ function BenchRestore.start(o: Options): any
 			local turn = l.turn
 			if s.blownAt then
 				-- Thrown off the floor by the bench: up, out, and away on the air.
-				local q = (at - s.blownAt) / 0.62
-				if q >= 1 then
+				local dx, dy, spin, fade = BenchPlan.scattered(l, math.max(0, at - s.blownAt))
+				if not dx then
 					l.state = "gone"
 					g.Visible, s.under.Visible = false, false
 					continue
 				end
-				local t = q * 0.62
-				local slow = (1 - math.exp(-2.6 * t)) / 2.6
-				local x = s.bx + s.bvx * slow + 0.02 * math.sin(7 * t + l.phase)
-				local y = s.by + s.bvy * slow + 0.9 * t * t
-				local p = toScreen(x, y)
+				local p = toScreen(s.bx + dx, s.by + dy)
 				g.Position = UDim2.fromOffset(p.X, p.Y)
-				g.Rotation = turn + (if s.bvx < 0 then -1 else 1) * 420 * slow
-				g.ImageTransparency = math.clamp((q - 0.62) / 0.38, 0, 1)
+				g.Rotation = turn + spin
+				g.ImageTransparency = fade
 				s.under.Visible = false
 				continue
 			end
@@ -419,9 +415,6 @@ function BenchRestore.start(o: Options): any
 				else
 					s.blownAt = at + 0.05 * math.abs(math.sin(l.phase * 3))
 					s.bx, s.by = l.x, l.y - l.lift
-					local side = if l.x < 0 then -1 else 1
-					s.bvx = side * (0.35 + 0.95 * math.abs(math.sin(l.phase)))
-					s.bvy = -0.75 - 0.75 * math.abs(math.cos(l.phase * 2))
 					s.gui.ZIndex = 5
 				end
 			end
@@ -577,7 +570,7 @@ function BenchRestore.start(o: Options): any
 		elseif phase == "open" then
 			skipButton.frame.Visible = false
 			body.whole(true)
-			body.stand(L.x, L.floor, L.benchW, NONE)
+			body.stand(L.x, L.floor, L.benchW * (if reduced then 1 else 1.05), NONE)
 			reveal = BenchReveal.show({
 				parent = root,
 				scratch = scratch,
@@ -913,7 +906,9 @@ function BenchRestore.start(o: Options): any
 			if reduced then
 				jx, jy, squash, pose = 0, 0, 0, NONE
 			end
-			body.stand(L.x + jx * L.benchW, L.floor, L.benchW, { y = pose.y + jy, squash = pose.squash - squash, tilt = pose.tilt })
+			-- The view leans in a little while it comes together.
+			local near = 1 + 0.05 * MotionPlan.easeInOut(math.clamp(t / B.drop, 0, 1))
+			body.stand(L.x + jx * L.benchW, L.floor, L.benchW * near, { y = pose.y + jy, squash = pose.squash - squash, tilt = pose.tilt })
 			body.shadow(0.42 * math.clamp((t - B.parts.frameL) / 0.3, 0, 1))
 			local scale = L.w / L.benchW
 			for i, part in BenchPlan.PARTS do
@@ -1038,6 +1033,6 @@ function BenchRestore.start(o: Options): any
 end
 
 -- How warm the soft room is behind the loose pieces.
-BenchRestore.WARM = 0.34
+BenchRestore.WARM = 0.20
 
 return BenchRestore
