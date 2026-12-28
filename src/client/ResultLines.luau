@@ -15,6 +15,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage.Shared
 local Config = require(Shared.Config)
 local Recipes = require(Shared.Recipes)
+local CutAdvice = require(script.Parent.CutAdvice)
 
 local ResultLines = {}
 
@@ -44,6 +45,10 @@ export type Model = {
 	-- What the first note explains (ResultLines.lead): "held", "make", "bake", "cut" or
 	-- "wait"; nil for a perfect pizza.
 	lead: string?,
+	-- Why the cut lost points, when it did (CutAdvice): shown beside the first note, or in its
+	-- place when the cut is the decisive mistake (ResultLines.said).
+	cut: string?,
+	cutTag: string?, -- the costliest of them in two or three words, for the receipt's Cut row
 }
 
 -- A held grade's note reads "<problem>: grade held to N" (or "Make held to N"). Astra r14:
@@ -217,6 +222,17 @@ end
 ResultLines.STAYS_UNTIL_DISMISSED = false
 ResultLines.REOPENS = true
 
+-- What the card and the receipt say, from the model: the order's one advice, and the cut's own
+-- reason (Lawson, 28 Dec 2026: the cut result should "explain what went wrong ... rather than
+-- only showing the score"). When the cut is the decisive mistake its reason is the advice, so
+-- it is never said twice. "" for none.
+function ResultLines.said(model: any): (string, string)
+	if model.cut and model.lead == "cut" then
+		return model.cut, ""
+	end
+	return if model.notes and model.notes[1] then model.notes[1] else "", model.cut or ""
+end
+
 -- cheeseSay: the cheese group's line for this pizza (see CHEESE_GROUP), or nil.
 function ResultLines.model(result: any, label: string, cheeseSay: string?): Model
 	local r = result
@@ -323,6 +339,8 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 		service = if split then r.wait.score else nil,
 		coins = paid,
 		lead = lead,
+		cut = CutAdvice.line(r.cut),
+		cutTag = CutAdvice.tag(r.cut),
 	}
 end
 

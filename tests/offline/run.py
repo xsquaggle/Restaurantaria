@@ -33,6 +33,7 @@ DEFAULT_CHECKS = [
     "tests/cut_feel_check.luau",
     "tests/cut_branch_check.luau",
     "tests/cut_leniency_check.luau",
+    "tests/cut_advice_check.luau",
     "tests/make_check.luau",
     "tests/flour_gauge_check.luau",
     "tests/make_step_cell_check.luau",

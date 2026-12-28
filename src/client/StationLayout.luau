@@ -404,6 +404,21 @@ StationLayout.LADLE_CONTACT = { x = 0.49963, y = 0.74373 }
 StationLayout.LADLE_POUR, StationLayout.LADLE_SPREAD = 25, -10
 StationLayout.SCOOP_CONTACT = { x = 0.5, y = 0.35 }
 StationLayout.SCOOP_TILT = -20
+-- Where the scoop lies while nobody holds it (Lawson, 28 Dec 2026: "could the scoop be visible
+-- beforehand"): its bowl in the hollow the crock's picture has in its flour, its handle out over
+-- the rim, away from the dough. `x`, `y` are the bowl's middle from the crock's middle, as shares
+-- of the crock's drawn side; the turn is a little further round than in the hand.
+StationLayout.SCOOP_REST = { x = 0.1, y = -0.06, tilt = -35 }
+-- The bowl's middle and the handle's end from the crock's middle, px, for a crock drawn `side`
+-- across and a scoop drawn on a `canvas` square.
+StationLayout.SCOOP_HANDLE_END = 0.94 -- down the scoop's canvas
+function StationLayout.scoopRest(side: number, canvas: number): { x: number, y: number, tilt: number, endX: number, endY: number }
+	local R = StationLayout.SCOOP_REST
+	local a = math.rad(R.tilt)
+	local reach = (StationLayout.SCOOP_HANDLE_END - StationLayout.SCOOP_CONTACT.y) * canvas
+	local x, y = side * R.x, side * R.y
+	return { x = x, y = y, tilt = R.tilt, endX = x - reach * math.sin(a), endY = y + reach * math.cos(a) }
+end
 
 -- The pizza on an oven rack: the share of the window it spans and how much flatter than round
 -- it is drawn for the oven's perspective. Common to every pizza (Astra r14: frame the oven

@@ -727,6 +727,9 @@ end
 -- What a cut that misses the centre by centreRamp or more takes off the layout (unchanged since
 -- slice 1; 7b-2 only ramps it in).
 local CENTRE_STEP = 0.25
+-- A cut of this score or less always gives a reason (Lawson, 28 Dec 2026: "My cut score was 61; I
+-- don't know exactly what caused it"), even when no one fault cost enough for a note.
+local REASON_FROM = 85
 function Scoring.cut(slices: number, lines: { Cut }, S: PrepGeometry.Mat2?): Grade
 	local cfg = Config.Cut
 	local dough = S or Scoring.ROUND
@@ -867,26 +870,60 @@ function Scoring.cut(slices: number, lines: { Cut }, S: PrepGeometry.Mat2?): Gra
 	local unevenCost = scoreOf(layoutOf(countScore, 1, centre), quality, wrongCount) - score
 	local wobbleCost = scoreOf(layout, qualityStraight, wrongCount) - score
 	local shortCost = scoreOf(layout, qualityComplete, wrongCount) - score
+	-- The same faults as the notes, as numbers for the client's wording (CutAdvice), with what
+	-- each cost, the costliest first. The score and the notes are unchanged by it. Two rules of
+	-- its own: a wrong number of cuts is always there (on a score near 0 it costs little more),
+	-- and a score of REASON_FROM or less always has a reason, the largest there is.
+	local faults: { { kind: string, count: number, cost: number, of: number? } } = {}
+	local function fault(kind: string, count: number, cost: number, of: number?)
+		table.insert(faults, { kind = kind, count = count, cost = math.floor(cost * 10 + 0.5) / 10, of = of })
+	end
+	if wrongCount then
+		fault("count", n, countCost, needed)
+	end
 	if wrongCount and countCost >= cfg.noteMinPoints then
 		-- Cuts made against cuts needed: a freehand path need not make exactly 2 x cuts slices.
 		table.insert(notes, string.format("Made %d cut%s, the order needed %d", n, if n == 1 then "" else "s", needed))
 	end
 	if offCentre > 0 and centreCost >= cfg.noteMinPoints then
+		fault("centre", offCentre, centreCost)
 		table.insert(notes, string.format("%d cut%s missed the centre", offCentre, if offCentre == 1 then "" else "s"))
 	end
 	if #angles > 1 and unevenCost >= cfg.noteMinPoints then
+		fault("uneven", n, unevenCost)
 		table.insert(notes, "Slices were uneven sizes")
 	end
 	if crooked > 0 and wobbleCost >= cfg.noteMinPoints then
+		fault("wobble", crooked, wobbleCost)
 		table.insert(notes, string.format("%d cut%s wobbled off a straight line", crooked, if crooked == 1 then "" else "s"))
 	end
 	if short > 0 and shortCost >= cfg.noteMinPoints then
+		fault("short", short, shortCost)
 		table.insert(notes, string.format("%d cut%s stopped short of the crust", short, if short == 1 then "" else "s"))
 	end
+	if #faults == 0 and math.floor(score + 0.5) <= REASON_FROM then
+		local most = math.max(centreCost, unevenCost, wobbleCost, shortCost)
+		if most == wobbleCost then
+			fault("wobble", crooked, most)
+		elseif most == unevenCost then
+			fault("uneven", n, most)
+		elseif most == shortCost then
+			fault("short", short, most)
+		else
+			fault("centre", offCentre, most)
+		end
+	end
+	local order = table.clone(faults)
+	table.sort(faults, function(a, b)
+		if a.cost ~= b.cost then
+			return a.cost > b.cost
+		end
+		return (table.find(order, a) :: number) < (table.find(order, b) :: number)
+	end)
 	return {
 		score = math.floor(score + 0.5),
 		notes = notes,
-		detail = { layout = math.floor(layout * 100 + 0.5), path = math.floor(quality * 100 + 0.5), cuts = perCut },
+		detail = { layout = math.floor(layout * 100 + 0.5), path = math.floor(quality * 100 + 0.5), cuts = perCut, faults = faults },
 	}
 end
 

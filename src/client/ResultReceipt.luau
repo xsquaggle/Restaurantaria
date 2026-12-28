@@ -24,6 +24,7 @@ local AvatarFace = require(script.Parent.AvatarFace)
 local GradeRing = require(script.Parent.GradeRing)
 local Motion = require(script.Parent.Motion)
 local MotionPlan = require(script.Parent.MotionPlan)
+local ResultLines = require(script.Parent.ResultLines)
 local ServeSequence = require(script.Parent.ServeSequence)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
@@ -324,6 +325,23 @@ function ResultReceipt.build(parent: Instance, size: Vector2, model: any, look: 
 			ZIndex = 10,
 			Parent = r,
 		})
+		if row.kind == "cut" and model.cutTag then
+			-- What cost the cut its points, beside its score (Lawson, 28 Dec 2026).
+			local before = iconW + px(6) + math.ceil(valueSize * 0.56 * #row.name) + px(8)
+			Ui.text({
+				Name = "Reason",
+				Text = model.cutTag,
+				FontFace = Theme.Font.body,
+				TextSize = smallSize,
+				TextColor3 = MUTED,
+				TextWrapped = false,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				Position = UDim2.fromOffset(before, 0),
+				Size = UDim2.new(1, -(before + math.ceil(valueSize * 0.6 * #row.value) + px(6)), 1, 0),
+				ZIndex = 10,
+				Parent = r,
+			})
+		end
 		if i < #rowsData then
 			Ui.new("Frame", {
 				Name = "Rule",
@@ -368,10 +386,11 @@ function ResultReceipt.build(parent: Instance, size: Vector2, model: any, look: 
 	end
 	-- Two lines must fit: on the smallest receipt (a 360 px high phone) they take the 14 px
 	-- floor and a pixel or two of the cream above and below.
+	local advice = ResultLines.said(model)
 	local noteSize = if footH >= valueSize * 2.4 then valueSize else smallSize
 	Ui.text({
 		Name = "Text",
-		Text = model.notes[1] or "Perfect!",
+		Text = if advice ~= "" then advice else "Perfect!",
 		FontFace = Theme.Font.bodyBold,
 		TextSize = noteSize,
 		TextColor3 = ESPRESSO,

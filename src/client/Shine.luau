@@ -633,10 +633,11 @@ export type TossOptions = {
 	seed: number, -- the same toss every time
 	life: number?,
 	delay: number?,
+	art: { string }?, -- pieces of food instead of coins, in turn: they tumble rather than flip
 }
 
 -- Small coins (icon_coin) tossed up out of a centre: each flies its own arc under gravity,
--- spinning about its upright axis, and fades as it falls.
+-- spinning about its upright axis, and fades as it falls. With `art`, those pictures.
 function Shine.toss(pr: Owner, host: Instance, o: TossOptions)
 	local rng = Random.new(o.seed)
 	local spread = math.rad(o.spread or 150)
@@ -661,7 +662,8 @@ function Shine.toss(pr: Owner, host: Instance, o: TossOptions)
 			ZIndex = o.z,
 			Parent = holder,
 		})
-		Art.apply(image, "icon_coin")
+		local art = o.art
+		Art.apply(image, if art then art[(i - 1) % #art + 1] else "icon_coin")
 		local scale = Ui.new("UIScale", { Scale = 0.001, Parent = holder })
 		-- Evenly across the fan, centred straight up, with a little jitter.
 		local a = -math.pi / 2 - spread / 2 + spread * (i - 0.5) / o.count + rng:NextNumber(-0.12, 0.12)
@@ -675,9 +677,13 @@ function Shine.toss(pr: Owner, host: Instance, o: TossOptions)
 			local x, y = MotionPlan.arc(q * life, vx, vy, o.gravity)
 			holder.Position = o.at + UDim2.fromOffset(x, y)
 			scale.Scale = 0.35 + 0.65 * MotionPlan.easeOut(math.min(q / 0.15, 1))
-			local w = math.abs(math.cos(2 * math.pi * (turns * q + phase)))
-			image.Size = UDim2.fromScale(math.max(w, 0.1), 1)
-			image.ImageColor3 = WHITE:Lerp(o.edge, (1 - w) * 0.55)
+			if art then
+				image.Rotation = 360 * (phase + (if vx < 0 then -0.6 else 0.6) * turns * q)
+			else
+				local w = math.abs(math.cos(2 * math.pi * (turns * q + phase)))
+				image.Size = UDim2.fromScale(math.max(w, 0.1), 1)
+				image.ImageColor3 = WHITE:Lerp(o.edge, (1 - w) * 0.55)
+			end
 			image.ImageTransparency = if q < 0.6 then 0 else ((q - 0.6) / 0.4) ^ 1.3
 		end, function()
 			image.ImageTransparency = 1
