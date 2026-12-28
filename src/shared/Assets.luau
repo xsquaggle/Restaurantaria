@@ -454,6 +454,9 @@ local Assets = {
 	awn_parts = "rbxassetid://92686973225988",
 	awn_emblem = "rbxassetid://107843404146682",
 	awn_leaves = "rbxassetid://75398049907281",
+	-- Astra's four candy bubbles behind a restored thing's card (1024 px, cells of 512), made
+	-- see-through by tools/awning/bubbles.py. The awning and the bench both use them.
+	fx_party_bubbles = "rbxassetid://139463459014581",
 	-- Bench Restored (28 Dec 2026): Blender renders of the approved bench model, art/bench
 	-- (tools/bench), and Astra's emblem and hand brush. Uploaded with Lawson's yes the same day.
 	bnc_emblem = "rbxassetid://132161101981789",

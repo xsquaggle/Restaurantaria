@@ -35,7 +35,7 @@ local TITLE = "AWNING RESTORED!"
 local WHITE = Theme.Colour.white
 local HALF = UDim2.fromScale(0.5, 0.5)
 local MIDDLE = Vector2.new(0.5, 0.5)
-AwningReveal.PICTURES = { "rst_bubble", "fx_party_bubbles", "fx_confetti_atlas", "awn_emblem", "awn_leaves", "ar68_day_team", "ar66_fx_dust", "ui_panel_summary", "fx_oven_glow", "fx_sparkle", "fx_select_ring", "fx_contact_shadow", "ui_button_primary_idle", "ui_button_primary_pressed" }
+AwningReveal.PICTURES = { "fx_party_bubbles", "fx_confetti_atlas", "awn_emblem", "awn_leaves", "ar68_day_team", "ar66_fx_dust", "ui_panel_summary", "fx_oven_glow", "fx_sparkle", "fx_select_ring", "fx_contact_shadow", "ui_button_primary_idle", "ui_button_primary_pressed" }
 
 export type Options = {
 	parent: GuiObject, -- a layer that fills the screen

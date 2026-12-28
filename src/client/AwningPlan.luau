@@ -534,7 +534,6 @@ end
 
 AwningPlan.BUBBLES = { cols = 2, cell = 512 } -- fx_party_bubbles: four colours, 2 by 2
 AwningPlan.PARTY = {
-	clear = 0.16, -- how see-through a bubble is
 	breathe = 2.8, -- seconds a breath of the bubbles takes
 	depth = 0.05, -- and how much they grow with it
 	pulse = 0.55, -- seconds a beat's swell takes to pass through one

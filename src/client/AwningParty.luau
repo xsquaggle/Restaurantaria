@@ -8,8 +8,7 @@
 -- Where everything is comes from AwningPlan.PARTY and its functions; this only draws it, from one
 -- `step`, so a tap that hurries the card on leaves the paper falling.
 --
--- Art: Astra's confetti atlas (fx_confetti_atlas) and, for the bubbles, fx_party_bubbles, asked of
--- Astra. Until it is uploaded they are her soap bubble (rst_bubble) tinted from inside.
+-- Art, all Astra's: the confetti atlas (fx_confetti_atlas) and four candy bubbles (fx_party_bubbles).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -22,7 +21,7 @@ local Ui = require(script.Parent.Ui)
 
 local AwningParty = {}
 
-AwningParty.PICTURES = { "fx_confetti_atlas", "fx_party_bubbles", "rst_bubble", "fx_oven_glow", "fx_select_ring", "fx_sparkle" }
+AwningParty.PICTURES = { "fx_confetti_atlas", "fx_party_bubbles", "fx_oven_glow", "fx_select_ring", "fx_sparkle" }
 
 export type Party = {
 	burst: () -> (), -- the card has just reached its size: paper and bubbles come out from behind it
@@ -34,39 +33,25 @@ export type Party = {
 
 local MIDDLE = Vector2.new(0.5, 0.5)
 local WHITE = Theme.Colour.white
+local SHEET = AwningPlan.BUBBLES
 
 function AwningParty.new(parent: GuiObject, L: AwningPlan.CardLayout, view: Vector2, inset: number, reduced: boolean): Party
 	local P = AwningPlan.PARTY
 	local gone = 0
 
 	-- ---------------------------------------------------------------- the bubbles
-	type Bubble = { spot: AwningPlan.Bubble, gui: GuiObject, scale: UIScale, parts: { { gui: GuiObject, rest: number, prop: string } }, poppedAt: number, x: number, y: number, size: number }
+	type Bubble = { spot: AwningPlan.Bubble, gui: ImageLabel, scale: UIScale, rest: number, poppedAt: number, x: number, y: number, size: number }
 	local air = Ui.new("Frame", { Name = "Bubbles", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Visible = false, Parent = parent })
-	local sheet = Art.has("fx_party_bubbles")
 	local bubbles: { Bubble } = {}
 	for i, spot in AwningPlan.bubbles(L, view.X, view.Y, inset) do
 		local px = math.round(spot.r * 2)
-		local gui = Ui.new("Frame", { Name = "Bubble", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(spot.x, spot.y), Size = UDim2.fromOffset(px, px), ZIndex = 3, Parent = air })
-		local parts = {}
-		local function part(name: string, share: number, colour: Color3, rest: number): ImageLabel
-			local made = Ui.new("ImageLabel", { Name = name, BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(share, share), ImageColor3 = colour, ImageTransparency = rest, ZIndex = 3, Parent = gui })
-			Art.apply(made, name)
-			table.insert(parts, { gui = made, rest = rest, prop = "ImageTransparency" })
-			return made
-		end
-		if sheet then
-			local ball = part("fx_party_bubbles", 1, WHITE, P.clear + 0.1 * spot.far)
-			local S = AwningPlan.BUBBLES
-			ball.ImageRectSize = Vector2.new(S.cell, S.cell)
-			ball.ImageRectOffset = Vector2.new((spot.kind - 1) % S.cols * S.cell, (spot.kind - 1) // S.cols * S.cell)
-		else
-			-- The oven's glow round them read as heat: the colour stays inside the skin.
-			local tint = Ui.new("Frame", { Name = "Tint", BackgroundColor3 = Theme.Party[spot.kind], BackgroundTransparency = 0.5, BorderSizePixel = 0, AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.93, 0.93), ZIndex = 3, Parent = gui })
-			Ui.round().Parent = tint
-			table.insert(parts, { gui = tint, rest = 0.5, prop = "BackgroundTransparency" })
-			part("rst_bubble", 1, WHITE, 0.05)
-		end
-		bubbles[i] = { spot = spot, gui = gui, scale = Motion.scale(gui), parts = parts, poppedAt = -10, x = spot.x, y = spot.y, size = 1 }
+		-- One of Astra's four (tools/awning/bubbles.py made them see-through); a far one is fainter.
+		local rest = 0.1 * spot.far
+		local gui = Ui.new("ImageLabel", { Name = "Bubble", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(spot.x, spot.y), Size = UDim2.fromOffset(px, px), ImageColor3 = WHITE, ImageTransparency = rest, ZIndex = 3, Parent = air })
+		Art.apply(gui, "fx_party_bubbles")
+		gui.ImageRectSize = Vector2.new(SHEET.cell, SHEET.cell)
+		gui.ImageRectOffset = Vector2.new((spot.kind - 1) % SHEET.cols * SHEET.cell, (spot.kind - 1) // SHEET.cols * SHEET.cell)
+		bubbles[i] = { spot = spot, gui = gui, scale = Motion.scale(gui), rest = rest, poppedAt = -10, x = spot.x, y = spot.y, size = 1 }
 	end
 
 	-- ---------------------------------------------------------------- the paper
@@ -167,9 +152,7 @@ function AwningParty.new(parent: GuiObject, L: AwningPlan.CardLayout, view: Vect
 		fade = function(n)
 			gone = n
 			for _, b in bubbles do
-				for _, p in b.parts do
-					(p.gui :: any)[p.prop] = 1 - (1 - p.rest) * (1 - n)
-				end
+				b.gui.ImageTransparency = 1 - (1 - b.rest) * (1 - n)
 			end
 		end,
 	}

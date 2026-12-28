@@ -8,9 +8,7 @@
 -- It knows nothing of what was restored: the caller gives the card's box. The awning's own copy
 -- (AwningParty) has the same feel; whichever lands second can use this one.
 --
--- Art: Astra's confetti atlas (fx_confetti_atlas) and, for the bubbles, fx_party_bubbles, asked of
--- Astra by the awning. Until it is uploaded they are her soap bubble (rst_bubble) over a soft
--- tinted glow.
+-- Art, all Astra's: the confetti atlas (fx_confetti_atlas) and four candy bubbles (fx_party_bubbles).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -23,12 +21,11 @@ local Ui = require(script.Parent.Ui)
 
 local RestoreParty = {}
 
-RestoreParty.PICTURES = { "fx_confetti_atlas", "fx_party_bubbles", "rst_bubble", "fx_oven_glow", "fx_select_ring", "fx_sparkle" }
-RestoreParty.SHEET = { cols = 2, cell = 512 } -- fx_party_bubbles: four colours, 2 by 2
+RestoreParty.PICTURES = { "fx_confetti_atlas", "fx_party_bubbles", "fx_oven_glow", "fx_select_ring", "fx_sparkle" }
+local SHEET = { cols = 2, cell = 512 } -- fx_party_bubbles: four colours, 2 by 2
 
 -- The numbers. PROPOSALS until Lawson has seen them move.
 RestoreParty.PLAN = {
-	clear = 0.16, -- how see-through a bubble is
 	breathe = 2.8, -- seconds a breath of the bubbles takes
 	depth = 0.05, -- and how much they grow with it
 	pulse = 0.55, -- seconds a beat's swell takes to pass through one
@@ -207,30 +204,18 @@ function RestoreParty.new(parent: GuiObject, L: Card, view: Vector2, inset: numb
 	local P = RestoreParty.PLAN
 	local gone = 0
 
-	type Bit = { spot: Bubble, gui: GuiObject, scale: UIScale, parts: { { gui: ImageLabel, rest: number } }, poppedAt: number, x: number, y: number, size: number }
+	type Bit = { spot: Bubble, gui: ImageLabel, scale: UIScale, rest: number, poppedAt: number, x: number, y: number, size: number }
 	local air = Ui.new("Frame", { Name = "Bubbles", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), ZIndex = 3, Visible = false, Parent = parent })
-	local sheet = Art.has("fx_party_bubbles")
 	local bubbles: { Bit } = {}
 	for i, spot in RestoreParty.bubbles(L, view.X) do
 		local px = math.round(spot.r * 2)
-		local gui = Ui.new("Frame", { Name = "Bubble", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(spot.x, spot.y), Size = UDim2.fromOffset(px, px), ZIndex = 3, Parent = air })
-		local parts = {}
-		local function part(name: string, share: number, colour: Color3, rest: number): ImageLabel
-			local made = Ui.new("ImageLabel", { Name = name, BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(share, share), ImageColor3 = colour, ImageTransparency = rest, ZIndex = 3, Parent = gui })
-			Art.apply(made, name)
-			table.insert(parts, { gui = made, rest = rest })
-			return made
-		end
-		if sheet then
-			local ball = part("fx_party_bubbles", 1, WHITE, P.clear + 0.1 * spot.far)
-			local S = RestoreParty.SHEET
-			ball.ImageRectSize = Vector2.new(S.cell, S.cell)
-			ball.ImageRectOffset = Vector2.new((spot.kind - 1) % S.cols * S.cell, (spot.kind - 1) // S.cols * S.cell)
-		else
-			part("fx_oven_glow", 1.02, Theme.Party[spot.kind], 0.35)
-			part("rst_bubble", 1, WHITE:Lerp(Theme.Party[spot.kind], 0.25), 0.15)
-		end
-		bubbles[i] = { spot = spot, gui = gui, scale = Motion.scale(gui), parts = parts, poppedAt = -10, x = spot.x, y = spot.y, size = 1 }
+		-- One of Astra's four (tools/awning/bubbles.py made them see-through); a far one is fainter.
+		local rest = 0.1 * spot.far
+		local gui = Ui.new("ImageLabel", { Name = "Bubble", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(spot.x, spot.y), Size = UDim2.fromOffset(px, px), ImageColor3 = WHITE, ImageTransparency = rest, ZIndex = 3, Parent = air })
+		Art.apply(gui, "fx_party_bubbles")
+		gui.ImageRectSize = Vector2.new(SHEET.cell, SHEET.cell)
+		gui.ImageRectOffset = Vector2.new((spot.kind - 1) % SHEET.cols * SHEET.cell, (spot.kind - 1) // SHEET.cols * SHEET.cell)
+		bubbles[i] = { spot = spot, gui = gui, scale = Motion.scale(gui), rest = rest, poppedAt = -10, x = spot.x, y = spot.y, size = 1 }
 	end
 
 	type Flying = { throw: Paper, gui: ImageLabel }
@@ -327,9 +312,7 @@ function RestoreParty.new(parent: GuiObject, L: Card, view: Vector2, inset: numb
 		fade = function(n)
 			gone = n
 			for _, b in bubbles do
-				for _, p in b.parts do
-					p.gui.ImageTransparency = 1 - (1 - p.rest) * (1 - n)
-				end
+				b.gui.ImageTransparency = 1 - (1 - b.rest) * (1 - n)
 			end
 		end,
 	}
