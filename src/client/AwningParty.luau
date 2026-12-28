@@ -61,9 +61,9 @@ function AwningParty.new(parent: GuiObject, L: AwningPlan.CardLayout, view: Vect
 			ball.ImageRectOffset = Vector2.new((spot.kind - 1) % S.cols * S.cell, (spot.kind - 1) // S.cols * S.cell)
 		else
 			-- The oven's glow round them read as heat: the colour stays inside the skin.
-			local tint = Ui.new("Frame", { Name = "Tint", BackgroundColor3 = Theme.Party[spot.kind], BackgroundTransparency = 0.62, BorderSizePixel = 0, AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.93, 0.93), ZIndex = 3, Parent = gui })
+			local tint = Ui.new("Frame", { Name = "Tint", BackgroundColor3 = Theme.Party[spot.kind], BackgroundTransparency = 0.5, BorderSizePixel = 0, AnchorPoint = MIDDLE, Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.93, 0.93), ZIndex = 3, Parent = gui })
 			Ui.round().Parent = tint
-			table.insert(parts, { gui = tint, rest = 0.62, prop = "BackgroundTransparency" })
+			table.insert(parts, { gui = tint, rest = 0.5, prop = "BackgroundTransparency" })
 			part("rst_bubble", 1, WHITE, 0.05)
 		end
 		bubbles[i] = { spot = spot, gui = gui, scale = Motion.scale(gui), parts = parts, poppedAt = -10, x = spot.x, y = spot.y, size = 1 }

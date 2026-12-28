@@ -543,7 +543,7 @@ AwningPlan.PARTY = {
 local PIECES = { 1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4, 8, 9, 5, 7, 14, 15, 16, 15, 16, 3, 2, 10, 12 }
 -- In front of the awning's ends: only what reads as paper on both of its colours (red on red was a
 -- stain on the clean cloth).
-local FRONTS = { 2, 3, 15, 9, 8, 3, 15, 2, 9 }
+local FRONTS = { 2, 15, 8, 14, 3, 2, 15, 5, 4 }
 
 export type Bubble = { x: number, y: number, r: number, kind: number, far: number, dx: number, dy: number, phase: number }
 -- The bubbles: how far out each sits in the margin beside the card (0 at its edge, 1 at the
