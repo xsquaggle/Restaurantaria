@@ -2988,6 +2988,6 @@ do
 	Art.preload(names)
 end
 
-task.wait()
+Widgets.loadFonts(2)
 checkLandscape()
 buildLayout()

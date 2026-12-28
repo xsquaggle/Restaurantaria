@@ -76,6 +76,7 @@ export type Options = {
 	from: State?,
 	lens: (k: number) -> (), -- how much of its own view the room's camera shows
 	soften: (n: number) -> (), -- the room: 0 sharp, 1 as soft as behind a card
+	vivid: ((n: number) -> ())?, -- its colours: 0 as they are, 1 at their brightest, for the party
 	ready: () -> boolean, -- what lies under the black is ready to be seen
 	lift: () -> (), -- the black is about to lift
 	leaving: () -> (), -- Continue: the game's own screens may come back, under this one
@@ -183,12 +184,15 @@ function PeteIntro.show(o: Options): Card
 	local root = layer("Root", gui, 1)
 	-- ------------------------------------------------------------------ the room, the bars, the air
 	local veil = Ui.new("TextButton", { Name = "Veil", Text = "", AutoButtonColor = false, Modal = true, BackgroundColor3 = Theme.Light.warmRoom, BackgroundTransparency = 1, BorderSizePixel = 0, Size = FULL, ZIndex = Z.veil, Parent = root })
-	local softness = 0
+	local softness, party = 0, 0 -- how far the room is out of focus; how much of the party is on
 	local function room(n: number)
 		softness = n
 		o.soften(n)
-		veil.BackgroundTransparency = 1 - (Theme.Light.warmRoomStrength + 0.12) * n
+		veil.BackgroundTransparency = 1 - (Theme.Light.warmRoomStrength + 0.12 - IntroPlan.PARTY.veil * party) * n
 	end
+	-- The warm light behind everything, once the note hangs open.
+	local sun = Shine.glowShape(root, L.cardH * IntroPlan.PARTY.sun, WHITE, Z.rays, "fx_oven_glow")
+	sun.root.Position = UDim2.fromOffset(L.x, L.cardY)
 	local rays = Shine.rays(root, { at = UDim2.fromOffset(L.x, L.cardY), radius = L.cardH * 0.86, count = 16, colour = Theme.Light.ray, opacity = 0.42, width = 0.11, z = Z.rays })
 	rays.setLevel(0)
 	local bars: { Frame } = {}
@@ -218,22 +222,30 @@ function PeteIntro.show(o: Options): Card
 	end
 
 	local air = layer("Air", root, Z.air)
-	type Bit = { b: IntroPlan.Bubble, gui: ImageLabel, px: number, rest: number, poppedAt: number, x: number, y: number, size: number }
+	local lights: { { l: IntroPlan.Light, glow: Shine.Glow } } = {}
+	for i = 1, if L.compact then IntroPlan.PARTY.lightsCompact else IntroPlan.PARTY.lights do
+		local l = IntroPlan.light(i)
+		lights[i] = { l = l, glow = Shine.glowShape(air, l.r * 2 * H, Shine.GOLD, Z.air) }
+	end
+	type Bit = { b: IntroPlan.Bubble, gui: ImageLabel, px: number, rest: number, poppedAt: number, x: number, y: number, size: number, late: boolean }
 	local bubbles: { Bit } = {}
-	for i = 1, if L.compact then IntroPlan.BUBBLES.countCompact else IntroPlan.BUBBLES.count do
+	local early = if L.compact then IntroPlan.BUBBLES.countCompact else IntroPlan.BUBBLES.count
+	for i = 1, early + (if L.compact then IntroPlan.PARTY.bubblesCompact else IntroPlan.PARTY.bubbles) do
 		local b = IntroPlan.bubble(i, L.compact)
 		local px = math.max(16, b.r * 2 * H)
 		local rest = 0.3 - 0.26 * b.near
 		local made = image("fx_party_bubbles", air, Z.air, { Name = "Bubble", Visible = false, Size = UDim2.fromOffset(px, px), ImageTransparency = rest, ImageRectSize = Vector2.new(512, 512), ImageRectOffset = Vector2.new((b.kind - 1) % 2 * 512, (b.kind - 1) // 2 * 512) })
-		bubbles[i] = { b = b, gui = made, px = px, rest = rest, poppedAt = -10, x = 0, y = 0, size = 0 }
+		bubbles[i] = { b = b, gui = made, px = px, rest = rest, poppedAt = -10, x = 0, y = 0, size = 0, late = i > early }
 	end
+	local partyAt: number? = nil -- when the note hung open
 	local pulseAt, pulseBy, off = -10, 0, 0
 	local function pulse(strength: number)
 		pulseAt, pulseBy = Motion.now(), strength
 	end
 	local function float(now: number)
-		local t = now - began - T.bubbles
+		local first = now - began - T.bubbles
 		for _, bit in bubbles do
+			local t = if bit.late then (if partyAt then now - partyAt else -1) else first
 			if t < 0 and not reduced then
 				continue
 			end
@@ -248,17 +260,28 @@ function PeteIntro.show(o: Options): Card
 			bit.gui.Visible = size > 0.02
 			bit.gui.Position = UDim2.fromOffset(bit.x, bit.y)
 			bit.gui.Size = UDim2.fromOffset(bit.px * size, bit.px * size)
+			if not leaving then
+				bit.gui.ImageTransparency = bit.rest * (1 - IntroPlan.PARTY.clear * party)
+			end
 		end
+		for _, it in lights do
+			local x, y, level = IntroPlan.lightAt(it.l, if reduced then 0 else now)
+			it.glow.root.Position = UDim2.fromOffset(L.x + x * L.w / 2, y * H)
+			it.glow.set(0.85 + 0.15 * level, 1 - 0.5 * level * party)
+		end
+	end
+	local function burst(b: Bit)
+		b.poppedAt = Motion.now()
+		local where = UDim2.fromOffset(b.x, b.y)
+		Shine.ring(nil, air, { at = where, from = b.px * 0.8, to = b.px * 1.5, life = 0.3, colour = WHITE, peak = 0.3, z = Z.air })
+		Shine.twinkle(nil, air, { at = where, size = math.clamp(b.px * 0.7, 24, 90), colour = WHITE, halo = Shine.GOLD, z = Z.air, life = 0.4 })
 	end
 	-- A finger on a bubble.
 	local function burstBubble(at: Vector2): boolean
 		for i = #bubbles, 1, -1 do
 			local b = bubbles[i]
 			if b.size > 0.5 and (Vector2.new(b.x, b.y) - at).Magnitude <= math.max(24, b.px / 2) then
-				b.poppedAt = Motion.now()
-				local where = UDim2.fromOffset(b.x, b.y)
-				Shine.ring(nil, air, { at = where, from = b.px * 0.8, to = b.px * 1.5, life = 0.3, colour = WHITE, peak = 0.3, z = Z.air })
-				Shine.twinkle(nil, air, { at = where, size = math.clamp(b.px * 0.7, 24, 90), colour = WHITE, halo = Shine.GOLD, z = Z.air, life = 0.4 })
+				burst(b)
 				cue("call", 1.4)
 				return true
 			end
@@ -580,6 +603,16 @@ function PeteIntro.show(o: Options): Card
 	word.root.ZIndex = 3
 	word.root.Parent = button.body
 	local buttonGrow = Motion.scale(button.frame)
+	-- The gold light round the note itself: it is wider than the card, and hides the card's.
+	local rim = Shine.edgeGlow(root, { colour = Theme.Light.edge, opacity = 0.8, layers = if L.compact then 9 else 15, step = if L.compact then 3 else 5, z = Z.rays })
+	rim.root.Position, rim.root.Size, rim.root.Rotation = UDim2.fromOffset(L.x, L.noteY), UDim2.fromOffset(L.noteW * 0.97, L.noteH * 0.96), IntroPlan.TILT
+	rim.setCorner(L.noteH * 0.05)
+	rim.setLevel(0)
+	-- A light under Continue.
+	local invite = Shine.edgeGlow(top, { colour = Shine.GOLD, opacity = 0.75, layers = if L.compact then 6 else 9, step = if L.compact then 1.5 else 2.5, z = 6 })
+	invite.root.Position, invite.root.Size = button.frame.Position, button.frame.Size
+	invite.setCorner(L.buttonH / 2)
+	invite.setLevel(0)
 	local function sheen(peak: number)
 		Shine.sheen(nil, button.body, { life = 0.6, peak = peak, inset = Vector2.new(L.buttonH * 0.1, L.buttonH * 0.12), corner = UDim.new(0.5, 0), colour = Shine.WARM, z = 2, angle = 24 })
 	end
@@ -745,7 +778,7 @@ function PeteIntro.show(o: Options): Card
 			Shine.flash(nil, root, { life = 0.24, z = Z.air, peak = 0.4, colour = Theme.Light.flash })
 			Shine.ring(nil, root, { at = at, from = wide * 0.3, to = wide * 1.7, life = 0.5, colour = Shine.GOLD, peak = 0.05, z = Z.behind })
 			-- Two pops of paper: a hard one up, a wide one that hangs and drifts down.
-			for i, c in { { n = if L.compact then 40 else 66, speed = 3.9, life = 2.7, front = 0.5, width = 0.3 }, { n = if L.compact then 28 else 48, speed = 2.5, life = 3.4, front = 0.35, width = 0.5 } } do
+			for i, c in { { n = if L.compact then 40 else 66, speed = 3.9, life = 2.7, front = 0.5, width = 0.3 }, { n = if L.compact then 28 else 48, speed = 2.5, life = 3.4, front = 0.18, width = 0.5 } } do
 				Shine.confetti(nil, root, { at = at, width = wide * c.width, count = c.n, speed = H * c.speed, drag = 3.4, fall = H * 0.2, size = math.max(18, H * 0.05), life = c.life, back = Z.behind, front = Z.fx, frontShare = c.front, seed = 80 + i, room = mouth.Y * 1.5, art = "fx_confetti_atlas" })
 			end
 			Shine.burst(nil, fx, { at = at, count = 10, from = L.env * 0.12, to = L.env * 0.62, size = math.max(20, H * 0.055), colours = { Shine.GOLD, Shine.WARM }, halo = Shine.GOLD, z = Z.fx, seed = 5, life = 0.6, stagger = 0.06 })
@@ -902,6 +935,7 @@ function PeteIntro.show(o: Options): Card
 		-- The note hangs open.
 		{ at = R.land, run = function(instant)
 			hang(1, 0)
+			partyAt = Motion.now()
 			if instant or reduced then
 				return
 			end
@@ -998,6 +1032,11 @@ function PeteIntro.show(o: Options): Card
 			end
 			cue("button")
 			pop(buttonGrow, 0.4, 1.12, 0.4)
+			-- One more cheer, from both lower corners, behind the note.
+			for i, side in { -1, 1 } do
+				Shine.confetti(nil, root, { at = UDim2.fromOffset(L.x + side * L.w * 0.4, H * 1.02), width = L.w * 0.16, count = if L.compact then 16 else 26, speed = H * 4.4, drag = 3, fall = H * 0.17, size = math.max(18, H * 0.046), life = 4.2, back = Z.air, front = Z.air, frontShare = 0, seed = 90 + i, room = H * 0.95, art = "fx_confetti_atlas" })
+			end
+			pulse(0.9)
 		end },
 		-- The light goes to Continue, and everything comes to rest.
 		{ at = R.settle, run = function(instant)
@@ -1015,6 +1054,7 @@ function PeteIntro.show(o: Options): Card
 	}
 
 	-- At rest: something small now and then, never all at once, and never the words.
+	local sprinkled, cheered = 0, 0
 	local idle = {
 		{ first = 1.8, every = 3.9, run = function()
 			Motion.pop(button.press, 1, 1.045, 0.3)
@@ -1039,6 +1079,32 @@ function PeteIntro.show(o: Options): Card
 				crest.Rotation = 7 * math.sin(p * 4 * math.pi) * (1 - p)
 			end)
 			star(0.1)
+		end },
+		-- The title hops along, letter by letter.
+		{ first = 2.4, every = 6.1, run = function()
+			for i, grow in letters do
+				after((i - 1) * 0.035, function()
+					Motion.pop(grow, 1, 1.16, 0.36)
+				end)
+			end
+			for _, side in { -1, 1 } do
+				glint(top, UDim2.fromOffset(L.cardW / 2 + side * (titleW / 2 + titlePx * 0.1), L.titleY - titlePx * 0.4), titlePx * 0.8, if side < 0 then 0 else #letters * 0.035, 5)
+			end
+		end },
+		-- Paper goes on drifting down beside the note.
+		{ first = 0.6, every = 2.3, run = function()
+			sprinkled += 1
+			for i, side in { -1, 1 } do
+				Shine.confetti(nil, root, { at = UDim2.fromOffset(L.x + side * L.w * 0.36, H * 0.02), width = L.w * 0.24, count = if L.compact then 2 else 4, speed = H * 0.12, drag = 2, fall = H * 0.15, size = math.max(16, H * 0.04), life = 6.4, back = Z.air, front = Z.air, frontShare = 0, seed = 200 + sprinkled * 2 + i, art = "fx_confetti_atlas" })
+			end
+		end },
+		-- A bubble bursts for joy, now and then.
+		{ first = 2.9, every = 3.4, run = function()
+			cheered += 1
+			local b = bubbles[(cheered * 17) % #bubbles + 1]
+			if b.size > 0.5 and b.b.near > 0.35 and b.y > L.bar and b.y < H - L.bar and math.abs(b.x - L.x) > L.noteW / 2 then
+				burst(b)
+			end
 		end },
 	}
 	local due: { number } = {}
@@ -1122,6 +1188,42 @@ function PeteIntro.show(o: Options): Card
 			Shine.burst(nil, fx, { at = where, count = 6, from = size * 0.4, to = size * 1.2, size = math.max(16, size * 0.28), colours = { Shine.WARM, Shine.GOLD }, halo = Shine.GOLD, z = Z.fx, seed = 20, life = 0.45, stagger = 0.04 })
 		end
 		say(taps + 1)
+	end
+
+	-- ------------------------------------------------------------------------------ the party
+	-- Round the open note until Continue: warm light that breathes, and sparkles along the edges.
+	local sparkAt, sparks = 0, 0
+	local function celebrate(now: number)
+		local from = partyAt
+		if not from or leaving then
+			return
+		end
+		local P = IntroPlan.PARTY
+		party = if reduced then 1 else MotionPlan.easeOut(math.clamp((now - from) / P.rise, 0, 1))
+		local breath = if reduced then 0 else IntroPlan.breath(now)
+		sun.set(1 + 0.05 * breath, 1 - (P.sunLight + 0.1 * breath) * party)
+		if softness >= 1 then
+			room(1)
+		end
+		if o.vivid then
+			o.vivid(party)
+		end
+		if button.frame.Visible then
+			invite.setLevel((0.7 + 0.3 * breath) * party)
+		end
+		rim.setLevel((0.85 + 0.15 * breath) * party)
+		rays.setScale(1 + (P.reach - 1) * party)
+		if rested then
+			rays.setLevel(restGlory * (1 + (P.rays - 1) * party) * (1 + 0.14 * breath))
+			edge.setLevel(restGlory * P.edge * (1 + 0.14 * breath))
+		end
+		if reduced or hushed or now < sparkAt then
+			return
+		end
+		sparkAt = now + (if L.compact then P.sparkCompact else P.spark)
+		sparks += 1
+		local x, y, size = IntroPlan.sparkle(sparks, L)
+		Shine.twinkle(nil, fx, { at = UDim2.fromOffset(x, y), size = size, colour = if sparks % 2 == 0 then WHITE else Shine.WARM, halo = Shine.GOLD, z = Z.fx, life = 0.9, spin = if sparks % 4 < 2 then 45 else -45 })
 	end
 
 	-- ------------------------------------------------------------------------------ the clock
@@ -1213,6 +1315,7 @@ function PeteIntro.show(o: Options): Card
 		drawHand(now)
 		breathe(now)
 		float(now)
+		celebrate(now)
 		if not reduced then
 			rays.setTurn(MotionPlan.raysTurn(now, if openedAt and now - openedAt > R.card then now - openedAt - R.card else math.huge) % 360)
 		end
@@ -1291,9 +1394,17 @@ function PeteIntro.show(o: Options): Card
 			return
 		end
 		cue("leave")
-		local bright, soft = restGlory, softness
+		local soft, had = softness, party
 		run("glory", 0.2, function(p)
-			glory(bright * (1 - p))
+			rays.setLevel(restGlory * IntroPlan.PARTY.rays * (1 - p))
+			edge.setLevel(restGlory * IntroPlan.PARTY.edge * (1 - p))
+			party = had * (1 - p)
+			if o.vivid then
+				o.vivid(party)
+			end
+			rim.setLevel(0.85 * party)
+			sun.set(1, 1 - IntroPlan.PARTY.sunLight * party)
+			invite.setLevel(0.7 * party)
 		end)
 		if roll then
 			roll.Visible = true
@@ -1330,7 +1441,7 @@ function PeteIntro.show(o: Options): Card
 				o.lens(lens + (1 - lens) * q)
 				off = p * p * 1.4
 				for _, b in bubbles do
-					b.gui.ImageTransparency = 1 - (1 - b.rest) * (1 - math.clamp((p - 0.5) / 0.5, 0, 1))
+					b.gui.ImageTransparency = 1 - (1 - b.rest * (1 - IntroPlan.PARTY.clear)) * (1 - math.clamp((p - 0.5) / 0.5, 0, 1))
 				end
 			end, function()
 				air.Visible = false

@@ -466,6 +466,63 @@ end
 IntroPlan.TILT = -1.2 -- degrees the note hangs at
 IntroPlan.GLORY = 0.75 -- the light behind the card at rest
 
+-- ---------------------------------------------------------------------------------- the party
+
+-- Lawson, 28 Dec: the end "more lively, vibrant and celebratory... a warm glow, sparkling accents,
+-- and gently moving bubbles, while keeping the text and Continue button easy to read". It all
+-- plays round the note and never over it: from the note hanging open until Continue.
+IntroPlan.PARTY = {
+	rise = 1.1, -- seconds until it is all there
+	sun = 2.5, -- the glow behind the card, against the card's height
+	sunLight = 0.8, -- how much of its light it has at rest
+	beat = 3.1, -- light and bubbles breathe together
+	rays = 2.3, -- the beams behind the card, against GLORY...
+	reach = 1.45, -- ...and how much further they go
+	edge = 1.35, -- the glow along the card's edge, against GLORY
+	spark = 0.12, -- a sparkle every so many seconds
+	sparkCompact = 0.17,
+	lights = 16, -- soft gold lights among the bubbles
+	lightsCompact = 9,
+	bubbles = 16, -- more of them well up as the note opens
+	bubblesCompact = 8,
+	clear = 0.65, -- how much of the bubbles' see-through goes
+	veil = 0.2, -- how much of the pale veil over the room goes: its colours come up
+}
+-- The light's slow breath, -1..1.
+function IntroPlan.breath(now: number): number
+	return math.sin(2 * math.pi * now / IntroPlan.PARTY.beat)
+end
+-- The i-th sparkle: where on the screen (px) and how big (px). Two in three sit on the outline of
+-- the card and the note, a little outside it; the rest in the air beside them.
+function IntroPlan.sparkle(i: number, L: Layout): (number, number, number)
+	local a, b, c = (i * 0.6180339) % 1, (i * 0.7548776 + 0.31) % 1, (i * 0.5698402 + 0.13) % 1
+	local side = if i % 2 == 0 then 1 else -1
+	local top, foot = L.cardY - L.cardH / 2, L.cardY + L.cardH / 2
+	local px = L.h * (0.055 + 0.07 * c * c) * (if L.compact then 1.3 else 1)
+	if i % 3 == 0 then
+		local from = L.noteW / 2 + L.h * 0.07
+		return L.x + side * (from + (L.w / 2 - from) * b), L.bar + (L.h - 2 * L.bar) * a, px * 0.8
+	elseif i % 7 == 1 then
+		-- Along the card's top edge, clear of the emblem.
+		return L.x + side * L.cardW * (0.2 + 0.28 * b), top, px * 0.85
+	end
+	local y = top + (foot - top) * a
+	local onNote = math.abs(y - L.noteY) < L.noteH / 2
+	return L.x + side * ((if onNote then L.noteW else L.cardW) / 2 + L.h * 0.028 * b), y, px
+end
+export type Light = { lane: number, level: number, r: number, phase: number, speed: number }
+-- A soft light out of focus: like a bubble, slower, only in the air beside the note.
+function IntroPlan.light(i: number): Light
+	local a, b, c = (i * 0.7548776 + 0.4) % 1, (i * 0.6180339 + 0.1) % 1, (i * 0.5698402) % 1
+	return { lane = (if i % 2 == 0 then 1 else -1) * (0.5 + 0.5 * a), level = b, r = 0.05 + 0.1 * c, phase = i * 1.9, speed = 0.018 + 0.02 * a }
+end
+-- Where it is: x from the middle in half widths, y in screen heights, and its light (0..1).
+function IntroPlan.lightAt(l: Light, now: number): (number, number, number)
+	local span = 1 + 2 * l.r
+	local y = 1 + l.r - (l.level * span + now * l.speed) % span
+	return l.lane + 0.02 * math.sin(now * 0.5 + l.phase), y, 0.35 + 0.65 * math.sin(now * 0.9 + l.phase) ^ 2
+end
+
 -- ---------------------------------------------------------------------------------- the sounds
 
 IntroPlan.CUE = {

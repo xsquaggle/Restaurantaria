@@ -80,6 +80,9 @@ function IntroMoment.play(o: Options): Session
 	blur.Name = BLUR
 	blur.Size = 0
 	blur.Parent = Lighting
+	local colours = Instance.new("ColorCorrectionEffect")
+	colours.Name = BLUR .. "Colours"
+	colours.Parent = Lighting
 
 	-- Only what was hidden here is shown again.
 	local hidden: { Instance } = {}
@@ -163,6 +166,7 @@ function IntroMoment.play(o: Options): Session
 		lens(1)
 		unhide()
 		blur:Destroy()
+		colours:Destroy()
 		still()
 	end
 
@@ -196,6 +200,9 @@ function IntroMoment.play(o: Options): Session
 			lift = hide,
 			soften = function(n: number)
 				blur.Size = Theme.Light.blur * n
+			end,
+			vivid = function(n: number)
+				colours.Saturation, colours.Contrast = 0.3 * n, 0.05 * n
 			end,
 			leaving = function()
 				leaving = true

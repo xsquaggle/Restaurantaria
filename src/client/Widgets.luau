@@ -1809,6 +1809,28 @@ function Widgets.textWidth(scratch: TextLabel, text: string, font: Font, size: n
 	return math.ceil(w)
 end
 
+-- Waits for the house faces, `most` seconds at the longest. Until a face has come its lines are
+-- measured in the engine's own, and lettering set by those widths stays wrong for good: on a
+-- player's first visit the letter's title read "PIZZERIAUNLOCKED!".
+function Widgets.loadFonts(most: number)
+	local left = 0
+	for _, face in Theme.Font :: { [string]: Font } do
+		left += 1
+		task.spawn(function()
+			pcall(function()
+				local params = Instance.new("GetTextBoundsParams")
+				params.Text, params.Font, params.Size, params.Width = "Pete", face, 40, 1000
+				TextService:GetTextBoundsAsync(params)
+			end)
+			left -= 1
+		end)
+	end
+	local from = os.clock()
+	repeat
+		task.wait()
+	until left == 0 or os.clock() - from >= most
+end
+
 -- A hidden label to measure with, on `layer`; its Unit is the product of the scales above it.
 function Widgets.scratch(layer: GuiObject): TextLabel
 	local label = Ui.text({ Name = "Measure", Visible = false, TextWrapped = false, Size = UDim2.fromOffset(4000, 200), Parent = layer })

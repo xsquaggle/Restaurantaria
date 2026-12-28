@@ -199,6 +199,68 @@ for _, compact in { true, false } do
 	check("most float beside the card", clear > n * 0.6, true)
 end
 
+-- ---------------------------------------------------------------- the party at the end
+-- Lawson: "a warm glow, sparkling accents, and gently moving bubbles, while keeping the text and
+-- Continue button easy to read".
+for _, s in SCREENS do
+	local w, h = s[1], s[2]
+	local L = IntroPlan.layout(w, h)
+	local at = string.format(" (%dx%d)", w, h)
+	local top = L.cardY - L.cardH / 2
+	local titleW = L.cardW * 0.88
+	local function over(x: number, y: number, r: number, x0: number, y0: number, x1: number, y1: number): boolean
+		return x + r > x0 and x - r < x1 and y + r > y0 and y - r < y1
+	end
+	local onWords, onTitle, onButton, off, right, lit = 0, 0, 0, 0, 0, 0
+	local nx, ny = L.x - L.noteW / 2, L.noteY - L.noteH / 2
+	for i = 1, 200 do
+		local x, y, px = IntroPlan.sparkle(i, L)
+		local r = px * 0.25 -- its bright heart; the arms beyond it are hair thin
+		for _, b in { IntroPlan.WORDS.title, IntroPlan.WORDS.body } do
+			if over(x, y, r, nx + b[1] * L.noteW, ny + b[2] * L.noteH, nx + b[3] * L.noteW, ny + b[4] * L.noteH) then
+				onWords += 1
+			end
+		end
+		if over(x, y, r, L.x - titleW / 2, top + L.titleY - L.titlePx / 2, L.x + titleW / 2, top + L.titleY + L.titlePx / 2) then
+			onTitle += 1
+		end
+		if over(x, y, r, L.x - L.buttonW / 2, top + L.buttonY - L.buttonH / 2, L.x + L.buttonW / 2, top + L.buttonY + L.buttonH / 2) then
+			onButton += 1
+		end
+		off += if x < 0 or x > w or y < 0 or y > h then 1 else 0
+		right += if x > L.x then 1 else 0
+		lit += if math.abs(x - L.x) < L.noteW / 2 + h * 0.05 then 1 else 0
+	end
+	check("no sparkle on the letter's words" .. at, onWords, 0)
+	check("no sparkle on the title" .. at, onTitle, 0)
+	check("no sparkle on Continue" .. at, onButton, 0)
+	check("every sparkle is on the screen" .. at, off, 0)
+	check("as many left as right" .. at, right, 100)
+	check("most run along the card's outline" .. at, lit > 110, true)
+end
+do
+	local P = IntroPlan.PARTY
+	check("a small screen has fewer lights and bubbles", P.lightsCompact < P.lights and P.bubblesCompact < P.bubbles and P.sparkCompact > P.spark, true)
+	local low, high = 1, -1
+	for i = 0, 100 do
+		local b = IntroPlan.breath(i * P.beat / 100)
+		low, high = math.min(low, b), math.max(high, b)
+	end
+	near("the light breathes in", high, 1, 1e-2)
+	near("and out", low, -1, 1e-2)
+	near("and comes round", IntroPlan.breath(P.beat * 7), 0, 1e-6)
+	for i = 1, P.lights do
+		local l = IntroPlan.light(i)
+		for k = 0, 40 do
+			local x, y, a = IntroPlan.lightAt(l, k * 1.7)
+			check("a light keeps to the air beside the note", math.abs(x) > 0.46 and y > -0.2 and y < 1.2 and a >= 0.35 and a <= 1, true)
+		end
+		local _, y0 = IntroPlan.lightAt(l, 5)
+		local _, y1 = IntroPlan.lightAt(l, 5.05)
+		check("and drifts slowly", math.abs(y1 - y0) < 0.01 or math.abs(y1 - y0) > 1, true)
+	end
+end
+
 -- ---------------------------------------------------------------- the pictures
 do
 	local E = IntroPlan.ENVELOPE
