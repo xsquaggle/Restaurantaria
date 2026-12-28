@@ -358,7 +358,10 @@ function PeteIntro.show(o: Options): Card
 		end
 		local tremble = shake * (0.55 * math.sin(now * 47) + 0.45 * math.sin(now * 31 + 1))
 		local wide = 1 - body.give * IntroPlan.BODY.wide
-		wide0, tall0 = L.env * swell * wide, L.env * swell * (1 + body.give)
+		local beat = if openedAt then 0 else IntroPlan.beat(now - quiet, taps)
+		local B = IntroPlan.BEAT[math.min(taps, IntroPlan.TAPS - 1) + 1]
+		local size = L.env * swell * (1 + beat * B.swell)
+		wide0, tall0 = size * wide, size * (1 + body.give)
 		turn0 = body.tilt + tremble * 0.8 + spun
 		local foot = Vector2.new(L.x + tremble * H * 0.0016, L.envFoot - body.y * H + dropped)
 		local mid = foot - Vector2.new(0, (E.bottom - E.top) / 2 / E.size * tall0)
@@ -376,12 +379,12 @@ function PeteIntro.show(o: Options): Card
 			local mid = onEnvelope(E.size / 2, (E.top + E.bottom) / 2)
 			aura.root.Position, aura.root.Rotation = UDim2.fromOffset(mid.X, mid.Y), turn0
 			aura.root.Size = UDim2.fromOffset((E.right - E.left) / E.size * wide0, (E.bottom - E.top) / E.size * tall0)
-			aura.setLevel((0.5 + 0.7 * light + 0.1 * math.sin(now * 2.6)) * (1 - math.clamp(body.y / 0.3, 0, 1)))
+			aura.setLevel((0.5 + 0.7 * light + (0.15 + 0.35 * light) * beat) * (1 - math.clamp(body.y / 0.3, 0, 1)))
 		end
-		local down, over, lit = IntroPlan.flap(open)
+		local down, over, lit = IntroPlan.flap(open + beat * B.flap)
 		outside.Visible, lining.Visible = down > 0.01, over > 0.01
 		-- The open envelope is square at the shoulder, the closed one round: not before it shows.
-		inside.Visible = down < 0.78
+		inside.Visible = down < 0.6
 		outside.Size = UDim2.fromScale(1, (1 - foldAt) * down)
 		lining.Size = UDim2.fromScale(1, foldAt * over)
 		local shade = WHITE:Lerp(Theme.Light.fold, (1 - lit) / 0.26)
@@ -392,10 +395,10 @@ function PeteIntro.show(o: Options): Card
 			half.Position = UDim2.fromScale(0.5 + side * crack, 0.5 + side * crack * 0.25)
 			half.Rotation = side * crack * 90
 		end
-		local lift = math.clamp(open / IntroPlan.PEEK, 0, 1)
+		local lift = math.clamp((open + beat * B.flap) / IntroPlan.PEEK, 0, 1)
 		gap.Visible = lift > 0.02 and down > 0.3
 		gap.Size = UDim2.fromScale(1, (1 - foldAt) * (down + 0.1 * lift))
-		local flicker = light * (0.86 + 0.14 * math.sin(now * 13))
+		local flicker = light * (0.8 + 0.1 * math.sin(now * 13) + 0.3 * beat)
 		leak.set(0.86 + 0.05 * math.sin(now * 9), 1 - 0.75 * flicker)
 		beams.setLevel(if down > 0.02 then flicker else 0)
 		beams.setTurn(now * 14 % 360)

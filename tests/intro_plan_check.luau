@@ -116,6 +116,23 @@ do
 	check("shut", down == 1 and over == 0, true)
 	down, over = IntroPlan.flap(1)
 	check("open", down == 0 and over == 1, true)
+	-- Between the taps it beats, quicker and stronger with each.
+	check("a beat for every tap still to come", #IntroPlan.BEAT, IntroPlan.TAPS)
+	for i, B in IntroPlan.BEAT do
+		if type(i) == "number" then
+			local top = 0
+			for k = 0, 300 do
+				local up = IntroPlan.beat(k / 100, i - 1)
+				check("a beat stays within its size", up >= 0 and up <= 1, true)
+				top = math.max(top, up)
+			end
+			check("beat " .. i .. " is felt", top > 0.98, true)
+			near("beat " .. i .. " rests before the next", IntroPlan.beat(IntroPlan.BEAT.rest + B.every - 0.01, i - 1), 0, 0.02)
+			local before = IntroPlan.BEAT[i - 1]
+			check("beat " .. i .. " builds", not before or (B.every < before.every and B.swell > before.swell), true)
+		end
+	end
+	near("it rests after a touch", IntroPlan.beat(IntroPlan.BEAT.rest, 2), 0, 0)
 	-- Hard frames do not throw it.
 	local slow = IntroPlan.body(0.98)
 	for _ = 1, 40 do

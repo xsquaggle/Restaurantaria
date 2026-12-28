@@ -347,6 +347,28 @@ IntroPlan.TAP = {
 	{ high = 0.075, give = -5.4, tilt = 150, puff = 1.1, pulse = 0.9, light = 0.62, shake = 1 },
 }
 IntroPlan.NUDGE = { high = 0.014, give = -1.6, tilt = 42 }
+-- Between the taps it is not still: it beats like a heart, quicker and stronger the closer it is
+-- to bursting. One row per tap so far (0, 1, 2): seconds a beat, how much it swells and
+-- how far the flap gives with it.
+IntroPlan.BEAT = {
+	{ every = 1.25, swell = 0.012, flap = 0 },
+	{ every = 0.92, swell = 0.024, flap = 0 },
+	{ every = 0.62, swell = 0.036, flap = 0.05 },
+	rest = 0.3, -- after a touch it comes to rest first
+}
+-- How far a beat is up (0..1), t seconds after the last touch: a strong one and a soft one.
+function IntroPlan.beat(t: number, taps: number): number
+	local B = IntroPlan.BEAT[math.clamp(taps + 1, 1, #IntroPlan.BEAT)]
+	t -= IntroPlan.BEAT.rest
+	if t <= 0 then
+		return 0
+	end
+	local x = t % B.every
+	local function bump(from: number, life: number): number
+		return math.sin(math.pi * clamp01((x - from) / life)) ^ 2
+	end
+	return math.max(bump(0, 0.2), 0.55 * bump(0.17, 0.24))
+end
 IntroPlan.PEEK = 0.16 -- how far the flap stands off after the second tap (0 shut, 1 wide open)
 IntroPlan.CRACK = 0.05 -- how far the seal's halves are apart then, as a share of its size
 
