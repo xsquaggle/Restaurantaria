@@ -117,6 +117,7 @@ function TestStore.command(player: Player, value: any): string
 	local loaded = SaveService.load(player, target)
 	if session then
 		session.devForcedTip = nil
+		session.devTipRolls = nil
 		session.shift = ShiftService.newShift(player)
 	end
 	return "fake store, profile " .. loaded.status .. ", new shift"
@@ -134,6 +135,23 @@ function TestStore.forceTip(player: Player, value: any): string
 		return "no session"
 	end
 	session.devForcedTip = if type(value) == "number" then value else nil
+	return "ok"
+end
+
+-- value = { luck, size }, the two rolls (0 up to 1) every customer's tip is made with, or nil to
+-- roll normally: { 0, 0 } leaves the smallest tip, { 0, 0.999 } the largest, { 1, 0 } none. The
+-- grade, what the customer paid and owning the jar still count. Only on a test store.
+function TestStore.tipRolls(player: Player, value: any): string
+	local refusal = TestStore.guard(player)
+	if refusal then
+		return refusal
+	end
+	local session = ShiftService.sessions[player]
+	if not session then
+		return "no session"
+	end
+	local good = type(value) == "table" and type(value[1]) == "number" and type(value[2]) == "number"
+	session.devTipRolls = if good then { value[1], value[2] } else nil
 	return "ok"
 end
 

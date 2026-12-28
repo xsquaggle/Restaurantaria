@@ -281,6 +281,9 @@ if RunService:IsStudio() then
 			-- value = a number of coins every served order earns, or nil to score normally.
 			-- Lets a test see the tutorial bonus fire. This player only, on a test store only.
 			return TestStore.forceTip(player, value)
+		elseif command == "tipRolls" then
+			-- value = { luck, size }, the rolls of every customer's tip, or nil to roll normally.
+			return TestStore.tipRolls(player, value)
 		elseif command == "simulateLoadFailure" then
 			SaveService.simulateLoadFailure = value == true
 			return "ok"

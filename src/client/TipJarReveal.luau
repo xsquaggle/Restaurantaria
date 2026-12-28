@@ -6,14 +6,15 @@
 -- One clock, from the end of the swipe (TipJarPlan.REVEAL). A light crosses the clean glass, the
 -- jar gathers itself and goes off: its own shape in light runs out through the room and coins fly
 -- past. While it is still up in the air the panel springs in behind it, then the coin emblem and the
--- title; the jar comes down on the panel with its weight, four coins drop into it one by one, each a
--- note higher, and one jumps out again to stand beside the +1. The light goes to Continue, and
--- Continue sends the jar to its place at the end of the counter. Continue answers from the moment the
--- panel lands; a tap anywhere else goes straight to the resting frame.
+-- title; the jar comes down on the panel with its weight, and four coins drop into it one by one, each
+-- a note higher. Then what it is for: two happy customers roll out a banner with the words on it, and
+-- each tosses a coin up into the jar. The light goes to Continue, and Continue sends the jar to its
+-- place at the end of the counter. Continue answers from the moment the panel lands; a tap anywhere
+-- else goes straight to the resting frame.
 --
 -- Art: tja_* is the game's own tip jar (prop3d_tip_jar) rendered in Blender: the glass in two layers
 -- with its coins between them, the same jar grimy, its light and its blurred shape, and its coins.
--- rst_bubble and pizza_bake_regular are Astra's. Nothing here is drawn in code to stand in for them:
+-- The bubbles, the banner, the customers' faces and the confetti are Astra's. Nothing here is drawn in code to stand in for them:
 -- without the jar's pictures the moment is not played at all (TipJarReveal.available).
 
 local GuiService = game:GetService("GuiService")
@@ -33,10 +34,13 @@ local Widgets = require(script.Parent.Widgets)
 local TipJarReveal = {}
 
 local TITLE = "TIP JAR ACQUIRED!"
-local BENEFIT = "per pizza"
+local LINE, BOAST = "Customers can now", "leave you tips!"
+local STAR = { size = Vector2.new(128, 128), at = Vector2.new(256, 384) } -- the gold star on Astra's confetti sheet
+local GUEST_TILT = 8 -- degrees the two customers lean out at the banner's ends
 local NEEDS = { "tja_jar_front", "tja_jar_back", "tja_jar_dirty", "tja_jar_polish", "tja_jar_glow", "tja_coin_sheet", "tja_emblem_coin" }
-local MORE = { "rst_bubble", "rst_emblem_sponge", "pizza_bake_regular", "ui_tutorial_hand", "ui_panel_summary", "fx_flour_puff_sheet", "fx_oven_glow", "fx_sparkle", "fx_select_ring", "fx_contact_shadow", "ui_button_primary_idle", "ui_button_primary_pressed", "ui_button_secondary_idle" }
+local MORE = { "rst_bubble", "rst_emblem_sponge", "lvl_banner", "ui_patience_happy", "fx_confetti_atlas", "ui_tutorial_hand", "ui_panel_summary", "fx_flour_puff_sheet", "fx_oven_glow", "fx_sparkle", "fx_select_ring", "fx_contact_shadow", "ui_button_primary_idle", "ui_button_primary_pressed", "ui_button_secondary_idle" }
 local WHITE = Theme.Colour.white
+local THROUGH = Theme.Light.ray -- the coins in the jar, warmed: its green glass turned their gold lime
 local HALF = UDim2.fromScale(0.5, 0.5)
 local MIDDLE = Vector2.new(0.5, 0.5)
 local SHEET = TipJarPlan.SHEET
@@ -49,7 +53,6 @@ export type Options = {
 	parent: GuiObject, -- a layer that fills the screen
 	scratch: TextLabel,
 	jar: Jar, -- already on screen, clean
-	coins: number, -- what the jar pays per pizza
 	reduced: boolean,
 	from: Place, -- where the jar is as this starts
 	home: () -> Place, -- where the room's own jar stands
@@ -121,9 +124,9 @@ export type Jar = {
 	polish: (q: number) -> (), -- the light on the glass at a share of its way across
 	fall: (i: number, p: number, turns: number) -> (), -- coin i of the plan on its way in
 	rest: (i: number, hop: number) -> (), -- in its place; hop: how far above it (shares)
-	flip: (i: number, hop: number, turns: number) -> (), -- turning in the air over its place
+	tip: (i: number, x: number, y: number, turns: number) -> (), -- a customer's coin inside the glass, behind the pile
+	tipped: (i: number) -> (), -- it is among the others now
 	empty: () -> (),
-	fade: (n: number) -> (), -- 0 all there, 1 gone
 }
 
 local BAND = NumberSequence.new({ kp(0, 1), kp(0.36, 1), kp(0.5, 0), kp(0.64, 1), kp(1, 1) })
@@ -160,9 +163,15 @@ function TipJarReveal.jar(parent: Instance, z: number): Jar
 	local falling: { ImageLabel } = {}
 	for i, coin in TipJarPlan.COINS do
 		local x, y = TipJarPlan.cell(coin.cell)
-		lying[i] = image("tja_coin_sheet", inside, i, { Name = "Coin" .. i, Position = UDim2.fromScale(coin.x, coin.y), Size = UDim2.fromScale(coin.size, coin.size), ImageRectSize = CELL, ImageRectOffset = Vector2.new(x, y), Visible = false })
+		lying[i] = image("tja_coin_sheet", inside, i, { Name = "Coin" .. i, ImageColor3 = THROUGH, Position = UDim2.fromScale(coin.x, coin.y), Size = UDim2.fromScale(coin.size, coin.size), ImageRectSize = CELL, ImageRectOffset = Vector2.new(x, y), Visible = false })
 		local px = coin.wide / SHEET.coin
-		falling[i] = image("tja_coin_sheet", inside, i, { Name = "Fall" .. i, Size = UDim2.fromScale(px, px), ImageRectSize = CELL, Visible = false })
+		falling[i] = image("tja_coin_sheet", inside, i, { Name = "Fall" .. i, ImageColor3 = THROUGH, Size = UDim2.fromScale(px, px), ImageRectSize = CELL, Visible = false })
+	end
+
+	local tipped: { ImageLabel } = {}
+	for i in TipJarPlan.TIPS do
+		local px = TipJarPlan.TIP.wide / SHEET.coin
+		tipped[i] = image("tja_coin_sheet", inside, 1, { Name = "Tip" .. i, ImageColor3 = THROUGH, Size = UDim2.fromScale(px, px), ImageRectSize = CELL, Visible = false })
 	end
 
 	local S = TipJarPlan.SWIPE
@@ -233,24 +242,21 @@ function TipJarReveal.jar(parent: Instance, z: number): Jar
 			lying[i].Visible = true
 			lying[i].Position = UDim2.fromScale(coin.x, coin.y - hop)
 		end,
-		flip = function(i, hop, turns)
-			local coin = TipJarPlan.COINS[i]
-			lying[i].Visible = false
-			falling[i].Visible = true
-			falling[i].Position = UDim2.fromScale(coin.x, coin.y - hop)
-			falling[i].ImageRectOffset = Vector2.new(TipJarPlan.cell(TipJarPlan.frame(turns)))
+		tip = function(i, x, y, turns)
+			local coin = tipped[i]
+			coin.Visible = true
+			coin.Position = UDim2.fromScale(x, y)
+			coin.ImageRectOffset = Vector2.new(TipJarPlan.cell(TipJarPlan.frame(turns)))
+		end,
+		tipped = function(i)
+			tipped[i].Visible = false
 		end,
 		empty = function()
 			for i in lying do
 				lying[i].Visible, falling[i].Visible = false, false
 			end
-		end,
-		fade = function(n)
-			for _, layer in { back, front } do
-				layer.ImageTransparency = n
-			end
-			for _, coin in lying do
-				coin.ImageTransparency = n
+			for _, coin in tipped do
+				coin.Visible = false
 			end
 		end,
 	}
@@ -334,7 +340,7 @@ function TipJarReveal.show(o: Options): Card
 	edge.root.Size = UDim2.fromScale(1, 1)
 	edge.setCorner(45 * slice)
 	edge.setLevel(0)
-	local paper = image("ui_panel_summary", holder, 2, { Name = "Paper", ScaleType = Enum.ScaleType.Slice, SliceCenter = meta.slice, SliceScale = slice })
+	image("ui_panel_summary", holder, 2, { Name = "Paper", ScaleType = Enum.ScaleType.Slice, SliceCenter = meta.slice, SliceScale = slice })
 	-- A soft light behind the panel, and how strong all the light there is: the pulse rides on it
 	-- (step), so nothing that sets the level has to know of it.
 	local bloomPx = L.cardH * 1.5
@@ -368,38 +374,74 @@ function TipJarReveal.show(o: Options): Card
 		end
 	end
 
-	-- The benefit: a pizza, the gold +1, the coin that lands beside it, and what it is for.
+	-- What it is for (Lawson, 28 Dec 2026: "Customers can now leave you tips!", with "decorations
+	-- around the text, not just plain text"). The first words between two stars; the rest on the
+	-- house's green banner, with a happy customer at each end of it. The two roll apart as it
+	-- unrolls, so they uncover the words, and then they tip.
 	local reward = Ui.new("Frame", { Name = "Reward", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(L.cardW / 2, L.rewardY), Size = UDim2.fromOffset(L.cardW, L.rewardH), ZIndex = 4, Parent = holder })
-	local number = Widgets.lettering(o.scratch, "+" .. o.coins, L.numberPx, Theme.Lettering.number, "Bonus")
-	local labelW = Widgets.textWidth(o.scratch, BENEFIT, Theme.Font.display, L.labelPx)
-	local coinPx = math.round(L.numberPx * 0.98) -- the cell; the coin fills most of it
-	local gap = math.round(L.iconPx * 0.14)
-	local wordsW = math.max(number.w + coinPx * 1.02, labelW)
-	local left = (L.cardW - (L.iconPx + gap + wordsW)) / 2
-	local iconAt = UDim2.fromOffset(left + L.iconPx / 2, L.rewardH / 2)
-	local icon = Ui.new("Frame", { Name = "Icon", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = iconAt, Size = UDim2.fromOffset(L.iconPx, L.iconPx), Visible = false, ZIndex = 3, Parent = reward })
-	image("pizza_bake_regular", icon, 3, { ScaleType = Enum.ScaleType.Fit })
-	local iconGrow = Motion.scale(icon)
-	local iconGlow = Shine.glowShape(reward, math.round(L.iconPx * 1.9), WHITE, 1, "fx_oven_glow")
-	iconGlow.root.Position = iconAt
-	iconGlow.set(1, 1)
-	local wordsX = left + L.iconPx + gap + math.max(0, (wordsW - number.w - coinPx * 1.02) / 2)
-	local lineY = L.rewardH / 2 - L.labelPx * 0.62
-	local numberAt = UDim2.fromOffset(wordsX + number.w / 2, lineY)
-	number.root.Position = numberAt
-	number.root.Visible = false
-	number.root.ZIndex = 4
-	number.root.Parent = reward
-	local numberGrow = Motion.scale(number.root)
-	local purse = Vector2.new(wordsX + number.w + coinPx * 0.48, lineY + L.numberPx * 0.05)
-	local paid = image("tja_coin_sheet", reward, 5, { Name = "Paid", ImageRectSize = CELL, Position = UDim2.fromOffset(purse.X, purse.Y), Size = UDim2.fromOffset(coinPx, coinPx), Visible = false })
-	local paidGrow = Motion.scale(paid)
-	local label = Ui.text({ Name = "What", Text = BENEFIT, FontFace = Theme.Font.display, TextSize = L.labelPx, TextWrapped = false, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = MIDDLE, Position = UDim2.fromOffset(left + L.iconPx + gap + wordsW / 2, L.rewardH / 2 + L.numberPx * 0.49), Size = UDim2.fromOffset(labelW + 8, L.labelPx * 1.3), ZIndex = 4, Parent = reward })
+	local mid = L.cardW / 2
+	local lineAt = UDim2.fromOffset(mid, L.linePx * 0.52)
+	local lineW = Widgets.textWidth(o.scratch, LINE, Theme.Font.display, L.linePx)
+	local line = Ui.text({ Name = "Line", Text = LINE, FontFace = Theme.Font.display, TextSize = L.linePx, TextWrapped = false, TextTransparency = 1, TextXAlignment = Enum.TextXAlignment.Center, AnchorPoint = MIDDLE, Position = lineAt, Size = UDim2.fromOffset(lineW + 8, L.linePx * 1.3), ZIndex = 4, Parent = reward })
+	local lineGrow = Motion.scale(line)
+	local stars: { UIScale } = {}
+	for i, side in { -1, 1 } do
+		local px = L.linePx * 1.15 -- the cell; the star fills three quarters of it
+		stars[i] = Motion.scale(image("fx_confetti_atlas", reward, 4, { Name = "Star" .. i, ImageRectSize = STAR.size, ImageRectOffset = STAR.at, Position = lineAt + UDim2.fromOffset(side * (lineW / 2 + L.linePx * 0.82), 0), Size = UDim2.fromOffset(px, px), Rotation = side * 12, Visible = false }))
+	end
+	local bannerY = L.rewardH - L.bannerH / 2
+	local boastW = Widgets.textWidth(o.scratch, BOAST, Theme.Font.display, L.boastPx)
+	local ends = boastW / 2 + L.facePx * 0.6 -- the customers' middles, from the banner's
+	local bannerW = 2 * ends + L.facePx * 0.3
+	local bannerGlow = Shine.glowShape(reward, math.round(bannerW), WHITE, 1, "fx_oven_glow")
+	bannerGlow.root.Position = UDim2.fromOffset(mid, bannerY)
+	bannerGlow.root.Size = UDim2.fromOffset(bannerW * 1.3, L.bannerH * 2.5)
+	bannerGlow.set(1, 1)
+	local bannerMeta = Assets.Meta.levelBanner
+	-- A thick dark edge all round, as every other piece here has, a little deeper below.
+	local thick = math.max(2, L.bannerH * 0.055)
+	local function strip(name: string, tall: number, down: number, tint: Color3, z: number): ImageLabel
+		return Widgets.piece(name, "lvl_banner", bannerMeta, tall / (bannerMeta.height / bannerMeta.scale), { AnchorPoint = MIDDLE, Position = UDim2.fromOffset(mid, bannerY + down), ImageColor3 = tint, Visible = false, ZIndex = z, Parent = reward })
+	end
+	local bannerEdge = strip("BannerEdge", L.bannerH + 2 * thick, thick * 0.5, Theme.Lettering.stamp.outline, 1)
+	local banner = strip("Banner", L.bannerH, 0, Theme.Colour.praise, 2)
+	local function unroll(wide: number)
+		banner.Size = UDim2.fromOffset(wide, L.bannerH)
+		bannerEdge.Size = UDim2.fromOffset(wide + 2 * thick, L.bannerH + 2 * thick)
+	end
+	unroll(bannerW)
+	type Word = { x: number, root: Frame, grow: UIScale }
+	local boast: { Word } = {}
+	for i = 1, #BOAST do
+		local ch = string.sub(BOAST, i, i)
+		if ch ~= " " then
+			local letter = Widgets.lettering(o.scratch, ch, L.boastPx, Theme.Lettering.number, "Boast" .. i)
+			local x = Widgets.textWidth(o.scratch, string.sub(BOAST, 1, i), Theme.Font.display, L.boastPx) - Widgets.textWidth(o.scratch, ch, Theme.Font.display, L.boastPx) / 2 - boastW / 2
+			letter.root.Position = UDim2.fromOffset(mid + x, bannerY - L.bannerH * 0.02)
+			letter.root.ZIndex = 5
+			letter.root.Visible = false
+			letter.root.Parent = reward
+			table.insert(boast, { x = x, root = letter.root, grow = Motion.scale(letter.root) })
+		end
+	end
+	-- A customer: the face the game's guests wear when they are pleased. x: from the middle; hop: px up.
+	type Guest = { side: number, root: Frame, grow: UIScale, x: number, hop: number, turn: number }
+	local guests: { Guest } = {}
+	for i, tip in TipJarPlan.TIPS do
+		local face = Ui.new("Frame", { Name = "Customer" .. i, BackgroundTransparency = 1, AnchorPoint = MIDDLE, Size = UDim2.fromOffset(L.facePx, L.facePx), Visible = false, ZIndex = 6, Parent = reward })
+		image("fx_contact_shadow", face, 1, { Name = "Shade", ImageColor3 = Theme.Light.shadow, ImageTransparency = 0.6, Position = UDim2.fromScale(0.5, 0.94), Size = UDim2.fromScale(0.94, 0.2) })
+		image("ui_patience_happy", face, 2, { Name = "Face" })
+		guests[i] = { side = tip.side, root = face, grow = Motion.scale(face), x = ends, hop = 0, turn = 0 }
+	end
+	local function standGuest(g: Guest)
+		g.root.Position = UDim2.fromOffset(mid + g.side * g.x, bannerY - g.hop)
+		g.root.Rotation = g.side * (GUEST_TILT + g.turn)
+	end
 
 	-- The coin emblem on the panel's top edge.
 	local emblemAt = UDim2.fromOffset(L.cardW / 2, L.emblemY)
 	local emblem = Ui.new("Frame", { Name = "Emblem", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Position = emblemAt, Size = UDim2.fromOffset(L.emblemPx, L.emblemPx), Visible = false, ZIndex = 6, Parent = top })
-	local crest = image("tja_emblem_coin", emblem, 6)
+	image("tja_emblem_coin", emblem, 6)
 	local emblemGrow = Motion.scale(emblem)
 
 	local leave: () -> ()
@@ -481,7 +523,8 @@ function TipJarReveal.show(o: Options): Card
 		end
 		local rng = Random.new(seed)
 		for i = 1, count do
-			local close = i <= near
+			-- The near ones go out to both sides, never in a bunch.
+			local close = near > 0 and (i == 2 or i == count - 1 or (near > 2 and i == count // 2 - 2))
 			local a = math.rad(-90 + (i - 0.5 - count / 2) * (250 / count) + rng:NextNumber(-10, 10))
 			local far = reach * rng:NextNumber(0.75, 1.15) * (if close then 1.5 else 1)
 			local life = rng:NextNumber(0.85, 1.15)
@@ -532,7 +575,7 @@ function TipJarReveal.show(o: Options): Card
 		local g = Ui.new("Frame", { Name = "Bubble", BackgroundTransparency = 1, AnchorPoint = MIDDLE, Size = UDim2.fromOffset(px, px), Visible = false, ZIndex = if near > 0.5 then 3 else 2, Parent = drift })
 		local coin = if rich then image("tja_coin_sheet", g, 1, { Name = "Coin", Size = UDim2.fromScale(0.62, 0.62), ImageRectSize = CELL }) else nil
 		image("rst_bubble", g, 2, { ImageTransparency = if rich then 0 else 0.5 - 0.45 * near })
-		table.insert(drifts, { gui = g, scale = Motion.scale(g), coin = coin, px = px, lane = lane, level = level, near = near, speed = (20 + 34 * near) * math.max(0.5, S), phase = i * 1.7, popped = -1, x = 0, y = 0, shown = false })
+		table.insert(drifts, { gui = g, scale = Motion.scale(g), coin = coin, px = px, lane = TipJarPlan.lane(lane, view.X, L.titleMost / 2 + px * 0.4), level = level, near = near, speed = (20 + 34 * near) * math.max(0.5, S), phase = i * 1.7, popped = -1, x = 0, y = 0, shown = false })
 	end
 	local popRun, popAt = 0, 0
 	-- How far up its lap a bubble is at `now`, and which lap that is.
@@ -548,7 +591,7 @@ function TipJarReveal.show(o: Options): Card
 			b.shown = age > 0 and lap ~= b.popped
 			b.gui.Visible = b.shown
 			if b.shown then
-				local x = b.lane * view.X + math.sin(b.phase + now * 0.8) * (6 + 12 * b.near) * S
+				local x = b.lane + math.sin(b.phase + now * 0.8) * (6 + 12 * b.near) * S
 				local y = view.Y + b.px - gone
 				-- Out from behind the panel first, the near ones a little later.
 				local p = math.clamp((age - 0.12 * b.near) / C.thrown, 0, 1)
@@ -625,6 +668,93 @@ function TipJarReveal.show(o: Options): Card
 		end)
 	end
 
+	-- A star of the first line turns once round to its place, popping as it goes.
+	local function spinStar(star: UIScale, i: number, from: number, turns: number, life: number)
+		local picture = star.Parent :: ImageLabel
+		local rest = (if i == 1 then -1 else 1) * 12
+		pop(star, from, 1.25, life)
+		run("star" .. i, life, function(p)
+			picture.Rotation = rest + turns * (1 - MotionPlan.easeOut(p))
+		end)
+	end
+	-- Light along the banner, over its words.
+	local function shineBanner(peak: number)
+		Shine.sheen(nil, banner, { life = 0.6, peak = peak, inset = Vector2.new(L.bannerH * 0.06, L.bannerH * 0.06), corner = UDim.new(0.5, 0), colour = WHITE, z = 3, angle = 24 })
+	end
+
+	-- Customer i tips: down, up in a hop, and off the top of it goes a coin, over the rim and in
+	-- among the others. `grand`: the moment's own two, with more light than the later ones.
+	local function toss(i: number, grand: boolean)
+		local g, tip = guests[i], TipJarPlan.TIPS[i]
+		cue("toss")
+		run("hopping" .. i, T.hop + 0.34, function(p)
+			local t = p * (T.hop + 0.34)
+			local down = math.clamp(t / T.hop, 0, 1)
+			local air = math.clamp((t - T.hop) / 0.34, 0, 1)
+			g.hop = L.facePx * ((if air > 0 then 0.34 * math.sin(math.pi * air) else 0) - 0.07 * math.sin(math.pi * down))
+			g.turn = 14 * math.sin(math.pi * air)
+			g.grow.Scale = 1 - 0.09 * math.sin(math.pi * down) + 0.08 * math.sin(math.pi * air)
+			standGuest(g)
+		end, function()
+			g.hop, g.turn, g.grow.Scale = 0, 0, 1
+			standGuest(g)
+		end)
+		-- In front of the glass and behind the title, so it hides no word on its way over the rim.
+		local coin = image("tja_coin_sheet", root, 7, { Name = "Tip", ImageRectSize = CELL, Visible = false })
+		local from = Vector2.new(L.x + g.side * ends, L.cardY - L.cardH / 2 + L.rewardY - L.rewardH / 2 + bannerY - L.facePx * 0.45)
+		run("tip" .. i, T.hop + T.tossFor, function(p)
+			local q = math.clamp((p * (T.hop + T.tossFor) - T.hop) / T.tossFor, 0, 1)
+			if q <= 0 then
+				return
+			end
+			-- In the jar's own frame, so that it goes in even while the jar still rings.
+			local top = jar.at(P.mouth[1], TipJarPlan.TIP.top).Y
+			local mouth, rest = jar.at(P.mouth[1], P.mouth[2] - 0.06), jar.at(tip.x, tip.y)
+			local x, y, inside = TipJarPlan.tossed(q, from, top, mouth, rest)
+			local turns = 2.5 * (1 - q)
+			coin.Visible = not inside
+			if inside then
+				jar.tip(i, 0.5 + (x - L.x) / L.jar, P.base + (y - restFoot.Y) / L.jar, turns)
+				return
+			end
+			local px = L.jar * TipJarPlan.TIP.wide / SHEET.coin * (0.55 + 0.45 * math.min(1, q * 2.4))
+			coin.Position = UDim2.fromOffset(x, y)
+			coin.Size = UDim2.fromOffset(px, px)
+			coin.ImageRectOffset = Vector2.new(TipJarPlan.cell(TipJarPlan.frame(turns)))
+		end, function()
+			coin:Destroy()
+			jar.tipped(i)
+			if hushed or leaving then
+				return
+			end
+			cue("clink", tip.clink)
+			o.buzz("tick")
+			-- The pile takes it: the coin in front hops, and the jar rings.
+			wobble(if grand then 0.045 else 0.028, -g.side * 1.8, 0.55)
+			run("hop4", 0.28, function(p)
+				jar.rest(4, 0.045 * math.sin(math.pi * p) * (1 - p))
+			end)
+			local px = if grand then 96 * S else 66 * S
+			local at = point({ tip.x, 0.6 })
+			Shine.burst(nil, front, { at = at, count = if grand then 6 else 3, from = 16 * S, to = 150 * S, size = math.max(14, px * 0.55), colours = { Shine.GOLD, Shine.WARM }, halo = Shine.GOLD, z = 9, seed = 80 + i, life = 0.5, stagger = 0.04 })
+			glint(point({ P.mouth[1] + g.side * 0.16, P.mouth[2] }), math.max(24, px), 0)
+			if grand and i == #guests then
+				-- The last one: the whole panel lights up for it.
+				cue("payoff")
+				o.buzz("done")
+				run("flash", 0.2, function(p)
+					jar.flash(0.2 * (1 - p) ^ 2)
+				end)
+				run("surge", 0.6, function(p)
+					glory(1 + 0.35 * (1 - p))
+				end)
+				run("glow", 0.6, function(p)
+					bannerGlow.set(1.15 - 0.15 * MotionPlan.easeOut(p), 0.35 + 0.27 * MotionPlan.easeOut(p))
+				end)
+			end
+		end)
+	end
+
 	-- ------------------------------------------------------------------------------ the beats
 	-- Each runs once at its time. `instant`: a tap asked for the resting frame, so the beat only
 	-- sets how things end.
@@ -683,7 +813,6 @@ function TipJarReveal.show(o: Options): Card
 			echo(0.07, Theme.Light.gold, 2.7, 0.1, 0.62)
 			echo(0.15, Theme.Light.ray, 3.4, 0.25, 0.72)
 			Shine.flare(nil, root, { at = UDim2.fromOffset(here.X, here.Y), size = side * 1.5, from = 0.5, to = 2.6, life = 0.8, art = "fx_oven_glow", peak = 0.05, z = 3 })
-			Shine.ring(nil, root, { at = UDim2.fromOffset(here.X, here.Y), from = side * 0.7, to = side * 3.2, life = 0.6, colour = Shine.GOLD, peak = 0.05, z = 4 })
 			Shine.burst(nil, front, { at = UDim2.fromOffset(here.X, here.Y), count = if L.compact then 8 else 12, from = side * 0.35, to = side * 1.15, size = math.max(20, 84 * S), colours = { Shine.WARM, Shine.GOLD }, halo = Shine.GOLD, z = 9, seed = 5, life = 0.7, stagger = 0.08 })
 			spray(here, if L.compact then 9 else 14, side * 1.05, 118 * S, 21, if L.compact then 2 else 3)
 			run("glory", 0.3, function(p)
@@ -729,9 +858,6 @@ function TipJarReveal.show(o: Options): Card
 			end, function()
 				cardGrow.Scale, topGrow.Scale, holder.Rotation, top.Rotation, lift = 1, 1, 0, 0, 0
 			end)
-			run(paper, M.panelFade, function(p)
-				paper.ImageTransparency = 1 - p
-			end)
 			run("shade", 0.4, function(p)
 				jar.shade(P.shade * p)
 			end)
@@ -754,10 +880,10 @@ function TipJarReveal.show(o: Options): Card
 			-- Out over the room on both sides of a narrow panel, so its throw goes by the screen.
 			local k = view.X / 1104
 			local line = L.cardY - L.cardH * 0.28
-			Shine.confetti(nil, root, { at = UDim2.fromOffset(L.x, line), width = L.cardW, count = if L.compact then 40 else 60, speed = M.confettiSpeed * k * 1.5, drag = M.confettiDrag, fall = M.confettiFall * math.max(0.55, S * 1.15), size = math.max(13, M.confettiSize * S * 1.95), life = M.confettiLife * C.confetti, back = 4, front = 8, frontShare = 0.2, seed = 23, room = line + inset - 8 })
-			Shine.ring(nil, root, { at = UDim2.fromOffset(L.x, L.cardY), from = L.cardW * 0.9, to = L.cardH * 1.7, life = 0.6, colour = Shine.WARM, peak = 0.25, z = 3 })
+			Shine.confetti(nil, root, { at = UDim2.fromOffset(L.x, line), width = L.cardW, count = if L.compact then 52 else 84, speed = M.confettiSpeed * k * 1.7, drag = M.confettiDrag, fall = M.confettiFall * math.max(0.55, S * 1.15), size = math.max(15, M.confettiSize * S * 2.5), life = M.confettiLife * C.confetti, back = 4, front = 8, frontShare = 0.24, seed = 23, room = line + inset - 8, art = "fx_confetti_atlas" })
 		end },
-		-- The coin emblem spins in.
+		-- The coin emblem is stamped on, and swings upright. (A flip turned the pair of coins and
+		-- their sparkle into one thin sliver for a moment.)
 		{ at = T.emblem, run = function(instant)
 			emblem.Visible = true
 			if instant or reduced then
@@ -766,13 +892,11 @@ function TipJarReveal.show(o: Options): Card
 			cue("pop")
 			local px = L.emblemPx
 			pop(emblemGrow, M.emblemFrom, M.emblemPeak, M.emblemStamp)
-			run("spin", 0.7, function(p)
-				local width, shade = MotionPlan.flip(p, 2)
-				crest.Size = UDim2.fromScale(width, 1)
-				crest.ImageColor3 = WHITE:Lerp(Theme.Lettering.number.side, shade)
+			local at = Motion.now()
+			run("swing", 0.9, function(p)
+				emblem.Rotation = -32 * (1 - MotionPlan.sprung(Motion.now() - at, MotionPlan.SPRING.wobble)) * (1 - p)
 			end, function()
-				crest.Size = UDim2.fromScale(1, 1)
-				crest.ImageColor3 = WHITE
+				emblem.Rotation = 0
 			end)
 			Shine.ring(nil, holder, { at = emblemAt, from = px * 0.8, to = px * 1.9, life = 0.5, colour = Shine.GOLD, peak = 0.1, z = 3, delay = 0.12 })
 			Shine.flare(nil, holder, { at = emblemAt, size = px * 1.9, from = 0.5, to = 1.7, life = M.flare, art = "fx_oven_glow", peak = 0.12, z = 3, delay = 0.08 })
@@ -824,75 +948,68 @@ function TipJarReveal.show(o: Options): Card
 		end },
 		-- The coins drop in, then the benefit; their beats are put in their places below.
 		{ at = T.reward, run = function(instant)
-			icon.Visible = true
-			number.root.Visible = true
-			label.TextTransparency = 0
+			line.TextTransparency = 0
+			banner.Visible, bannerEdge.Visible = true, true
+			for _, star in stars do
+				(star.Parent :: ImageLabel).Visible = true
+			end
+			for _, g in guests do
+				g.root.Visible = true
+				g.x, g.turn = ends, 0
+				standGuest(g)
+			end
 			if instant or reduced then
+				for _, word in boast do
+					word.root.Visible = true
+				end
+				bannerGlow.set(1, 0.62)
 				return
 			end
 			cue("reward")
-			pop(iconGrow, 0.3, 1.2, 0.42)
-			run(icon, 0.42, function(p)
-				icon.Rotation = MotionPlan.tilt(p, 40)
-			end)
-			number.root.Visible = false
-			after(0.12, function()
-				number.root.Visible = true
-				pop(numberGrow, 0.4, 1.2, 0.3)
-			end)
-			run(label, 0.34, function(p)
-				label.TextTransparency = 1 - math.clamp(p * 1.6 - 0.6, 0, 1)
-			end)
-			run("glow", 0.3, function(p)
-				iconGlow.set(1, 1 - 0.45 * p)
-			end)
-		end },
-		-- One coin jumps out of the jar for it...
-		{ at = T.hop, run = function(instant)
-			if instant or reduced then
-				return
+			pop(lineGrow, 0.5, 1.12, 0.3)
+			for i, star in stars do
+				spinStar(star, i, 0.3, 200, 0.55)
 			end
-			cue("hop")
-			wobble(-0.045, 0, 0.5)
-			local from = jar.at(P.mouth[1], P.mouth[2] + 0.02)
-			local to = Vector2.new(L.x - L.cardW / 2 + purse.X, L.cardY - L.cardH / 2 + L.rewardY - L.rewardH / 2 + purse.Y)
-			local big0 = L.jar * TipJarPlan.COINS[4].wide / SHEET.coin
-			local big1 = coinPx
-			local coin = image("tja_coin_sheet", front, 8, { Name = "Hop", ImageRectSize = CELL })
-			run("hopper", T.hopFor, function(p)
-				local x = from.X + (to.X - from.X) * MotionPlan.easeInOut(p) + L.jarW * 0.34 * math.sin(math.pi * p)
-				local y = from.Y - 0.3 * L.jar * math.sin(math.pi * math.min(1, p * 2.4)) * (if p < 0.417 then 1 else 0) + (to.Y - from.Y) * math.clamp((p - 0.2) / 0.8, 0, 1) ^ 2
-				local s = big0 + (big1 - big0) * p
-				coin.Position = UDim2.fromOffset(x, y)
-				coin.Size = UDim2.fromOffset(s, s)
-				coin.ImageRectOffset = Vector2.new(TipJarPlan.cell(TipJarPlan.frame(2 * (1 - p))))
+			-- The banner springs open to its full length; the customers roll at its ends, a full
+			-- turn of the face for every length of its rim, and each word shows as they pass it.
+			cue("roll")
+			local at = Motion.now()
+			local out = 0
+			table.sort(boast, function(m, n)
+				return math.abs(m.x) < math.abs(n.x)
+			end)
+			run("roll", T.roll * 1.9, function(_p)
+				local open = MotionPlan.sprung((Motion.now() - at) * 0.9, MotionPlan.SPRING.settle)
+				local w = math.max(L.bannerH, bannerW * open)
+				unroll(w)
+				bannerGlow.set(math.min(1, 0.4 + 0.6 * open), 1 - 0.38 * math.min(1, open))
+				for _, g in guests do
+					g.x = math.max(L.facePx * 0.2, ends * open)
+					g.turn = -math.deg((ends - g.x) / (L.facePx / 2))
+					g.grow.Scale = math.min(1, 0.55 + 0.6 * open)
+					standGuest(g)
+				end
+				while out < #boast and math.abs(boast[out + 1].x) < ends * open - L.facePx * 0.34 do
+					out += 1
+					boast[out].root.Visible = true
+					pop(boast[out].grow, 0.4, 1.28, 0.28)
+				end
 			end, function()
-				coin:Destroy()
+				unroll(bannerW)
+				for _, g in guests do
+					g.x, g.turn, g.grow.Scale = ends, 0, 1
+					standGuest(g)
+				end
+				for _, word in boast do
+					word.root.Visible = true
+				end
 			end)
 		end },
-		-- ...and lands beside the +1.
-		{ at = T.payoff, run = function(instant)
-			paid.Visible = true
-			cue("payoff")
-			if instant or reduced then
-				iconGlow.set(1, 0.6)
-				return
+		-- The light goes along the banner as the customers get ready to tip (toss, below).
+		{ at = T.reward + T.roll, run = function(instant)
+			if not (instant or reduced) then
+				shineBanner(0.55)
 			end
-			o.buzz("done")
-			local px = L.numberPx
-			pop(paidGrow, 1.35, 0.9, 0.34)
-			pop(numberGrow, 1.02, 1.3, 0.46)
-			pop(iconGrow, 1, 1.12, 0.4)
-			local at = UDim2.fromOffset(purse.X, purse.Y)
-			Shine.flare(nil, reward, { at = at, size = px * 2.4, from = 0.6, to = 1.9, life = 0.7, art = "fx_oven_glow", peak = 0.08, z = 1 })
-			Shine.ring(nil, reward, { at = at, from = px * 0.9, to = px * 3, life = 0.5, colour = Shine.GOLD, peak = 0.05, z = 2 })
-			Shine.burst(nil, reward, { at = at, count = 10, from = px * 0.5, to = px * 1.7, size = math.max(16, px * 0.52), colours = { Shine.GOLD, Shine.WARM, Shine.GOLD }, halo = Shine.GOLD, z = 7, seed = 7, life = 0.55, stagger = 0.06 })
-			run("glow", 0.6, function(p)
-				iconGlow.set(1.3 - 0.3 * MotionPlan.easeOut(p), 0.3 + 0.35 * MotionPlan.easeOut(p))
-			end)
-			run("surge", 0.6, function(p)
-				glory(1 + 0.3 * (1 - p))
-			end)
 		end },
 		-- The light goes to Continue, and everything comes to rest.
 		{ at = T.settle, run = function(instant)
@@ -914,11 +1031,19 @@ function TipJarReveal.show(o: Options): Card
 			drop(i, instant)
 		end })
 	end
+	for i, at in T.toss do
+		table.insert(beats, { at = at, run = function(instant)
+			if not (instant or reduced) then
+				toss(i, true)
+			end
+		end })
+	end
 	table.sort(beats, function(a, b)
 		return a.at < b.at
 	end)
 
 	-- At rest: something small now and then, never all at once.
+	local tipper = 0
 	local idle = {
 		{ first = 1.4, every = 3.8, run = function()
 			Motion.pop(button.press, 1, 1.04, 0.3)
@@ -933,25 +1058,24 @@ function TipJarReveal.show(o: Options): Card
 			glint(point(P.windowL), math.max(24, 78 * S), 0.3)
 			glint(point(P.rimR), math.max(24, 78 * S), 0.62)
 		end },
-		-- The big coin flips in the jar.
-		{ first = 4, every = 7.4, run = function()
-			run("flip", 0.62, function(p)
-				jar.flip(4, 0.17 * math.sin(math.pi * p), p)
-			end, function()
-				jar.rest(4, 0)
-				if not hushed and not leaving then
-					cue("clink", 1)
-					wobble(0.028, 1.2, 0.5)
-					glint(point({ TipJarPlan.COINS[4].x + 0.06, TipJarPlan.COINS[4].y - 0.07 }), math.max(24, 70 * S), 0)
-				end
-			end)
+		-- One of the customers tips again, now the one, now the other.
+		{ first = 3.6, every = 5.4, run = function()
+			tipper = tipper % #guests + 1
+			toss(tipper, false)
+		end },
+		{ first = 4.9, every = 6.8, run = function()
+			shineBanner(0.4)
+			for i, star in stars do
+				spinStar(star, i, 1, 72, 0.7)
+			end
 		end },
 		{ first = 5.6, every = 8.2, run = function()
 			Motion.pop(emblemGrow, 1, 1.07, 0.36)
-			run("spin", 0.8, function(p)
-				local width, shade = MotionPlan.flip(p, 1)
-				crest.Size = UDim2.fromScale(width, 1)
-				crest.ImageColor3 = WHITE:Lerp(Theme.Lettering.number.side, shade)
+			local at = Motion.now()
+			run("swing", 0.9, function(p)
+				emblem.Rotation = 9 * MotionPlan.ring(Motion.now() - at, 2.6, 4) * (1 - p)
+			end, function()
+				emblem.Rotation = 0
 			end)
 		end },
 	}
@@ -1015,8 +1139,8 @@ function TipJarReveal.show(o: Options): Card
 		if leaving or closed then
 			return
 		end
-		settleAll()
 		leaving = true
+		settleAll()
 		local function done()
 			if not closed then
 				o.world(true)
@@ -1061,9 +1185,9 @@ function TipJarReveal.show(o: Options): Card
 				end
 			end
 		end, function()
-			-- The room's own jar is under the picture, which thins away over it.
+			-- It stands there as the picture until the shop is back over the room (done): thinning
+			-- away over the room's own jar, it looked as if the prize were fading.
 			up, rise, squash, turn = 1, 0, 0, 0
-			o.world(true)
 			cue("set")
 			o.buzz("tick")
 			local at = goal.foot
@@ -1073,9 +1197,8 @@ function TipJarReveal.show(o: Options): Card
 			Shine.ring(nil, front, { at = UDim2.fromOffset(at.X, at.Y - wide * 0.4), from = wide * 0.7, to = wide * 1.8, life = 0.45, colour = Shine.GOLD, peak = 0.15, z = 8 })
 			Shine.burst(nil, front, { at = UDim2.fromOffset(at.X, at.Y - wide * 0.45), count = 7, from = wide * 0.4, to = wide * 0.95, size = math.max(18, 56 * S), colours = { Shine.GOLD, Shine.WARM }, halo = Shine.GOLD, z = 9, seed = 71, life = 0.6, stagger = 0.08 })
 			local when = Motion.now()
-			run("set", T.homeHold, function(p)
+			run("set", T.homeHold, function(_p)
 				squash = 0.13 * MotionPlan.ring(Motion.now() - when, 3.4, 9)
-				jar.fade(math.clamp((p - 0.45) / 0.35, 0, 1))
 			end, done)
 		end)
 	end

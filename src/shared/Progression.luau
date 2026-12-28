@@ -97,8 +97,10 @@ end
 -- (Progression.benefit), so the offer and the applied effect can never differ (Astra Reply 24).
 -- ovens: broken ovens put back to work. counts: each tray shows how many pieces the ticket still
 -- needs (a kitchen help; it changes no grade). patienceShare: a share more of a guest's whole
--- patience (0.1 is a tenth), put on last, over the seconds and the day's card.
-export type Effect = { coins: number?, patience: number?, guests: number?, ovens: number?, counts: boolean?, patienceShare: number? }
+-- patience (0.1 is a tenth), put on last, over the seconds and the day's card. tipChance and
+-- tipMost: customers may leave a tip in the jar (Progression.tip): the chance of one at a perfect
+-- rating, and the largest as a share of what the customer paid.
+export type Effect = { coins: number?, patience: number?, guests: number?, ovens: number?, counts: boolean?, patienceShare: number?, tipChance: number?, tipMost: number? }
 
 -- A share as the whole percent the player reads (0.1 is 10).
 function Progression.percent(share: number): number
@@ -118,8 +120,44 @@ function Progression.benefit(e: Effect): string
 		return "Bake two pizzas at once"
 	elseif e.counts then
 		return "Trays show what's left"
+	elseif e.tipChance then
+		return "Customers can leave tips"
 	end
 	return ""
+end
+
+-- A share of whole coins, to the nearest one (Lawson, 28 Dec 2026: "Round to nearest 1"); an
+-- exact half goes down, so a tip never passes its share by more than the rounding must.
+local function nearest(n: number): number
+	return math.ceil(n - 0.5)
+end
+
+-- The largest tip a customer who paid `paid` coins can leave.
+function Progression.largestTip(most: number, paid: number): number
+	return math.max(nearest(most * paid), 0)
+end
+
+-- The tip a customer leaves in the jar, in whole coins; 0 for none. Lawson, 28 Dec 2026: "Higher
+-- ratings should increase the chance of a tip, capped at 50%. A tip can be up to 75% of what the
+-- customer paid; larger tips should be progressively rarer."
+--  * The chance rises evenly with the order's grade: `chance` at 100, half of it at 50, none at 0.
+--  * Of the sizes from one coin to the largest, each is a step rarer than the one below it: with
+--    nine sizes the smallest is nine times as likely as the largest.
+-- The even rise and the even steps are proposals. luck and size: two rolls from 0 up to 1, made
+-- by the server as it serves (ShiftService.roll), so this is the same answer for the same rolls.
+function Progression.tip(chance: number, most: number, grade: number, paid: number, luck: number, size: number): number
+	local largest = Progression.largestTip(most, paid)
+	if largest < 1 or luck >= chance * math.clamp(grade, 0, 100) / 100 then
+		return 0
+	end
+	local at = size * largest * (largest + 1) / 2
+	for coins = 1, largest do
+		at -= largest + 1 - coins
+		if at < 0 then
+			return coins
+		end
+	end
+	return largest
 end
 
 -- The coin shop: three Order-room upgrades, each a separate piece in the room (model names in
@@ -135,9 +173,10 @@ end
 -- 3 unlock nothing else.
 export type Upgrade = { id: string, name: string, price: number, effect: Effect, requires: string?, level: number?, art: string }
 -- The tip jar costs the least a first shift ends with (Config.Rewards.tutorialGuarantee; Lawson,
--- 28 Dec 2026: "make the tip jar cost $5").
+-- 28 Dec 2026: "make the tip jar cost $5"). It lets customers leave tips; it paid a certain coin a
+-- pizza until his word of the same day.
 Progression.Upgrades = {
-	{ id = "tipJar", name = "Tip jar", price = 5, effect = { coins = 1 }, art = "shop_tip_jar" },
+	{ id = "tipJar", name = "Tip jar", price = 5, effect = { tipChance = 0.5, tipMost = 0.75 }, art = "shop_tip_jar" },
 	{ id = "bench", name = "Waiting bench", price = 60, effect = { patience = 10 }, art = "shop_waiting_bench" },
 	{ id = "secondOven", name = "Second oven", price = 80, level = 2, effect = { ovens = 1 }, art = "prop_oven" },
 	{ id = "awning", name = "Striped awning", price = 120, effect = { guests = 1 }, art = "shop_striped_awning" },
@@ -175,16 +214,16 @@ end
 -- was met (the tip jar's first coin, tapped), so it is never offered twice.
 export type Business = { upgrades: { string }, perks: { { level: number, id: string } }, served: number?, bought: { [string]: number }?, met: { [string]: boolean }? }
 
+-- An upgrade owned and bought since the last finished shift.
+function Progression.justBought(b: Business?, upgradeId: string, shiftsCompleted: number): boolean
+	return b ~= nil and b.bought ~= nil and b.bought[upgradeId] == shiftsCompleted and table.find(b.upgrades, upgradeId) ~= nil
+end
+
 -- An upgrade still new to the room: owned, bought since the last finished shift, and its
 -- welcome not met yet. The same answer before and after the game is reopened.
 function Progression.newToRoom(b: Business?, upgradeId: string, shiftsCompleted: number): boolean
-	if b == nil or b.bought == nil or b.bought[upgradeId] ~= shiftsCompleted then
-		return false
-	end
-	if b.met ~= nil and b.met[upgradeId] then
-		return false
-	end
-	return table.find(b.upgrades, upgradeId) ~= nil
+	local met = if b then b.met else nil
+	return Progression.justBought(b, upgradeId, shiftsCompleted) and not (met ~= nil and met[upgradeId] == true)
 end
 
 function Progression.owns(b: Business?, upgradeId: string): boolean
@@ -240,13 +279,15 @@ end
 -- What the upgrades and perks do to a shift. Coins are per pizza served; patience is seconds
 -- added to every guest's patience; guests are added to a shift after the tutorial.
 -- ovens: repaired ones, on top of Config.Oven.startWorking. patienceTimes: what a guest's
--- patience is multiplied by once everything else is in it (1 with no share owned).
-export type Effects = { extraCoins: number, jarCoins: number, perkCoins: number, patience: number, guests: number, ovens: number, patienceTimes: number }
+-- patience is multiplied by once everything else is in it (1 with no share owned). tipChance and
+-- tipMost: the tip jar's (0 without it), for Progression.tip.
+export type Effects = { perkCoins: number, patience: number, guests: number, ovens: number, patienceTimes: number, tipChance: number, tipMost: number }
 function Progression.effects(b: Business?): Effects
-	local out = { extraCoins = 0, jarCoins = 0, perkCoins = 0, patience = 0, guests = 0, ovens = 0, patienceTimes = 1 }
+	local out = { perkCoins = 0, patience = 0, guests = 0, ovens = 0, patienceTimes = 1, tipChance = 0, tipMost = 0 }
 	for _, u in Progression.Upgrades do
 		if Progression.owns(b, u.id) then
-			out.jarCoins += u.effect.coins or 0
+			out.tipChance = math.max(out.tipChance, u.effect.tipChance or 0)
+			out.tipMost = math.max(out.tipMost, u.effect.tipMost or 0)
 			out.patience += u.effect.patience or 0
 			out.guests += u.effect.guests or 0
 			out.ovens += u.effect.ovens or 0
@@ -259,7 +300,6 @@ function Progression.effects(b: Business?): Effects
 		out.patience += n * (p.effect.patience or 0)
 		out.guests += n * (p.effect.guests or 0)
 	end
-	out.extraCoins = out.jarCoins + out.perkCoins
 	return out
 end
 

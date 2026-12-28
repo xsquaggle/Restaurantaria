@@ -162,11 +162,12 @@ local function run()
 	ok = act(s, "buyUpgrade", { id = "awning" })
 	check("buy: failed write refused", ok, false)
 
-	-- 5. The next shift: patience +10 bench +10 perk, +1 coin jar, +1 coin perk, guests 3.
+	-- 5. The next shift: patience +10 bench +10 perk, tips from the jar, +1 coin perk, guests 3.
 	ok = act(s, "newShift")
 	check("next shift starts", ok, true)
 	check("effects: patience", s.shift.patience, Config.Patience.seconds + 20)
-	check("effects: coins per pizza", s.shift.effects.extraCoins, 2)
+	check("effects: coins per pizza", s.shift.effects.perkCoins, 1)
+	check("effects: the jar's tips", s.shift.effects.tipChance .. "/" .. s.shift.effects.tipMost, "0.5/0.75")
 	check("effects: guests (no awning)", s.shift.customerCount, Config.Shift.customerCount)
 	-- Nothing to buy or choose while a shift runs.
 	ok, why = act(s, "buyUpgrade", { id = "awning" })
@@ -363,7 +364,7 @@ local function run()
 		check(name, math.floor(got * 1000 + 0.5) / 1000, want)
 	end
 	near("counter: with the bench, a tenth over both", s.shift.patience, (Config.Patience.seconds + 10) * 11 / 10)
-	check("counter: no coins", s.shift.effects.jarCoins, 0)
+	check("counter: brings no tips", s.shift.effects.tipChance, 0)
 	local base = Config.Patience.seconds
 	for _, case in {
 		{ "plain", {}, {}, nil, 165 },

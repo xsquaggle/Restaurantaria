@@ -443,8 +443,8 @@ local Assets = {
 	tja_jar_dirty = "rbxassetid://79838691154096",
 	tja_jar_polish = "rbxassetid://106424350031935",
 	tja_jar_glow = "rbxassetid://91930317906993",
-	tja_coin_sheet = "rbxassetid://90180778654569",
-	tja_emblem_coin = "rbxassetid://128858678816165",
+	tja_coin_sheet = "rbxassetid://99612213732635",
+	tja_emblem_coin = "rbxassetid://135545580525884",
 }
 
 -- Layout metadata measured from the runtime exports (fractions of the exported image).

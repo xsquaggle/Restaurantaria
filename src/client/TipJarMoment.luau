@@ -44,7 +44,6 @@ export type Options = {
 	gui: Instance, -- the PlayerGui
 	room: any, -- the Order room (OrderRoom), which need not be on screen yet
 	stage: () -> (), -- brings the Order room on screen; called once the shop is covered
-	coins: number, -- what the jar pays per pizza
 	thanks: number?, -- seconds the shop has for its own thanks (TipJarPlan.T.stamp unless given)
 	done: () -> (), -- the game's screens are back; always called, once
 }
@@ -123,10 +122,11 @@ local function start(o: Options): any
 		end
 	end)
 
+	local near = 1 -- the camera: 1 at the moment's own view, 0 where the room has it
 	local function soft(n: number)
 		local k = STAGE + (1 - STAGE) * n
 		if self.phase == "home" then
-			k = n
+			k, near = n, n
 		end
 		blur.Size = Theme.Light.blur * k
 		warmth.BackgroundTransparency = 1 - (Theme.Light.warmRoomStrength + 0.12) * k
@@ -153,6 +153,21 @@ local function start(o: Options): any
 	end
 	self.world = world
 	world(false)
+	-- The moment's own view of the counter (TipJarPlan.lookAt): turned to its middle, and nearer.
+	-- The room sets its camera again every frame and its field of view once, so that is given back.
+	local eye, wide = camera.CFrame, camera.FieldOfView
+	local eyeIn, wideIn = eye, wide
+	local function aim()
+		camera.CFrame, camera.FieldOfView = eye, wide
+		local function seen(x: number, z: number): Vector3
+			return camera:WorldToViewportPoint(room.origin + Vector3.new(room.size.X * x, room.size.Y, room.size.Z * z))
+		end
+		local a, b, view = seen(-0.5, -0.5).X, seen(0.5, -0.5).X, camera.ViewportSize
+		local x, y, times = TipJarPlan.lookAt(math.min(a, b), math.max(a, b), seen(0, -0.1).Y, view.X, view.Y)
+		eyeIn = CFrame.lookAlong(eye.Position, camera:ViewportPointToRay(x, y).Direction, eye.UpVector)
+		wideIn = math.deg(2 * math.atan(math.tan(math.rad(wide) / 2) / times))
+		camera.CFrame, camera.FieldOfView = eyeIn, wideIn
+	end
 	local function onScreen(p: Vector3): Vector2
 		local s = camera:WorldToScreenPoint(p)
 		return Vector2.new(s.X, s.Y) - root.AbsolutePosition
@@ -182,6 +197,7 @@ local function start(o: Options): any
 
 	-- Where the jar stands and where the words go, for the screen as it is now.
 	local function solve()
+		aim()
 		local view = root.AbsoluteSize
 		local line = onScreen(room.origin + Vector3.new(0, room.size.Y, -room.size.Z * 0.1)).Y
 		local size = math.clamp(math.round(math.min(view.X * 0.062, view.Y * 0.1)), 24, 96)
@@ -332,7 +348,6 @@ local function start(o: Options): any
 			parent = root,
 			scratch = scratch,
 			jar = jar,
-			coins = o.coins,
 			reduced = reduced,
 			from = at,
 			home = function()
@@ -442,17 +457,18 @@ local function start(o: Options): any
 		local now = Motion.now()
 		local dt = math.clamp(now - last, 0, 0.1)
 		last = now
+		if self.phase == "cover" then
+			return
+		end
+		-- The room's camera has just been set (OrderRoom binds one step earlier).
+		camera.CFrame, camera.FieldOfView = eye:Lerp(eyeIn, near), wide + (wideIn - wide) * near
 		local since = now - punchAt
 		if since < 0.7 then
-			-- The room's camera has just been set (OrderRoom binds one step earlier).
 			local k = punchBy * MotionPlan.ring(since, 1.7, 5.5) * math.min(1, since * 14)
 			camera.CFrame *= CFrame.new(0, 0, -1.5 * k) * CFrame.Angles(0, 0, math.rad(0.7) * k)
 		end
 		if card then
 			card.step(now)
-			return
-		end
-		if self.phase == "cover" then
 			return
 		end
 		local t = now - shownAt
@@ -496,7 +512,7 @@ local function start(o: Options): any
 			sponge.Rotation = dir * 12 + 7 * math.sin(now * 24)
 			lean = dir * SWIPE.lean * math.sin(math.pi * math.clamp(clean, 0, 1))
 			-- A line of light where the glass comes clean, suds behind it and grime ahead.
-			jar.light(if dir > 0 then clean else 1 - clean, if reduced then 0 else 0.75 * math.min(1, clean * 6, (1.02 - clean) * 6))
+			jar.light(TipJarPlan.lightAt(clean, dir), if reduced then 0 else 0.75 * math.min(1, clean * 6, (1.02 - clean) * 6))
 			if not reduced and clean > before and now - lastSud > 0.022 then
 				lastSud = now
 				sud(Vector2.new(x, jar.at(0.5, 0.55).Y), -dir)
@@ -536,6 +552,10 @@ local function start(o: Options): any
 		end)
 	end
 	function self.open()
+		eye, wide = camera.CFrame, camera.FieldOfView
+		table.insert(cleanup, function()
+			camera.CFrame, camera.FieldOfView = eye, wide
+		end)
 		solve()
 		soft(0)
 		shownAt = Motion.now()

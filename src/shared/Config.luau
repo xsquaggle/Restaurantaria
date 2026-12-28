@@ -356,6 +356,10 @@ Config.Rewards = {
 	-- coins"). What is missing is the one-time tutorial bonus, paid as its own labelled amount,
 	-- never folded into the tip or grade (Lawson 2026-10-21). A better first shift keeps its coins.
 	tutorialGuarantee = 5,
+	-- The first pizza served after the tip jar was bought is always tipped, so a new jar never
+	-- looks broken; once per save, every later one by its rating's chance (Progression.tip). A
+	-- proposal of 28 Dec 2026, not Lawson's words; false leaves the first one to chance too.
+	firstJarTip = true,
 }
 
 -- How the player's own sauce and cheese are drawn (slice 2, Astra r14). "material": one thick

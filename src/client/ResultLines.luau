@@ -42,6 +42,8 @@ export type Model = {
 	service: number?,
 	-- The coins the order paid (the server's), for the receipt's count.
 	coins: number,
+	-- What the customer left in the tip jar, inside `coins`; nil when nothing was.
+	tip: number?,
 	-- What the first note explains (ResultLines.lead): "held", "make", "bake", "cut" or
 	-- "wait"; nil for a perfect pizza.
 	lead: string?,
@@ -245,14 +247,14 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 	table.insert(parts, { name = "Make", score = r.make.score })
 	table.insert(parts, { name = "Bake", score = r.bake.score })
 	table.insert(parts, { name = "Cut", score = r.cut.score })
-	-- The tip jar and Bigger tips pay certain coins on top of the order's own (Progression);
-	-- the line names them so the grade's coins stay readable.
+	-- What the customer left in the tip jar, and Bigger tips' certain coins, are on top of the
+	-- order's own (Progression); the line names them so the grade's coins stay readable.
 	local extra = (r.jarCoins or 0) + (r.perkCoins or 0) + (r.dayCoins or 0)
 	local paid = r.tip + extra
 	local coins = string.format("+%d coin%s", paid, if paid == 1 then "" else "s")
 	local named = {}
 	if (r.jarCoins or 0) > 0 then
-		table.insert(named, string.format("+%d tip jar", r.jarCoins))
+		table.insert(named, string.format("+%d tip", r.jarCoins))
 	end
 	if (r.perkCoins or 0) > 0 then
 		table.insert(named, string.format("+%d bigger tips", r.perkCoins))
@@ -336,6 +338,8 @@ function ResultLines.model(result: any, label: string, cheeseSay: string?): Mode
 		bonus = if r.bonus and r.bonus > 0 then r.bonusLine else nil,
 		-- The day card's coins, inside `coins`: a line of their own on the receipt.
 		day = if (r.dayCoins or 0) > 0 then { name = r.dayName or "Today", coins = r.dayCoins } else nil,
+		-- The customer's tip, inside `coins` too: only when one was left.
+		tip = if (r.jarCoins or 0) > 0 then r.jarCoins else nil,
 		service = if split then r.wait.score else nil,
 		coins = paid,
 		lead = lead,

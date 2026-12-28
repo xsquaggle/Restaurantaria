@@ -1515,7 +1515,6 @@ function ctx.acquireTipJar()
 	ctx.restoring = true
 	moment.play({
 		gui = player.PlayerGui,
-		coins = Progression.UpgradeById.tipJar.effect.coins or 1,
 		room = room,
 		stage = function()
 			if ctx.station ~= "Order" then
@@ -2414,6 +2413,10 @@ function ctx.showResult(ticketId: number, reopen: boolean?)
 			end
 			local reaction = ServeReaction.pick(customer.result, model, customer.cast, customer.id)
 			lead = order.react(customer, reaction, rect, reduced)
+			-- What they left in the jar goes in first; the grade comes down after it.
+			if model.tip then
+				lead = math.max(lead, order.tip(customer.id, model.tip, reduced))
+			end
 		end
 	end
 	-- Until its entry the card is not there to tap, cover the tickets or be filed.
