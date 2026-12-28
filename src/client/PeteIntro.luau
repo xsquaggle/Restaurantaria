@@ -726,14 +726,15 @@ function PeteIntro.show(o: Options): Card
 			local wide = L.env * E.right / E.size
 			Shine.flare(nil, root, { at = at, size = L.env * 1.1, from = 0.5, to = 2.2, life = 0.6, colour = Shine.WARM, art = "fx_oven_glow", peak = 0.02, z = Z.air })
 			Shine.flare(nil, fx, { at = at, size = L.env * 0.8, from = 0.4, to = 1.5, life = 0.32, colour = WHITE, art = "fx_oven_glow", peak = 0.12, z = Z.fx })
+			Shine.flash(nil, root, { life = 0.24, z = Z.air, peak = 0.2, colour = Theme.Light.flash })
 			Shine.ring(nil, root, { at = at, from = wide * 0.3, to = wide * 1.7, life = 0.5, colour = Shine.GOLD, peak = 0.05, z = Z.behind })
 			-- Two pops of paper: a hard one up, a wide one that hangs and drifts down.
-			for i, c in { { n = if L.compact then 34 else 58, speed = 3.5, life = 2.6, front = 0.3 }, { n = if L.compact then 22 else 40, speed = 2.3, life = 3.2, front = 0.22 } } do
-				Shine.confetti(nil, root, { at = at, width = wide * 0.72, count = c.n, speed = H * c.speed, drag = 3.4, fall = H * 0.2, size = math.max(12, H * 0.03), life = c.life, back = Z.behind, front = Z.fx, frontShare = c.front, seed = 80 + i, room = mouth.Y * 1.05, art = "fx_confetti_atlas" })
+			for i, c in { { n = if L.compact then 40 else 66, speed = 3.9, life = 2.7, front = 0.34 }, { n = if L.compact then 28 else 48, speed = 2.5, life = 3.4, front = 0.24 } } do
+				Shine.confetti(nil, root, { at = at, width = wide * 0.72, count = c.n, speed = H * c.speed, drag = 3.4, fall = H * 0.2, size = math.max(15, H * 0.04), life = c.life, back = Z.behind, front = Z.fx, frontShare = c.front, seed = 80 + i, room = mouth.Y * 1.5, art = "fx_confetti_atlas" })
 			end
 			Shine.burst(nil, fx, { at = at, count = 10, from = L.env * 0.12, to = L.env * 0.62, size = math.max(20, H * 0.055), colours = { Shine.GOLD, Shine.WARM }, halo = Shine.GOLD, z = Z.fx, seed = 5, life = 0.6, stagger = 0.06 })
 			for i, side in { -1, 1 } do
-				puff(root, at + UDim2.fromOffset(side * wide * 0.34, L.env * 0.16), L.env * 0.6, side < 0)
+				puff(behind, at + UDim2.fromOffset(side * wide * 0.52, L.env * 0.1), L.env * 0.72, side < 0)
 			end
 			run("light", 0.4, function(p)
 				light = 1 - p
@@ -744,11 +745,17 @@ function PeteIntro.show(o: Options): Card
 			-- The key goes up with it, out of the picture.
 			if pieces then
 				local b = IntroPlan.onNote(IntroPlan.KEY, L.noteW)
-				local bit = image("int_key", fx, Z.fx, { Name = "Thrown", Size = UDim2.fromOffset(b.w * 1.25, b.h * 1.25) })
-				local life = 0.62
-				run(bit, life, function(p)
-					local x, y, turn = IntroPlan.keyThrown(p * life)
-					bit.Position = UDim2.fromOffset(mouth.X + x * H, mouth.Y + y * H)
+				local bit = image("int_key", root, Z.note, { Name = "Thrown", Visible = false })
+				local late, life = 0.05, 0.66
+				run(bit, late + life, function(p)
+					local t = p * (late + life) - late
+					bit.Visible = t >= 0
+					local x, y, turn = IntroPlan.keyThrown(math.max(0, t))
+					-- From inside the envelope: its front hides it at first.
+					bit.ZIndex = if y < -0.12 then Z.fx else Z.note
+					local size = 1.3 * MotionPlan.easeOut(math.clamp(0.45 + t * 5, 0, 1))
+					bit.Size = UDim2.fromOffset(b.w * size, b.h * size)
+					bit.Position = UDim2.fromOffset(mouth.X + x * H, mouth.Y + (0.06 + y) * H)
 					bit.Rotation = turn
 				end, function()
 					bit:Destroy()
