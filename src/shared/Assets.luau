@@ -454,6 +454,26 @@ local Assets = {
 	awn_parts = "rbxassetid://92686973225988",
 	awn_emblem = "rbxassetid://107843404146682",
 	awn_leaves = "rbxassetid://75398049907281",
+	-- Bench Restored (28 Dec 2026): Blender renders of the approved bench model, art/bench
+	-- (tools/bench), and Astra's emblem and hand brush. Uploaded with Lawson's yes the same day.
+	bnc_emblem = "rbxassetid://132161101981789",
+	bnc_emblem_old = "rbxassetid://116828338792405",
+	bnc_brush = "rbxassetid://89544982473592",
+	bnc_hero = "rbxassetid://139444875513205",
+	bnc_polish = "rbxassetid://119256603778665",
+	bnc_light = "rbxassetid://115812269105721",
+	bnc_glow = "rbxassetid://127352624593528",
+	bnc_rivet = "rbxassetid://121046030699009",
+	bnc_back = "rbxassetid://130872926055046",
+	bnc_back_dirty = "rbxassetid://92878801024192",
+	bnc_seat_f = "rbxassetid://120806440068978",
+	bnc_seat_f_dirty = "rbxassetid://74709845088391",
+	bnc_seat_b = "rbxassetid://78181751245596",
+	bnc_seat_b_dirty = "rbxassetid://79556072022048",
+	bnc_frame_l = "rbxassetid://127619870171960",
+	bnc_frame_l_dirty = "rbxassetid://79524170960849",
+	bnc_frame_r = "rbxassetid://91986665281676",
+	bnc_frame_r_dirty = "rbxassetid://107918846448341",
 }
 
 -- Layout metadata measured from the runtime exports (fractions of the exported image).

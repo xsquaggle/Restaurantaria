@@ -116,14 +116,6 @@ Theme.Party = {
 	Color3.fromHex("#FFC59A"),
 }
 
--- The colours of a celebration's bubbles: tomato, butter, mint, peach.
-Theme.Party = {
-	Color3.fromHex("#FF8F7A"),
-	Color3.fromHex("#FFD978"),
-	Color3.fromHex("#9BE3CB"),
-	Color3.fromHex("#FFC59A"),
-}
-
 -- Text floors in px (binding since 2026-10-19): primary, secondary, a heading on a phone.
 Theme.Type = { primary = 16, secondary = 14, compactHeading = 18 }
 
