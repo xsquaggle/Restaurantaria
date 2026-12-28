@@ -176,6 +176,7 @@ BenchPlan.SWEEP = {
 	enough = 0.70, -- share of a board swept before it finishes itself
 	leavesLeft = 0.34, -- and at most this share of its leaves still on it
 	drag = 11, -- how soon a pushed leaf stops by itself (1/s)
+	hang = 0.12, -- and how far over a long edge one can hang before it falls, of its size
 	pack = 0.60, -- how closely leaves pack in the heap, against their size
 	gravity = 2.6, -- widths a second, a second
 	assist = 1.15, -- boards a second while the button is held
@@ -420,7 +421,8 @@ function BenchPlan.leavesOn(field: Field, dt: number, landed: ((leaf: Leaf) -> (
 			local along, over = BenchPlan.onBoard(b, l.x, l.y)
 			if math.abs(along) > b.half - l.r * 0.1 then
 				tip(field, l, if along < 0 then -1 else 1)
-			elseif math.abs(over) > b.deep + l.r * 0.75 then
+			elseif math.abs(over) > b.deep + l.r * S.hang then
+				-- The heap has squeezed it out over the board's long edge.
 				tip(field, l, if l.x < 0 then -1 else 1)
 			elseif math.abs(l.vx) + math.abs(l.vy) < 0.004 and l.lift < 0.002 then
 				l.awake = false
@@ -700,8 +702,8 @@ end
 -- Where the restored bench stands on the room's painting (bg_order), as shares of it: under the
 -- chalkboard, before the plant. Every size is of its picture's canvas (bnc_hero).
 BenchPlan.ROOM = {
-	x = 0.628,
-	foot = 0.588, -- a little in front of the wall (its foot is painted at 0.556)
+	x = 0.619,
+	foot = 0.576, -- its back against the wall (whose foot is painted at 0.556), clear of the tip jar
 	w = 0.150,
 	wCompact = 0.165, -- a phone shows it a little larger
 	most = 0.26, -- of the way from the screen's left to the rail

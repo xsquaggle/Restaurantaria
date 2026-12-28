@@ -89,6 +89,9 @@ Theme.Light = {
 	ray = Color3.fromRGB(255, 232, 168),
 	edge = Color3.fromRGB(255, 212, 120),
 	flash = Color3.fromHex("#FFF7E0"),
+	-- Over a picture that hangs in the world: its exposure takes the red out of bright orange wood,
+	-- which came out yellower than the same picture on a card.
+	world = Color3.fromRGB(255, 234, 238),
 	pressTint = Color3.fromHex("#E9A24A"),
 	pressTintStrength = 0.24,
 	-- Words on the mint pill and the green strip.

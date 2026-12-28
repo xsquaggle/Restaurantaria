@@ -48,9 +48,8 @@ OrderRoom.UPGRADE_MODELS = { tipJar = "prop3d_tip_jar", bench = "prop3d_bench", 
 --    measured there at 667 x 375: the guest's box reached 16 px into the jar's, and the glass
 --    all but vanished against the shirt). -6.3 is as far as the whole jar stays in view: the
 --    ticket rail covers the counter's last quarter stud.
---  * awning: a FIRST GUESS, over the window (its model is not used: AwningHang hangs it).
---  * bench: only for the 3D lobby. With the painted room it stands at its own place on the picture,
---    found anew for every screen (BenchStand).
+--  * bench, awning: FIRST GUESSES, for models that are not used: both restored pieces are on the
+--    painting itself (BenchStand, AwningHang).
 -- `card` is a DECLARED STAND-IN for a model that is not imported yet: the shop card's own
 -- picture of it, cut from its ground, on a flat panel that faces the camera, at the model's
 -- measured width (Roblox import notes: the jar is 1.21 studs wide). Nothing else stands in:
@@ -285,18 +284,16 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		hung = made
 	end
 
-	-- The bench, at its place on the painting. Its model is not in the place, or the 3D lobby is on:
-	-- this leaves things as they are.
+	-- The restored bench at its place on the painting, by the awning's rules.
 	local bench: BenchStand.Stand? = nil
 	local benchAt: BenchStand.Spot? = nil -- (solve)
 	function room.seat()
-		if bench or lobby or not benchAt then
+		if bench or not room.floor() then
 			return
 		end
-		bench = BenchStand.new(folder, OrderRoom.UPGRADE_MODELS.bench, surface)
-		if bench then
-			bench.place(camera, plane, benchAt)
-		end
+		local made = BenchStand.new(surface, surface.CanvasSize)
+		made.place(benchAt :: BenchStand.Spot)
+		bench = made
 	end
 
 	-- A piece bought while this room stands (TipJarMoment): the imported model at its place, now
@@ -380,7 +377,7 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 		end
 		benchAt = BenchStand.spot(camera, plane, wantLine, railX, ctx.compact == true)
 		if bench then
-			bench.place(camera, plane, benchAt)
+			bench.place(benchAt :: BenchStand.Spot)
 		end
 		return cf
 	end
@@ -397,7 +394,7 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 	end
 	-- For the bench's restoration (BenchMoment): the backdrop, the room's camera, the bench's place.
 	function room.floor(): any
-		if lobby or not fixed or not benchAt or not Model3D.hasPiece(OrderRoom.UPGRADE_MODELS.bench) then
+		if lobby or pieces.bench or not fixed or not benchAt or not BenchStand.has() then
 			return nil
 		end
 		return { plane = plane, view = fixed, fov = camera.FieldOfView, spot = benchAt }
@@ -464,9 +461,6 @@ function OrderRoom.new(ctx: any, container: GuiObject): any
 	-- customers. Valid after the first solve; computed now so layout can use it.
 	camera.CameraType = Enum.CameraType.Scriptable
 	fixed = solve()
-	if pieces.bench then
-		room.seat()
-	end
 
 	-- A world point on the station's frame: x, y in pixels from its top left, z the depth.
 	function room.project(p: Vector3): Vector3

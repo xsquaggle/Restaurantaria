@@ -18,9 +18,11 @@ local Art = require(game:GetService("ReplicatedStorage").Shared.Art)
 local BenchBody = require(script.Parent.BenchBody)
 local BenchPlan = require(script.Parent.BenchPlan)
 local BenchRestore = require(script.Parent.BenchRestore)
+local BenchReveal = require(script.Parent.BenchReveal)
 local BenchStand = require(script.Parent.BenchStand)
 local Motion = require(script.Parent.Motion)
 local MotionPlan = require(script.Parent.MotionPlan)
+local RestoreParty = require(script.Parent.RestoreParty)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
 local Widgets = require(script.Parent.Widgets)
@@ -45,8 +47,7 @@ export type Options = {
 	done: () -> (), -- the game's screens are back; always called, once
 }
 
--- Whether the moment can be played: its pictures are uploaded, and the room has a floor and the
--- bench's model to put on it.
+-- Whether the moment can be played: its pictures are uploaded, and the room has a floor for it.
 function BenchMoment.ready(room: any): boolean
 	for _, list in { BenchBody.PICTURES, { "bnc_brush", "awn_leaves" } } do
 		for _, name in list do
@@ -56,6 +57,19 @@ function BenchMoment.ready(room: any): boolean
 		end
 	end
 	return room ~= nil and room.floor ~= nil and room.floor() ~= nil
+end
+
+-- Everything the moment shows, fetched in the background: called when the shop that sells the bench
+-- opens, so its pictures are there the first time they are looked at.
+local function pictures(): { string }
+	local names = { "bnc_emblem_old", "bnc_brush", "awn_leaves", "ar66_fx_dust" }
+	for _, list in { BenchBody.PICTURES, BenchReveal.PICTURES, RestoreParty.PICTURES } do
+		table.move(list, 1, #list, #names + 1, names)
+	end
+	return names
+end
+function BenchMoment.preload()
+	Art.preload(pictures())
 end
 
 local function curtain(parent: Instance, reduced: boolean): any
@@ -75,6 +89,13 @@ local function curtain(parent: Instance, reduced: boolean): any
 	line.root.ZIndex = 2
 	line.root.Parent = middle
 	local grow = Motion.scale(middle)
+	-- A picture that is not drawn is not loaded: each rests as a faint dot under the clear veil,
+	-- from the moment the bench is bought.
+	for i, name in pictures() do
+		if Art.has(name) then
+			Art.apply(Ui.new("ImageLabel", { Name = "Warm", BackgroundTransparency = 1, Position = UDim2.fromOffset(i * 3, 2), Size = UDim2.fromOffset(2, 2), ImageTransparency = 0.98, Parent = gui }), name)
+		end
+	end
 	-- Leaves come down around it and settle on it: what is about to be brushed off.
 	local leaves: { { gui: ImageLabel, x: number, wait: number, rate: number, phase: number } } = {}
 	if not reduced then

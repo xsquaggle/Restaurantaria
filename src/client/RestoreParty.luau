@@ -128,33 +128,33 @@ end
 -- ------------------------------------------------------------------------------------ the paper
 
 export type Paper = { x: number, y: number, vx: number, vy: number, drag: number, fall: number, size: number, piece: number, front: boolean, delay: number, life: number, sway: number, rate: number, phase: number, spin: number, turn: number, tumble: number }
--- An even fan over the card's upper half (a little below level at the sides), each piece leaving
--- from the outline of what it hides behind, so there is paper to see on the very first frame. `clear` is how far to each side of the
--- card's middle nothing may fall in front (the words, and the thing itself).
+-- Where they are thrown to is spread evenly over the screen round the card, down to a little below
+-- its middle; each leaves the card's outline on the straight way there, from behind what hides it,
+-- so there is paper to see on the very first frame. `clear` is how far to each side of the card's
+-- middle nothing may fall in front (the words, and the thing itself).
 function RestoreParty.confetti(L: Card, viewX: number, viewY: number, inset: number, clear: number): { Paper }
 	local P = RestoreParty.PLAN
 	local rng = Random.new(P.seed)
 	local n = if L.compact then P.piecesCompact else P.pieces
 	local out: { Paper } = {}
 	local tall = viewY + inset
-	-- As fast as takes the furthest to the screen's sides, and just past its top.
-	local reachX, reachY = viewX * 0.53, (L.cardY + inset) * 1.12
 	local halfW, halfH = math.max(L.cardW, L.wide or 0) / 2, L.cardH / 2
+	local lowest = L.cardY + halfH * 0.3
+	local k = 0
 	for i = 1, n do
 		local drag = P.drag * rng:NextNumber(0.9, 1.12)
-		local a = math.rad(-196 + 212 * (i - 0.5) / n + rng:NextNumber(-3, 3))
-		local far = 0.4 + 0.6 * ((i * 0.6180339) % 1) ^ 0.8
-		local c, s = math.cos(a), math.sin(a)
-		-- Where that way leaves the card.
-		local edge = 0.97 * math.min(halfW / math.max(1e-3, math.abs(c)), halfH / math.max(1e-3, math.abs(s)))
-		local x, y = L.x + c * edge, L.cardY + s * edge
-		local toX, toY = L.x + c * reachX * far, L.cardY + s * reachY * far
-		if (toX - x) * c < 0 then
-			toX = x + c * viewX * 0.08
-		end
-		if (toY - y) * s < 0 then
-			toY = y + s * tall * 0.08
-		end
+		-- The next place of an even scatter (the R2 sequence) that the card does not hide. The thing
+		-- itself is wider than the card, but not up beside the title.
+		local toX: number, toY: number, dx: number, dy: number
+		repeat
+			k += 1
+			toX = viewX * (-0.02 + 1.04 * (k * 0.7548777 % 1))
+			toY = -inset + (lowest + inset) * (-0.04 + 1.04 * (k * 0.5698403 % 1))
+			dx, dy = toX - L.x, toY - L.cardY
+		until k > 60 * n or math.abs(dy) > halfH or math.abs(dx) > (if dy < -halfH * 0.6 then L.cardW / 2 else halfW)
+		-- Where the way there leaves the card.
+		local edge = 0.97 * math.min(1, halfW / math.max(1, math.abs(dx)), halfH / math.max(1, math.abs(dy)))
+		local x, y = L.x + dx * edge, L.cardY + dy * edge
 		local front = math.abs(toX - L.x) > clear and rng:NextNumber() < P.front * 1.5
 		if front then
 			y = L.cardY - halfH * rng:NextNumber(0.55, 0.95)
@@ -227,7 +227,7 @@ function RestoreParty.new(parent: GuiObject, L: Card, view: Vector2, inset: numb
 			ball.ImageRectSize = Vector2.new(S.cell, S.cell)
 			ball.ImageRectOffset = Vector2.new((spot.kind - 1) % S.cols * S.cell, (spot.kind - 1) // S.cols * S.cell)
 		else
-			part("fx_oven_glow", 1.45, Theme.Party[spot.kind], 0.45)
+			part("fx_oven_glow", 1.02, Theme.Party[spot.kind], 0.35)
 			part("rst_bubble", 1, WHITE:Lerp(Theme.Party[spot.kind], 0.25), 0.15)
 		end
 		bubbles[i] = { spot = spot, gui = gui, scale = Motion.scale(gui), parts = parts, poppedAt = -10, x = spot.x, y = spot.y, size = 1 }

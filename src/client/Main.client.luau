@@ -467,6 +467,7 @@ ctx.openShop = function(page: number?)
 	end
 	if not table.find((snap.progress or {}).upgrades or {}, "awning") then
 		require(script.Parent.AwningMoment).preload()
+		require(script.Parent.BenchMoment).preload()
 	end
 	local k = ui.cardScale
 	ctx.shop = Shop.open(ui.summary, ui.root.AbsoluteSize - Vector2.new(0, ui.cardTop), ctx.compact, snap, function(id: string, done: (boolean) -> ())

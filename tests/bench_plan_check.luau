@@ -33,7 +33,7 @@ local VIEWS = { { 667, 339, 36 }, { 844, 354, 36 }, { 1024, 710, 58 }, { 1104, 5
 local function play(small: boolean, hand: (BenchPlan.Field, number, number) -> ()): (BenchPlan.Field, number)
 	local field = BenchPlan.field(small)
 	local dt, t = 1 / 60, 0
-	while t < 12 and field.count < #field.boards do
+	while t < 16 and field.count < #field.boards do
 		hand(field, t, dt)
 		BenchPlan.leavesOn(field, dt)
 		for _, b in BenchPlan.ready(field) do
@@ -50,23 +50,28 @@ for _, small in { true, false } do
 	for _, l in field.leaves do
 		check("a leaf is one of the sheet's", l.kind >= 1 and l.kind <= BenchPlan.LEAVES.count, true)
 	end
-	-- One stroke along each board is enough, whichever way it goes.
-	for way = -1, 1, 2 do
-		local swept, t = play(small, function(f, now, dt)
-			local i = math.min(3, math.floor(now / 0.8) + 1)
-			local q = math.clamp((now % 0.8) / 0.6, 0, 1)
-			local b = f.boards[i]
-			local reach = b.half + S.reach
-			local function at(n: number): (number, number)
-				local along = way * (-1 + 2 * n) * reach
-				return b.x + along * math.cos(b.tilt), b.y + along * math.sin(b.tilt)
+	-- One stroke along each board is enough, whichever way it goes, quick or slow (a slow hand heaps
+	-- the leaves higher and squeezes them out over the board's edges), and a little off its middle.
+	for _, long in { 0.4, 0.6, 1.2, 2.4, 3.6 } do
+		for _, off in { -0.016, 0, 0.016 } do
+			for way = -1, 1, 2 do
+				local swept, t = play(small, function(f, now, dt)
+					local i = math.min(3, math.floor(now / (long + 0.2)) + 1)
+					local q = math.clamp((now % (long + 0.2)) / long, 0, 1)
+					local b = f.boards[i]
+					local reach = b.half + S.reach
+					local function at(n: number): (number, number)
+						local along = way * (-1 + 2 * n) * reach
+						return b.x + along * math.cos(b.tilt), b.y + along * math.sin(b.tilt) + off
+					end
+					local x0, y0 = at(q)
+					local x1, y1 = at(math.min(1, q + dt / long))
+					BenchPlan.brush(f, x0, y0, x1, y1, dt)
+				end)
+				check(string.format("one stroke a board finishes them all (%.1f s, %.3f off, small %s)", long, off, tostring(small)), swept.count, 3)
+				check("and no longer than the strokes", t <= 3 * (long + 0.2) + 1e-6, true)
 			end
-			local x0, y0 = at(q)
-			local x1, y1 = at(math.min(1, q + dt / 0.6))
-			BenchPlan.brush(f, x0, y0, x1, y1, dt)
-		end)
-		check("one stroke a board finishes them all", swept.count, 3)
-		check("in under four seconds", t < 4, true)
+		end
 	end
 	-- The held button does the same by itself.
 	local along = 0
