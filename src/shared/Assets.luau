@@ -445,6 +445,15 @@ local Assets = {
 	tja_jar_glow = "rbxassetid://91930317906993",
 	tja_coin_sheet = "rbxassetid://99612213732635",
 	tja_emblem_coin = "rbxassetid://135545580525884",
+	-- Awning Restored (28 Dec 2026): Blender renders of the approved awning model, art/awning
+	-- (tools/awning), and Astra's emblem and leaves (1024x512, cells of 256). Uploaded with
+	-- Lawson's yes the same day.
+	awn_cloth = "rbxassetid://72827786397889",
+	awn_dust = "rbxassetid://121475400371736",
+	awn_light = "rbxassetid://114132779418719",
+	awn_parts = "rbxassetid://92686973225988",
+	awn_emblem = "rbxassetid://107843404146682",
+	awn_leaves = "rbxassetid://75398049907281",
 }
 
 -- Layout metadata measured from the runtime exports (fractions of the exported image).
