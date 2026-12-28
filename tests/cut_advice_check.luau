@@ -72,16 +72,21 @@ check("an older result with notes only", CutAdvice.line({ score = 60, notes = { 
 -- Whatever the player does, a cut that lost real points gives a reason, in at most two faults,
 -- and never one that cost less than the smallest worth naming.
 do
-	local rng = Random.new(28)
+	-- A small generator of its own: the offline runner has no Random.
+	local seed = 28
+	local function between(a: number, b: number): number
+		seed = (seed * 48271) % 2147483647
+		return a + (b - a) * seed / 2147483647
+	end
 	local silent, uncounted, long, cheap, unsorted, longest = 0, 0, 0, 0, 0, 0
 	for _ = 1, 4000 do
-		local slices = ({ 4, 6, 8 })[rng:NextInteger(1, 3)]
+		local slices = ({ 4, 6, 8 })[math.floor(between(1, 3.999))]
 		local need = slices / 2
-		local n = math.max(1, need + (if rng:NextNumber() < 0.2 then rng:NextInteger(-1, 1) else 0))
-		local mess = rng:NextNumber()
+		local n = math.max(1, need + (if between(0, 1) < 0.2 then math.floor(between(-1, 1.999)) else 0))
+		local mess = between(0, 1)
 		local lines = {}
 		for i = 1, n do
-			lines[i] = line((i - 1) * 180 / n + rng:NextNumber(-25, 25) * mess, rng:NextNumber(-0.5, 0.5) * mess, 1 - rng:NextNumber() * mess, 1 - 0.7 * rng:NextNumber() * mess)
+			lines[i] = line((i - 1) * 180 / n + between(-25, 25) * mess, between(-0.5, 0.5) * mess, 1 - between(0, 1) * mess, 1 - 0.7 * between(0, 1) * mess)
 		end
 		local cut = Scoring.cut(slices, lines)
 		local said = CutAdvice.line(cut)
