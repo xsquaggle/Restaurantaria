@@ -1,0 +1,92 @@
+<!doctype html><meta charset="utf-8"><canvas id="c"></canvas>
+<script>
+// Draws one frame of roblox.luau's list: rectangles, pictures (cut, sliced, tinted, faded along a
+// gradient), outlines and live text, each in its own transform.
+let S, C, G, pics = {}, tints = new Map(), blurred = new Map();
+const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.ceil(w)); c.height = Math.max(1, Math.ceil(h)); return c; };
+window.prepare = async s => {
+  S = s;
+  C = document.getElementById("c"); C.width = s.w * s.scale; C.height = s.h * s.scale; G = C.getContext("2d");
+  for (const [k, u] of Object.entries(s.fonts)) { const f = new FontFace(k, `url(${u})`); await f.load(); document.fonts.add(f); }
+  for (const [k, u] of Object.entries(s.pictures)) { const i = new Image(); i.src = u; await i.decode(); pics[k] = await createImageBitmap(i); }
+};
+const LINE = { fredoka: [0, 0], n600: [0, 0], n700: [0, 0], n800: [0, 0] };
+function metric(f) {
+  if (!LINE[f][0]) { G.save(); G.font = `100px ${f}`; const m = G.measureText("x"); LINE[f] = [m.fontBoundingBoxAscent / 100, m.fontBoundingBoxDescent / 100]; G.restore(); }
+  return LINE[f];
+}
+function tinted(name, c) {
+  if (c === "255,255,255") return pics[name];
+  const [r, g, b] = c.split(",").map(Number);
+  const key = name + "|" + c;
+  if (!tints.has(key)) {
+    if (tints.size > 90) tints.delete(tints.keys().next().value);
+    const p = pics[name], t = canvas(p.width, p.height), x = t.getContext("2d");
+    x.drawImage(p, 0, 0); x.globalCompositeOperation = "multiply"; x.fillStyle = `rgb(${c})`; x.fillRect(0, 0, t.width, t.height);
+    x.globalCompositeOperation = "destination-in"; x.drawImage(p, 0, 0);
+    tints.set(key, t);
+  }
+  return tints.get(key);
+}
+function line(ctx, g, x, y, w, h) {
+  // The engine runs a gradient across the whole piece along its angle, moved by its offset.
+  const a = g.r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), len = Math.abs(w * c) + Math.abs(h * s);
+  const cx = x + w / 2 + g.x * w, cy = y + h / 2 + g.y * h;
+  return ctx.createLinearGradient(cx - c * len / 2, cy - s * len / 2, cx + c * len / 2, cy + s * len / 2);
+}
+function mask(ctx, g, x, y, w, h) { const l = line(ctx, g, x, y, w, h); for (const [t, v] of g.t) l.addColorStop(t, `rgba(0,0,0,${1 - v})`); return l; }
+function shape(ctx, x, y, w, h, q) { ctx.beginPath(); ctx.roundRect(x, y, w, h, Math.max(0, q)); }
+function pic(ctx, d, x, y, w, h) {
+  const p = pics[d.n];
+  // A column's shade is a grey: the picture, and its own dark silhouette over it.
+  const [r, g, b] = d.c.split(",").map(Number);
+  const grey = r === g && g === b && r < 255 && (d.n === "awn_cloth" || d.n === "awn_dust");
+  const src = grey ? p : tinted(d.n, d.c);
+  let [ox, oy, sw, sh] = d.o; if (!sw || !sh) { ox = oy = 0; sw = p.width; sh = p.height; }
+  if (d.s) {
+    const [l, t, rr, bb, k] = d.s, xs = [0, l, rr, p.width], ys = [0, t, bb, p.height];
+    const L = l * k, R = (p.width - rr) * k, T = t * k, B = (p.height - bb) * k;
+    const fx = Math.min(1, w / (L + R)), fy = Math.min(1, h / (T + B)), f = Math.min(fx, fy);
+    const X = [x, x + L * f, x + w - R * f, x + w], Y = [y, y + T * f, y + h - B * f, y + h];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { const dw = X[i + 1] - X[i], dh = Y[j + 1] - Y[j]; if (dw > 0 && dh > 0) ctx.drawImage(src, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j], X[i], Y[j], dw, dh); }
+  } else if (d.f) {
+    const k = Math.min(w / sw, h / sh), dw = sw * k, dh = sh * k;
+    ctx.drawImage(src, ox, oy, sw, sh, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  } else ctx.drawImage(src, ox, oy, sw, sh, x, y, w, h);
+  if (grey) { const was = ctx.globalAlpha; ctx.globalAlpha = was * (1 - r / 255); ctx.drawImage(tinted(d.n, "0,0,0"), ox, oy, sw, sh, x, y, w, h); ctx.globalAlpha = was; }
+}
+window.draw = f => {
+  const g = G; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = "source-over"; g.filter = "none"; g.imageSmoothingQuality = "high";
+  g.fillStyle = "#7fb7e8"; g.fillRect(0, 0, C.width, C.height);
+  const s = S.scale, b = f.bg;
+  g.setTransform(s, 0, 0, s, 0, S.inset * s);
+  if (b) { g.filter = b[4] > 0.3 ? `blur(${b[4] * 0.55 * s}px)` : "none"; g.drawImage(pics._back, b[0], b[1], b[2], b[3]); g.filter = "none"; }
+  for (const d of f.d) {
+    if (d.k === "p") { g.restore(); continue; }
+    const m = d.m, [x, y, w, h] = d.b;
+    if (d.k === "c") { g.save(); g.setTransform(s, 0, 0, s, 0, S.inset * s); g.transform(...m); g.beginPath(); g.rect(x, y, w, h); g.clip(); continue; }
+    g.save(); g.setTransform(s, 0, 0, s, 0, S.inset * s); g.transform(...m); g.globalAlpha = d.a;
+    if (d.k === "r") {
+      if (d.g && d.g.t.length) { const l = line(g, d.g, x, y, w, h); for (const [t, v] of d.g.t) l.addColorStop(t, `rgba(${d.c},${1 - v})`); g.fillStyle = l; }
+      else if (d.g && d.g.c.length) { const l = line(g, d.g, x, y, w, h); for (const [t, v] of d.g.c) l.addColorStop(t, `rgb(${v})`); g.fillStyle = l; }
+      else g.fillStyle = `rgb(${d.c})`;
+      shape(g, x, y, w, h, d.q); g.fill();
+    } else if (d.k === "l") { g.strokeStyle = `rgb(${d.c})`; g.lineWidth = d.w; shape(g, x - d.w / 2, y - d.w / 2, w + d.w, h + d.w, d.q + d.w / 2); g.stroke(); }
+    else if (d.k === "i") {
+      if (d.g && d.g.t.length) { const t = canvas(w + 2, h + 2), c = t.getContext("2d"); pic(c, d, 0, 0, w, h); c.globalCompositeOperation = "destination-in"; c.globalAlpha = 1; c.fillStyle = mask(c, d.g, 0, 0, w, h); c.fillRect(0, 0, t.width, t.height); g.drawImage(t, x, y); }
+      else pic(g, d, x, y, w, h);
+    } else if (d.k === "t") {
+      const [up, down] = metric(d.f), em = d.z / (up + down);
+      g.font = `${em}px ${d.f}`; g.textBaseline = "alphabetic"; g.lineJoin = "round";
+      const tw = g.measureText(d.t).width, tx = d.h === "Left" ? x : d.h === "Right" ? x + w - tw : x + (w - tw) / 2, ty = y + h / 2 - d.z / 2 + up * em;
+      if (d.l) { g.globalAlpha = d.a * d.l[2]; g.strokeStyle = `rgb(${d.l[0]})`; g.lineWidth = d.l[1] * 2; g.strokeText(d.t, tx, ty); }
+      g.globalAlpha = d.a;
+      if (d.g && d.g.c.length) { const l = line(g, d.g, x, y, w, h); for (const [t, v] of d.g.c) l.addColorStop(t, `rgb(${v})`); g.fillStyle = l; } else g.fillStyle = `rgb(${d.c})`;
+      g.fillText(d.t, tx, ty);
+    }
+    g.restore();
+  }
+  if (f.p) { g.setTransform(s, 0, 0, s, 0, S.inset * s); g.globalAlpha = f.p[2] ? 0.55 : 0.28; g.fillStyle = "#fff"; g.strokeStyle = "#3a2018"; g.lineWidth = 2; g.beginPath(); g.arc(f.p[0], f.p[1], f.p[2] ? 13 : 16, 0, 7); g.fill(); g.stroke(); }
+  return C.toDataURL("image/jpeg", 0.94);
+};
+</script>
