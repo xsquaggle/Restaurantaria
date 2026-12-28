@@ -34,6 +34,7 @@ local SummaryPlan = require(script.Parent.SummaryPlan)
 local Theme = require(script.Parent.Theme)
 local Ui = require(script.Parent.Ui)
 local Widgets = require(script.Parent.Widgets)
+local XpBar = require(script.Parent.XpBar)
 
 local C = Theme.Colour
 local WHITE = Color3.new(1, 1, 1)
@@ -81,10 +82,9 @@ export type View = {
 	rank: TextLabel,
 	caption: TextLabel?,
 	track: ImageLabel?,
-	-- The bar: the confirmed part (fillClip) over the lighter projected part (ghostClip).
-	fillClip: Frame?,
-	ghostClip: Frame?,
-	fillWidth: number,
+	-- The bar: the confirmed part (fill) over the lighter projected part (ghost).
+	fill: XpBar.Fill?,
+	ghost: XpBar.Fill?,
 	fillH: number,
 	insetX: number,
 	insetY: number,
@@ -535,12 +535,12 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 	})
 	local caption: TextLabel? = nil
 	local track: ImageLabel? = nil
-	local fillClip: Frame? = nil
-	local ghostClip: Frame? = nil
-	local fillWidth, fillH, insetX, insetY = 0, 0, 0, 0
+	local fill: XpBar.Fill? = nil
+	local ghost: XpBar.Fill? = nil
+	local fillH, insetX, insetY = 0, 0, 0
 	if model.bar then
 		-- Track and fill per Astra's manifest (Assets.Meta.xpTrack / xpFill).
-		local meta, fillMeta = Assets.Meta.xpTrack, Assets.Meta.xpFill
+		local meta = Assets.Meta.xpTrack
 		local s = trackH / meta.height
 		local trackImage = Ui.new("ImageLabel", {
 			Name = "Track",
@@ -555,36 +555,12 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 		Art.apply(trackImage, "ui_xp_track")
 		track = trackImage
 		insetX, insetY = math.round(meta.insetX * s), math.round(meta.insetY * s)
-		fillWidth = xpW - insetX * 2
 		fillH = trackH - insetY * 2
-		-- The same fill art twice, revealed by clipping, never squeezed: lighter for XP the
+		-- The same fill art twice, each a whole pill with its own round end: lighter for XP the
 		-- save does not have yet, solid for confirmed XP on top.
-		local function clip(name: string, z: number, transparency: number): Frame
-			local holder = Ui.new("Frame", {
-				Name = name,
-				BackgroundTransparency = 1,
-				ClipsDescendants = true,
-				Position = UDim2.fromOffset(insetX, insetY),
-				Size = UDim2.fromOffset(0, fillH),
-				ZIndex = z,
-				Parent = trackImage,
-			})
-			local fill = Ui.new("ImageLabel", {
-				Name = "Fill",
-				BackgroundTransparency = 1,
-				ImageTransparency = transparency,
-				ScaleType = Enum.ScaleType.Slice,
-				SliceCenter = fillMeta.slice,
-				SliceScale = fillH / fillMeta.height,
-				Size = UDim2.fromOffset(fillWidth, fillH),
-				ZIndex = z,
-				Parent = holder,
-			})
-			Art.apply(fill, "ui_xp_fill")
-			return holder
-		end
-		ghostClip = clip("ProjectedClip", 2, 0.55)
-		fillClip = clip("FillClip", 3, 0)
+		local well = { x = insetX, y = insetY, w = xpW - insetX * 2, h = fillH }
+		ghost = XpBar.new(trackImage, "Projected", { x = well.x, y = well.y, w = well.w, h = well.h, z = 2, transparency = 0.55 })
+		fill = XpBar.new(trackImage, "Fill", { x = well.x, y = well.y, w = well.w, h = well.h, z = 3 })
 		caption = if tight then nil else Ui.text({
 			Name = "Caption",
 			FontFace = Theme.Font.bodyBold,
@@ -780,9 +756,8 @@ function SummaryCard.build(parent: Instance, area: Vector2, compact: boolean, mo
 		rank = rank,
 		caption = caption,
 		track = track,
-		fillClip = fillClip,
-		ghostClip = ghostClip,
-		fillWidth = fillWidth,
+		fill = fill,
+		ghost = ghost,
 		fillH = fillH,
 		insetX = insetX,
 		insetY = insetY,
@@ -820,16 +795,10 @@ end
 
 -- The bar's two layers: the confirmed part and, under it, the whole shown fill.
 local function setFill(view: View, solid: number, shown: number)
-	local function set(clip: Frame?, fraction: number)
-		if clip then
-			local w = math.round(view.fillWidth * math.clamp(fraction, 0, 1))
-			clip.Size = UDim2.fromOffset(w, clip.Size.Y.Offset)
-			-- At zero the fill is hidden outright, so no sliver of its cap shows.
-			clip.Visible = w > 0
-		end
+	if view.fill and view.ghost then
+		view.fill:set(solid)
+		view.ghost:set(math.max(shown, solid))
 	end
-	set(view.fillClip, solid)
-	set(view.ghostClip, math.max(shown, solid))
 end
 
 -- The rank words take the width they need; the award label gets the rest of the row. The
@@ -973,9 +942,14 @@ local function fillAt(show: Show, segments: { MotionPlan.Segment }, p: number): 
 end
 
 -- The top layer of the bar as the model stands: solid once accepted, else the projection.
-local function leadClip(show: Show): Frame?
+local function leadFill(show: Show): XpBar.Fill?
 	local bar = show.model.bar
-	return if bar and bar.projected then show.view.ghostClip else show.view.fillClip
+	return if bar and bar.projected then show.view.ghost else show.view.fill
+end
+
+-- What the bar's fill runs under.
+local function fillKeyOf(view: View): any
+	return Motion.keyOf((view.fill :: XpBar.Fill).root, "fill")
 end
 
 local function zAbove(gui: GuiObject, by: number?): number
@@ -1173,17 +1147,17 @@ end
 -- Light along the bar: a flash over the filled part and a sweep across the whole track.
 local function barLight(show: Show, pr: Motion.Presentation?, life: number)
 	local view = show.view
-	local track, lead = view.track, leadClip(show)
+	local track, lead = view.track, leadFill(show)
 	if not track or not lead then
 		return
 	end
-	Shine.flash(pr, lead, { life = life * 0.75, peak = 0.3, z = zAbove(lead, 2), corner = UDim.new(0.5, 0) })
+	Shine.flash(pr, lead.body, { life = life * 0.75, peak = 0.3, z = zAbove(lead.body, 2), corner = UDim.new(0.5, 0) })
 	Shine.sheen(pr, track, {
 		life = life,
 		peak = 0.2,
 		inset = Vector2.new(view.insetX, view.insetY),
 		corner = UDim.new(0.5, 0),
-		z = zAbove(lead, 3),
+		z = zAbove(lead.body, 3),
 		angle = 12,
 	})
 end
@@ -1428,16 +1402,18 @@ local function coinFlights(show: Show, pr: Motion.Presentation, flights: { Motio
 	end)
 end
 
--- Light on the moving bar: a glow inside the fill's leading edge, a little star thrown from
--- the award's star that rolls along the tip, and motes shed behind it. Without the star's
--- art a twinkle rides the tip instead. Returns the per-frame update (linear progress 0..1).
+-- Light on the moving bar: a glow inside the fill's leading end, a little star thrown from
+-- the award's star that rolls along the tip, and motes shed behind it. As the bar comes to rest
+-- the star hops and dives into its round end, which takes it in a burst: it never just vanishes
+-- and leaves the end bare. Without the star's art a twinkle rides the tip instead. Returns the
+-- per-frame update (linear progress 0..1).
 local function fillLight(show: Show, pr: Motion.Presentation, duration: number): ((number) -> (), () -> ())
 	local view = show.view
 	local track = view.track :: ImageLabel
-	local lead = leadClip(show) :: Frame
+	local lead = leadFill(show) :: XpBar.Fill
 	local h = view.fillH
 	local k = h / 24
-	local z = zAbove(view.fillClip :: Frame, 3)
+	local z = zAbove((view.fill :: XpBar.Fill).root, 3)
 	local glow = Ui.new("Frame", {
 		Name = "Lead",
 		BackgroundColor3 = WHITE,
@@ -1445,12 +1421,19 @@ local function fillLight(show: Show, pr: Motion.Presentation, duration: number):
 		BorderSizePixel = 0,
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromOffset(math.round(h * 2.4), h),
-		ZIndex = zAbove(lead),
-		Parent = lead,
+		Size = UDim2.new(0, math.round(h * 2.4), 1, 0),
+		ZIndex = zAbove(lead.body),
+		Parent = lead.body,
 	}, {
 		Ui.new("UICorner", { CornerRadius = UDim.new(0.5, 0) }),
-		Ui.new("UIGradient", { Transparency = NumberSequence.new(1, 0.1) }),
+		-- Brightest behind the star, softer at the very end, so the round end keeps its edge.
+		Ui.new("UIGradient", {
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.72, 0.15),
+				NumberSequenceKeypoint.new(1, 0.55),
+			}),
+		}),
 	})
 	local comet = Shine.twinkleShape(track, math.round(h * 2.3), Shine.WARM, z, Shine.MINT)
 	-- The runner: the award's own star art, a little larger than the bar is tall.
@@ -1482,11 +1465,12 @@ local function fillLight(show: Show, pr: Motion.Presentation, duration: number):
 	local rng = Random.new(23)
 	local emitted = 0
 	local out = Motion.T.starOut
+	local leave = 1 - math.min(Motion.T.starLeave / duration, 0.4)
 	return function(p: number)
-		-- In over the first 8 %, out over the last 20 %.
-		local alpha = math.min(p / 0.08, 1) * (1 - math.clamp((p - 0.8) / 0.2, 0, 1))
+		-- In over the first 8 %, out as the star leaves: the end is itself again under the hop.
+		local alpha = math.min(p / 0.08, 1) * (1 - math.clamp((p - leave + 0.08) / 0.16, 0, 1))
 		glow.BackgroundTransparency = 1 - 0.85 * alpha
-		local x = view.insetX + lead.Size.X.Offset
+		local x = lead.tip
 		comet.root.Position = UDim2.new(0, x, 0.5, 0)
 		comet.set(if runner then 0 else alpha, if runner then 1 else 1 - alpha, p * 200)
 		if runner and runner.Parent then
@@ -1495,6 +1479,7 @@ local function fillLight(show: Show, pr: Motion.Presentation, duration: number):
 			local tip = Vector2.new(x, track.Size.Y.Offset / 2)
 			local at = tip
 			local sizeK = 1
+			local spin = 0
 			if p < out then
 				local u = p / out
 				local home = (view.star.AbsolutePosition + view.star.AbsoluteSize / 2 - track.AbsolutePosition) / view.unit
@@ -1504,9 +1489,18 @@ local function fillLight(show: Show, pr: Motion.Presentation, duration: number):
 				local u = (p - out) / (1 - out)
 				at -= Vector2.new(0, h * 0.35 * math.abs(math.sin(u * math.pi * 3)) * (1 - u))
 			end
+			if p > leave then
+				-- A hop, then the dive into the middle of the bar's round end.
+				local u = (p - leave) / (1 - leave)
+				local dive = MotionPlan.easeIn(math.max(u - 0.3, 0) / 0.7)
+				local lift = h * 0.7 * math.sin(math.pi * math.min(u / 0.75, 1))
+				at = at:Lerp(Vector2.new(x - lead.height / 2, tip.Y), dive) - Vector2.new(0, lift)
+				sizeK = (1 + 0.22 * MotionPlan.easeOut(u / 0.3)) * (1 - 0.85 * dive)
+				spin = 200 * dive
+			end
 			runner.Position = UDim2.fromOffset(at.X, at.Y)
 			runner.Size = UDim2.fromOffset(runPx * sizeK, runPx * sizeK)
-			runner.Rotation = x / (math.pi * runPx) * 360
+			runner.Rotation = x / (math.pi * runPx) * 360 + spin
 			runner.Visible = true
 		end
 		local due = math.floor(p * duration / Motion.T.moteEvery)
@@ -1526,7 +1520,7 @@ local function fillLight(show: Show, pr: Motion.Presentation, duration: number):
 		if p >= 1 then
 			if runner and runner.Parent then
 				Shine.burst(pr, track, {
-					at = UDim2.new(0, x, 0.5, 0),
+					at = UDim2.new(0, x - lead.height / 2, 0.5, 0),
 					count = 6,
 					from = runPx * 0.3,
 					to = runPx * 1.3,
@@ -1550,13 +1544,13 @@ local function fill(show: Show, duration: number)
 	local view, model = show.view, show.model
 	local bar = model.bar
 	local pr = show.pr
-	if not bar or not view.fillClip or not view.track or show.filling or not pr or not pr.alive then
+	if not bar or not view.fill or not view.track or show.filling or not pr or not pr.alive then
 		return
 	end
 	show.filling = true
 	show.fillStarted = true
 	local presentation = pr :: Motion.Presentation
-	local key = Motion.keyOf(view.fillClip :: Frame, "fill")
+	local key = fillKeyOf(view)
 	show.fillKey = key
 	presentation:own(key, function()
 		show.filling = false
@@ -1577,9 +1571,9 @@ local function fill(show: Show, duration: number)
 				-- A threshold: the bar flashes as it carries over. Only an accepted award's
 				-- rank-up is celebrated (once, with its hook); a projection gets no definitive
 				-- rank-up cue.
-				local lead = leadClip(show)
+				local lead = leadFill(show)
 				if lead then
-					Shine.flash(presentation, lead, { life = 0.3, peak = 0.25, z = zAbove(lead, 2), corner = UDim.new(0.5, 0) })
+					Shine.flash(presentation, lead.body, { life = 0.3, peak = 0.25, z = zAbove(lead.body, 2), corner = UDim.new(0.5, 0) })
 				end
 			end
 			local now = show.model.bar
@@ -2221,17 +2215,16 @@ function SummaryCard.refill(show: Show, model: any)
 	show.model = model
 	local view = show.view
 	local bar = model.bar
-	local clip = view.fillClip
 	-- What the next level brings is the level after the one just given.
 	local upNext = view.caption and view.caption:FindFirstChild("UpNext")
 	if upNext and upNext:IsA("TextLabel") then
 		upNext.Text = model.upNext or ""
 	end
-	if not bar or not clip or show.closed or Motion.reduced() then
+	if not bar or not view.fill or show.closed or Motion.reduced() then
 		writeBar(view, model)
 		return
 	end
-	local key = Motion.keyOf(clip, "fill")
+	local key = fillKeyOf(view)
 	local segments = MotionPlan.xpSegments(bar.fromXp, bar.toXp, bar.curve or bar.need)
 	show.refilling = true
 	show.fillKey = key
@@ -2278,7 +2271,7 @@ function SummaryCard.update(show: Show, model: any, cue: any?)
 	if show.refilling then
 		-- The bar is filling for a level just handed over: it ends on the newest model.
 		if not SummaryLines.sameFill(old.bar, model.bar) then
-			Motion.stop(Motion.keyOf(view.fillClip :: Frame, "fill"), false)
+			Motion.stop(fillKeyOf(view), false)
 			show.refilling = false
 			writeBar(view, model)
 		end
@@ -2327,8 +2320,8 @@ function SummaryCard.finish(show: Show)
 		fx:finish()
 	end
 	show.filling = false
-	if show.refilling and show.view.fillClip then
-		Motion.stop(Motion.keyOf(show.view.fillClip :: Frame, "fill"), false)
+	if show.refilling and show.view.fill then
+		Motion.stop(fillKeyOf(show.view), false)
 	end
 	show.refilling = false
 	writeValues(show.view, show.model)

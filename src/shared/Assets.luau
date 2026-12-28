@@ -493,9 +493,10 @@ Assets.Meta = {
 	panelSummary = { slice = Rect.new(80, 80, 760, 520), width = 840, height = 600 },
 	-- XP track (1024x128) and fill (1024x104), from Astra's manifest: SliceScale = shown height
 	-- over source height; the fill sits in the track's interior (40 px in from each side, 30 px
-	-- from top and bottom) and is revealed by clipping, never squeezed.
+	-- from top and bottom), as long as the XP asks for and never squeezed (XpBarPlan). `margin` is
+	-- the clear edge round the fill's drawn pill.
 	xpTrack = { slice = Rect.new(88, 60, 936, 68), height = 128, insetX = 40, insetY = 30 },
-	xpFill = { slice = Rect.new(64, 48, 960, 56), height = 104 },
+	xpFill = { slice = Rect.new(64, 48, 960, 56), width = 1024, height = 104, margin = 8 },
 	-- Hint chip (512x128, body 8-504 x 8-120) and the dialogue bubble (512x256, body 8-504 x
 	-- 8-248), both scaled by min(width / source width, height / source height). The tail
 	-- (128x64) is its own image: it scales with the bubble and overlaps its bottom by 26 px.
