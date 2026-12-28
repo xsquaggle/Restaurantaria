@@ -152,6 +152,19 @@ for _, case in { { 667, 375, 98 }, { 844, 390, 96 }, { 1104, 624, 74 }, { 1920, 
 	check(at .. " it hangs on the wall, over the guests", y + (P.seenB - P.h / 2) * k < case[2] * 0.62, true)
 end
 
+-- The painting behind the close-up reaches the screen's left edge, notch and wide screens included.
+for _, v in { { 667, 317, 0 }, { 749, 331, -47 }, { 750, 344, -62 }, { 1079, 751, 0 }, { 1920, 1022, 0 }, { 2560, 1022, 0 } } do
+	local at = v[1] .. "x" .. v[2]
+	local S = AwningPlan.sceneLayout(v[1], v[2], 58)
+	local painted = AwningPlan.PAINTED
+	local mid = S.window.x + S.window.w / 2
+	local has = (painted.x + painted.w / 2) / painted.w * S.window.w
+	local close = AwningPlan.closer(mid - v[3], has)
+	check(at .. " the painting fills the screen's left", mid - has * close <= v[3], true)
+	check(at .. " without coming much closer", close <= (if v[1] > 2000 then 1.4 else 1.2), true)
+end
+check("no closer than it has to", AwningPlan.closer(300, 400), 1)
+
 local report = string.format("awning plan checks: %d passed, %d failed", passed, #failures)
 if #failures > 0 then
 	error(report .. "\n" .. table.concat(failures, "\n"))
